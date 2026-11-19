@@ -17,7 +17,7 @@ import { nextRole } from './generation/consistency';
 import { thumbnails, wantsOriginal } from './canvas/thumbnails';
 import { CanvasNote } from './canvas/CanvasNote';
 import CardPrompt from './generation/CardPrompt';
-import { formatYuan, projectCost, quote } from './generation/pricing';
+import { formatYuan, projectCost, quote, totalCost } from './generation/pricing';
 import { mentionNames, resolveMentions } from './generation/mentions';
 import { useOpenPrompts } from './generation/useOpenPrompts';
 import { cardPrompt, type PromptAction } from './generation/card-prompt';
@@ -41,11 +41,14 @@ import APISettings from '../shell/settings/APISettings';
 import Icon from '../ui/Icon';
 import { CanvasCard, jobNote, pending } from './canvas/CanvasCard';
 import { regeneration } from './generation/regenerate';
-import Sequence from './film/Sequence';
+import FilmTimeline from './film/FilmTimeline';
 import { useFilm } from './film/useFilm';
 import PreviewDialog from './film/PreviewDialog';
 import FilmCard from './film/FilmCard';
 import { addSound } from './film/sound-clips';
+import { extractAudioCard, filmToCard, trimVideoCard } from './canvas/derived-cards';
+import TrimDialog from './canvas/TrimDialog';
+import { setMusic } from './film/music';
 import { FILM_ID, removeShot } from './canvas/film-node';
 import ExportDialog from './film/ExportDialog';
 import ConsistencyDialog from './generation/ConsistencyDialog';
@@ -117,6 +120,8 @@ export default function Studio({
   const [settingsNotice, setSettingsNotice] = useState('');
   const [helpOpen, setHelpOpen] = useState(false);
   const [zoomOpen, setZoomOpen] = useState(false);
+  /** The video being cut into a new card, while its dialog is open. */
+  const [trimming, setTrimming] = useState<Card | null>(null);
   const [consistencyOpen, setConsistencyOpen] = useState(false);
   const [panelTab, setPanelTab] = useState<PanelTab | null>(null);
   const [assetsOpen, setAssetsOpen] = useState(false);
@@ -250,7 +255,7 @@ export default function Studio({
   });
   // Stable callbacks let memoized cards and the sequence skip renders; they call the latest handlers.
   const cardActions = useRef<{
-    openPreview: (card?: Card) => void;
+    openPreview: (card?: Card, start?: number) => void;
     updateDuration: (card: Card, duration: number) => void;
   }>(null!);
   const { show: showPrompt } = prompts;
@@ -264,6 +269,12 @@ export default function Studio({
     },
     [update, showPrompt],
   );
+  const cardKind = (id: string) => projectRef.current.cards.find(card => card.id === id)?.kind;
+  /** Lays a card's sound under the whole film, in place of any music before it. */
+  const makeMusic = (id: string) => {
+    update(draft => setMusic(draft, id));
+    toast('已设为背景音乐，铺满整部成片 · 在下方音乐轨调音量和淡入淡出');
+  };
   const openCard = useCallback(
     (id: string) => {
       const card = projectRef.current.cards.find(c => c.id === id);
@@ -538,8 +549,12 @@ export default function Studio({
               <div className="fo-canvas-intro">
                 <span className="fo-eyebrow">画布</span>
                 <span className="fo-canvas-count">{project.cards.length} 个素材</span>
-                <span className="fo-canvas-count" title="按火山方舟价目表估算，以控制台账单为准">
-                  生成花费约 {formatYuan(projectCost(project.cards))}
+                <span
+                  className="fo-canvas-count"
+                  title="按火山方舟价目表估算，以控制台账单为准。总共花费包含已经删掉的生成素材"
+                >
+                  画布上约 {formatYuan(projectCost(project.cards))} · 总共花费约{' '}
+                  {formatYuan(totalCost(project))}
                 </span>
                 <BrowserStorageNotice />
               </div>
@@ -560,17 +575,23 @@ export default function Studio({
                 cards={project.cards}
                 notes={project.notes ?? []}
                 sequence={project.sequence}
+                music={project.music}
                 film={project.film}
                 selected={project.selected}
                 consistency={project.consistency}
                 raised={prompts.open}
                 onLink={(from, to) => {
                   if (to === FILM_ID) {
-                    if (from.startsWith('note:')) toast('文本不能加入成片，请连视频或图片');
+                    if (cardKind(from) === 'audio') makeMusic(from);
+                    else if (from.startsWith('note:')) toast('文本不能加入成片，请连视频或图片');
                     else addToSequence(from);
                     return;
                   }
                   const note = from.startsWith('note:') ? from.slice(5) : null;
+                  if ([from, to].some(id => cardKind(id) === 'audio')) {
+                    toast('音频不能当参考 · 选中它点「取声音」放到音频轨');
+                    return;
+                  }
                   let linked = false;
                   update(draft => {
                     linked = note ? addText(draft, note, to) : addReference(draft, from, to);
@@ -744,6 +765,18 @@ export default function Studio({
                     update(draft => void addSound(draft, selected));
                     toast('已放到成片的音频轨 · 在下方点它调整时间和替换方式');
                   }}
+                  onUseAsMusic={() => makeMusic(selected.id)}
+                  onTrim={() => setTrimming(selected)}
+                  onExtractAudio={() =>
+                    void extractAudioCard(selected, {
+                      project: projectRef.current,
+                      importFiles,
+                      update,
+                    }).then(
+                      () => toast('已提取音频 · 选中它点「取声音」放到音频轨'),
+                      error => toast(error instanceof Error ? error.message : '提取音频失败'),
+                    )
+                  }
                   onDownload={() => void generation.download(selected)}
                   onRemove={removeSelected}
                 />
@@ -779,12 +812,20 @@ export default function Studio({
                 松开，添加到画布 <Icon name="upload" />
               </div>
             </main>
-            <Sequence
+            <FilmTimeline
               collapsed={desktop && !timelineOpen}
               onToggle={desktop ? toggleTimeline : undefined}
               project={project}
               update={update}
+              toast={toast}
               onPreview={previewShot}
+              onPlay={from => openPreview(undefined, from)}
+              onToCanvas={() =>
+                filmToCard({ project: projectRef.current, importFiles, update }).then(
+                  () => toast('成片已放回画布，在成片卡片右边'),
+                  error => toast(error instanceof Error ? error.message : '成片没有放回画布'),
+                )
+              }
             />
           </div>
           {desktop && (
@@ -804,7 +845,7 @@ export default function Studio({
           ref={fileInput}
           type="file"
           className="fo-file-input"
-          accept="image/*,video/*"
+          accept="image/*,video/*,audio/*"
           multiple
           hidden
           onChange={event => {
@@ -822,11 +863,29 @@ export default function Studio({
       </div>
 
       {!desktop && workflowPanel}
+      {isActive && trimming && (
+        <TrimDialog
+          card={trimming}
+          onClose={() => setTrimming(null)}
+          onCut={range =>
+            trimVideoCard(trimming, range, {
+              project: projectRef.current,
+              importFiles,
+              update,
+            }).then(
+              () => toast('已剪出新片段，放在原视频右边'),
+              error => toast(error instanceof Error ? error.message : '没剪出来'),
+            )
+          }
+        />
+      )}
       {isActive && preview && (
         <PreviewDialog
           items={preview.items}
           title={preview.title}
           sounds={preview.sounds}
+          subtitles={preview.subtitles}
+          start={preview.start}
           onClose={closePreview}
         />
       )}
@@ -857,6 +916,7 @@ export default function Studio({
           shots={exporting.items}
           skipped={exporting.skipped}
           sounds={exporting.sounds}
+          subtitles={exporting.subtitles}
           title={project.title}
           onClose={closeExport}
         />

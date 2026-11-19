@@ -11,6 +11,9 @@ import { restoreNotes } from '../canvas/notes';
 import { clamp } from '../canvas/canvas-camera';
 import { randomId } from './random-id';
 import { restoreSounds } from '../film/sound-clips';
+import { MIN_SHOT } from '../film/film-commands';
+import { restoreMusic } from '../film/music';
+import { restoreSubtitles } from '../film/subtitles';
 
 const legacySampleSources = new Set([
   '/assets/forest-astronaut.png',
@@ -140,8 +143,24 @@ export function serializeWorkspace(project: WorkspaceSnapshot): WorkspaceSnapsho
     cards,
     sequence: project.sequence
       .filter(shot => ids.has(shot.cardId))
-      .map(({ id, cardId, duration }) => ({ id, cardId, duration })),
+      .map(({ id, cardId, duration, from, volume, fadeIn, fadeOut }) => ({
+        id,
+        cardId,
+        duration,
+        ...(from ? { from } : {}),
+        ...(volume !== undefined && volume < 1 ? { volume } : {}),
+        ...(fadeIn ? { fadeIn } : {}),
+        ...(fadeOut ? { fadeOut } : {}),
+      })),
     ...(project.film ? { film: { x: project.film.x, y: project.film.y } } : {}),
+    ...(normalizeConsistency(project.consistency, cards)
+      ? { consistency: normalizeConsistency(project.consistency, cards) }
+      : {}),
+    ...(project.discardedCost ? { discardedCost: project.discardedCost } : {}),
+    ...(restoreSubtitles(project.subtitles).length
+      ? { subtitles: restoreSubtitles(project.subtitles) }
+      : {}),
+    ...(restoreMusic(project.music, cards) ? { music: restoreMusic(project.music, cards) } : {}),
     ...(sounds.length ? { sounds } : {}),
   };
 }
@@ -242,13 +261,26 @@ function restoreWorkspace(input: unknown): WorkspaceSnapshot {
       .map(shot => ({
         id: shot.id,
         cardId: shot.cardId,
-        duration: clamp(Number(shot.duration) || 4, 1, 15),
+        duration: clamp(Number(shot.duration) || 4, MIN_SHOT, 15),
+        ...(Number(shot.from) > 0 ? { from: Number(shot.from) } : {}),
+        ...(Number(shot.volume) >= 0 && Number(shot.volume) < 1
+          ? { volume: Number(shot.volume) }
+          : {}),
+        ...(Number(shot.fadeIn) > 0 ? { fadeIn: Number(shot.fadeIn) } : {}),
+        ...(Number(shot.fadeOut) > 0 ? { fadeOut: Number(shot.fadeOut) } : {}),
       })),
     ...(restoreSounds(saved.sounds, cards).length
       ? { sounds: restoreSounds(saved.sounds, cards) }
       : {}),
     ...(Number.isFinite(saved.film?.x) && Number.isFinite(saved.film?.y)
       ? { film: { x: saved.film!.x, y: saved.film!.y } }
+      : {}),
+    ...(restoreMusic(saved.music, cards) ? { music: restoreMusic(saved.music, cards) } : {}),
+    ...(restoreSubtitles(saved.subtitles).length
+      ? { subtitles: restoreSubtitles(saved.subtitles) }
+      : {}),
+    ...(Number.isFinite(saved.discardedCost) && saved.discardedCost! > 0
+      ? { discardedCost: saved.discardedCost }
       : {}),
     camera: {
       x: Number.isFinite(saved.camera?.x) ? saved.camera!.x : fallback.camera.x,

@@ -43,6 +43,8 @@ export interface EngineVideoRequest {
   prompt: string;
   /** The first frame, as a data URL. */
   reference?: string;
+  /** With a first frame (Ark only): the picture the clip must end on, as a data URL. */
+  lastFrame?: string;
   /** Instead of a first frame (Ark only): reference images and audio, as data URLs. */
   images?: string[];
   audios?: string[];
@@ -303,6 +305,7 @@ export function useEngineTasks({ projectId, update }: Options) {
           request: {
             prompt: request.prompt,
             ...(request.reference ? { reference: request.reference } : {}),
+            ...(request.lastFrame ? { lastFrame: request.lastFrame } : {}),
             ...(request.images?.length ? { images: request.images } : {}),
             ...(request.audios?.length ? { audios: request.audios } : {}),
             ratio: config.videoRatio,

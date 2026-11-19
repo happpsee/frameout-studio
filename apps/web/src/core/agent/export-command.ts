@@ -1,6 +1,6 @@
 import type { ProjectState } from '../../types';
-import { pending } from '../canvas/CanvasCard';
 import { soundNote } from '../film/ExportDialog';
+import { filmPlan } from '../film/film-plan';
 import {
   EXPORT_QUALITIES,
   EXPORT_RATIOS,
@@ -20,11 +20,6 @@ type Run =
 /** Exports started by an agent, by id. The file goes to the local server for the agent to fetch. */
 const runs = new Map<string, Run>();
 
-const usable = (project: ProjectState, id: string) => {
-  const card = project.cards.find(item => item.id === id);
-  return card && !card.missingMedia && !pending(card) ? card : undefined;
-};
-
 /** export_film: renders the film as the export dialog does, in the background. */
 export function startExport(project: ProjectState, args: Record<string, unknown>) {
   const ratio = (args.ratio ?? '9:16') as ExportRatio;
@@ -34,15 +29,8 @@ export function startExport(project: ProjectState, args: Record<string, unknown>
       'INVALID_ARGS',
       `画幅可选 ${EXPORT_RATIOS.join('、')}，清晰度可选 ${EXPORT_QUALITIES.join('、')}`,
     );
-  const shots = project.sequence.flatMap(shot => {
-    const card = usable(project, shot.cardId);
-    return card ? [{ card, duration: shot.duration }] : [];
-  });
+  const { shots, sounds, subtitles, skipped } = filmPlan(project);
   if (!shots.length) throw new AgentCommandError('EMPTY_FILM', '成片里还没有可导出的镜头');
-  const sounds = (project.sounds ?? []).flatMap(clip => {
-    const card = usable(project, clip.cardId);
-    return card ? [{ clip, card }] : [];
-  });
   const id = randomId();
   runs.set(id, { status: 'running', progress: 0 });
   void (async () => {
@@ -52,6 +40,7 @@ export function startExport(project: ProjectState, args: Record<string, unknown>
       const { blob, audio } = await exportSequence(shots, {
         ...SIZES[ratio][quality],
         sounds,
+        subtitles,
         onProgress: progress => runs.set(id, { status: 'running', progress }),
       });
       const response = await fetch('/api/agent/bridge/files', {
@@ -76,7 +65,7 @@ export function startExport(project: ProjectState, args: Record<string, unknown>
       runs.set(id, { status: 'failed', error: (error as Error).message });
     }
   })();
-  return { exportId: id, shots: shots.length, skipped: project.sequence.length - shots.length };
+  return { exportId: id, shots: shots.length, skipped };
 }
 
 /** export_status: progress, then where to fetch the file. */

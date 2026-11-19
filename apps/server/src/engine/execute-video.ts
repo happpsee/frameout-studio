@@ -19,6 +19,8 @@ export interface VideoRequest {
   prompt: string;
   /** First frame, as a data URL or a public HTTPS URL. */
   reference?: string;
+  /** With a first frame: the picture the clip must end on. */
+  lastFrame?: string;
   /** Instead of a first frame: reference images and audio, named @图像N / @音频N in the prompt. */
   images?: string[];
   audios?: string[];
@@ -84,6 +86,7 @@ export function createVideoExecutor({
             client.submitVideo({
               prompt: request.prompt,
               reference: request.reference,
+              lastFrame: request.lastFrame,
               references: { images: request.images, audios: request.audios },
             }),
           { retries: 2, retryable: notCarriedOut },

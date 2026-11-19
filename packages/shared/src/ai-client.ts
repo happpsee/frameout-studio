@@ -502,11 +502,14 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
   async function submitVideo({
     prompt: text,
     reference,
+    lastFrame,
     references,
     signal,
   }: {
     prompt?: string;
     reference?: string;
+    /** Ark only, with a first frame: the picture the clip must end on. */
+    lastFrame?: string;
     /**
      * Ark "全模态参考": images and audio clips the prompt names as @图像N / @音频N, in this
      * order. It replaces a first frame; the two cannot be sent together.
@@ -518,6 +521,10 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
     const prompt = required(text, '视频提示词', 32000);
     if (reference && !safeMediaUrl(reference, true))
       throw new AIError('首帧需为公开 HTTPS 图片或 Base64 图片', { code: 'CONFIG_REFERENCE' });
+    if (lastFrame && (!reference || provider !== 'ark' || !safeMediaUrl(lastFrame, true)))
+      throw new AIError('尾帧只支持火山方舟，要和首帧一起用，且需为公开 HTTPS 图片或 Base64 图片', {
+        code: 'CONFIG_REFERENCE',
+      });
     const images = references?.images ?? [];
     const audios = references?.audios ?? [];
     const referenced = images.length + audios.length > 0;
@@ -547,6 +554,8 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
           image_url: { url: reference },
           role: 'first_frame',
         });
+      if (lastFrame)
+        body.content.push({ type: 'image_url', image_url: { url: lastFrame }, role: 'last_frame' });
       for (const url of images)
         body.content.push({ type: 'image_url', image_url: { url }, role: 'reference_image' });
       for (const url of audios)

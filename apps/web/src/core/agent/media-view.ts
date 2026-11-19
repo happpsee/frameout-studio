@@ -45,6 +45,7 @@ export type ViewOptions = { from?: number; to?: number; frames?: number };
  */
 export async function viewCard(card: Card, options: ViewOptions = {}) {
   if (card.missingMedia) throw new Error('这张卡片的素材缺失，需要重新导入');
+  if (card.kind === 'audio') throw new Error('音频卡片没有画面，用 check_video 看它的声音');
   if (card.kind === 'image') {
     const image = new Image();
     image.src = card.src;

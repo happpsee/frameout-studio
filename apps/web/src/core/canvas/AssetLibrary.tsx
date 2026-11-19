@@ -60,7 +60,7 @@ export default function AssetLibrary({
           >
             <div className="fo-library-thumb">
               <CardMedia card={card} />
-              <span>{card.kind === 'video' ? '视频' : '图片'}</span>
+              <span>{{ image: '图片', video: '视频', audio: '音频' }[card.kind]}</span>
             </div>
             <span>{card.name}</span>
           </button>

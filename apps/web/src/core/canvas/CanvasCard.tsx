@@ -7,6 +7,8 @@ import { CardMedia } from './CardMedia';
 import Icon from '../../ui/Icon';
 import './CanvasCard.css';
 
+const ICONS = { image: 'image', video: 'film', audio: 'volume' } as const;
+const KINDS = { image: '画面', video: '本地视频', audio: '音频' };
 export const pending = (card?: Card) => Boolean(card?.job && card.job.status !== 'succeeded');
 const statuses: Record<string, string> = {
   submitting: '正在提交',
@@ -64,23 +66,25 @@ export const CanvasCard = memo(function CanvasCard({
     >
       <div className="fo-card-top">
         <span>
-          <Icon name={card.kind === 'video' ? 'film' : 'image'} />
+          <Icon name={ICONS[card.kind]} />
           {failed
             ? card.label
             : pending(card)
               ? '视频任务'
               : card.missingMedia
                 ? '素材需重新导入'
-                : (card.label ?? (card.kind === 'video' ? '本地视频' : '画面'))}
+                : (card.label ?? KINDS[card.kind])}
         </span>
         <span>
           {pending(card)
             ? videoStatus(card)
-            : card.kind === 'video'
-              ? card.duration
+            : card.kind === 'image'
+              ? (card.size ?? card.ratio ?? '16:9')
+              : card.duration
                 ? `${Math.round(card.duration * 100) / 100} SEC`
-                : '视频'
-              : (card.size ?? card.ratio ?? '16:9')}
+                : card.kind === 'audio'
+                  ? '音频'
+                  : '视频'}
           {cost !== null && (
             <b className="fo-card-cost" title="按火山方舟价目表估算，以控制台账单为准">
               {' · ≈'}
@@ -108,7 +112,7 @@ export const CanvasCard = memo(function CanvasCard({
               original={original}
               onDuration={duration => onDuration(card, duration)}
             />
-            <span className="fo-media-marker">{card.kind === 'video' ? '▶' : '+'}</span>
+            <span className="fo-media-marker">{card.kind === 'image' ? '+' : '▶'}</span>
           </>
         )}
         {pending(card) && !failed && <span className="fo-job-status">{videoStatus(card)}</span>}

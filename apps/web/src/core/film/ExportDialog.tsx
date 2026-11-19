@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { ExportAudio, ExportShot } from './export-video';
+import type { PlacedSubtitle } from './subtitle-style';
 import type { Card, SoundClip } from '../../types';
 import { exportAudioSupported, exportSupported } from './export-support';
 import {
@@ -14,7 +15,7 @@ import {
 } from './export-preferences';
 import Icon from '../../ui/Icon';
 import Select from '../../ui/Select';
-import { timeLabel } from './Sequence';
+import { timeLabel } from './time-label';
 import './ExportDialog.css';
 
 type Phase =
@@ -39,6 +40,7 @@ export default function ExportDialog({
   shots,
   skipped,
   sounds = [],
+  subtitles = [],
   title,
   onClose,
 }: {
@@ -46,6 +48,7 @@ export default function ExportDialog({
   skipped: number;
   /** Sound placed on the film, mixed into the export. */
   sounds?: { clip: SoundClip; card: Card }[];
+  subtitles?: PlacedSubtitle[];
   title: string;
   onClose: () => void;
 }) {
@@ -93,6 +96,7 @@ export default function ExportDialog({
       const { exportSequence } = await import('./export-video');
       const { blob, audio } = await exportSequence(shots, {
         sounds,
+        subtitles,
         ...SIZES[ratio][quality],
         signal: current.signal,
         onProgress: progress => setPhase({ kind: 'running', progress }),

@@ -161,3 +161,72 @@ describe('one workspace per project', () => {
     expect(localStorage.getItem(key + '-damaged')).toBe('{damaged');
   });
 });
+
+describe('undo covers the whole project', () => {
+  it('takes back sound, music, subtitles, references and film moves, and puts them back on redo', () => {
+    const { result } = renderHook(() => useWorkspace(TEST_PROJECT));
+    const before = result.current.project;
+    act(() =>
+      result.current.update(draft => {
+        draft.sounds = [
+          { id: 's', cardId: 'x', from: 0, length: 1, at: 0, mode: 'mix', volume: 1 },
+        ];
+        draft.music = { cardId: 'x', volume: 0.3, from: 0, fadeIn: 0, fadeOut: 1, align: 'start' };
+        draft.subtitles = [{ id: 't', text: '你好', at: 1, length: 2 }];
+        draft.consistency = { notes: '暖色', references: [] };
+        draft.film = { x: 10, y: 20 };
+        draft.discardedCost = 9.06;
+      }),
+    );
+    act(() => result.current.undo());
+    const undone = result.current.project;
+    for (const key of [
+      'sounds',
+      'music',
+      'subtitles',
+      'consistency',
+      'film',
+      'discardedCost',
+    ] as const)
+      expect(undone[key]).toEqual(before[key]);
+    act(() => result.current.redo());
+    expect(result.current.project.subtitles).toEqual([{ id: 't', text: '你好', at: 1, length: 2 }]);
+    expect(result.current.project.music?.cardId).toBe('x');
+  });
+});
+
+describe('restoring a version', () => {
+  it('brings back its sound track and subtitles too', () => {
+    const { result } = renderHook(() => useWorkspace(TEST_PROJECT));
+    act(() =>
+      result.current.update(draft => {
+        draft.cards.push({
+          id: 'm',
+          x: 0,
+          y: 0,
+          name: 'm',
+          src: '/assets/m.mp3',
+          kind: 'audio',
+          duration: 10,
+        });
+        draft.sounds = [
+          { id: 's', cardId: 'm', from: 0, length: 2, at: 0, mode: 'mix', volume: 1 },
+        ];
+        draft.subtitles = [{ id: 't', text: '你好', at: 1, length: 2 }];
+      }),
+    );
+    let id = '';
+    act(() => {
+      id = result.current.createCheckpoint('有声音');
+    });
+    act(() =>
+      result.current.update(draft => {
+        draft.sounds = [];
+        draft.subtitles = [];
+      }),
+    );
+    act(() => result.current.restoreCheckpoint(id));
+    expect(result.current.project.sounds).toHaveLength(1);
+    expect(result.current.project.subtitles).toHaveLength(1);
+  });
+});

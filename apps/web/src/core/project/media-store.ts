@@ -26,7 +26,7 @@ function open(): Promise<IDBDatabase> {
   return database;
 }
 export async function putMedia(blob: Blob): Promise<string> {
-  if (!/^(image|video)\//.test(blob.type)) throw new Error('素材不是图片或视频');
+  if (!/^(image|video|audio)\//.test(blob.type)) throw new Error('素材不是图片、视频或音频');
   const id = 'media-' + randomId();
   const desktop = desktopBridge();
   if (desktop) {
@@ -56,7 +56,7 @@ export async function getMedia(id: string): Promise<Blob | null> {
     const headerLength = 1 + new Uint8Array(data, 0, 1)[0];
     if (headerLength >= data.byteLength) throw new Error('本地素材文件不完整');
     const type = new TextDecoder().decode(new Uint8Array(data, 1, headerLength - 1));
-    if (!/^(image|video)\//.test(type)) throw new Error('本地素材类型不可用');
+    if (!/^(image|video|audio)\//.test(type)) throw new Error('本地素材类型不可用');
     return new Blob([new Uint8Array(data, headerLength)], { type });
   }
   const db = await open();

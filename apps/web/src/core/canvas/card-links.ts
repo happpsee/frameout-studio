@@ -6,16 +6,30 @@ export interface CardLink {
   id: string;
   from: Card;
   to: Card;
-  kind: 'reference' | 'first-frame';
+  kind: 'reference' | 'first-frame' | 'audio' | 'trim';
 }
 
-/** Where each card came from: the references of a generated image, the first frame of a video. */
+/**
+ * Where each card came from: the references of a generated image, the first frame of a video,
+ * the video a sound was taken out of.
+ */
 export function cardLinks(cards: Card[]): CardLink[] {
   const byId = new Map(cards.map(card => [card.id, card]));
   return cards.flatMap(card => {
     const sources: [string, CardLink['kind']][] = [
       ...(card.referenceIds ?? []).map(id => [id, 'reference'] as [string, CardLink['kind']]),
-      ...(card.sourceId ? [[card.sourceId, 'first-frame'] as [string, CardLink['kind']]] : []),
+      ...(card.sourceId
+        ? [
+            [
+              card.sourceId,
+              card.kind === 'audio'
+                ? 'audio'
+                : card.kind === 'video' && byId.get(card.sourceId)?.kind === 'video'
+                  ? 'trim'
+                  : 'first-frame',
+            ] as [string, CardLink['kind']],
+          ]
+        : []),
     ];
     return sources.flatMap(([id, kind]) => {
       const from = byId.get(id);
@@ -33,7 +47,10 @@ const DRAFT_MEDIA = placeholder('待生成');
 /** Makes `from` one of `to`'s references. False when that would be a no-op or a loop. */
 export function addReference(draft: Pick<ProjectState, 'cards'>, fromId: string, toId: string) {
   const to = draft.cards.find(card => card.id === toId);
-  if (!to || fromId === toId || !draft.cards.some(card => card.id === fromId)) return false;
+  const from = draft.cards.find(card => card.id === fromId);
+  if (!to || !from || fromId === toId) return false;
+  // A sound is neither a picture to refer to nor something generated from references.
+  if (from.kind === 'audio' || to.kind === 'audio') return false;
   if (to.referenceIds?.includes(fromId) || to.sourceId === fromId) return false;
   // A card cannot feed something it was made from.
   const ancestors = new Set<string>();
@@ -122,7 +139,8 @@ const LINK_NAME_MAX = 20;
  */
 export function linkLabel(link: CardLink, project: Sources) {
   const name = link.to.linkNames?.[link.from.id];
-  if (link.kind === 'first-frame') return name || '首帧';
+  if (link.kind !== 'reference')
+    return name || { audio: '音频', trim: '剪辑', 'first-frame': '首帧' }[link.kind];
   const order =
     sentReferences(link.to, project).cards.findIndex(item => item.id === link.from.id) + 1;
   return name ? `${order} · ${name}` : `参考 ${order}`;

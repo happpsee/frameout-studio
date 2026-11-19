@@ -61,7 +61,15 @@ export default function LinkEdge(props: EdgeProps<LinkEdgeType>) {
               defaultValue={current}
               onFocus={event => event.currentTarget.select()}
               maxLength={20}
-              placeholder={link?.kind === 'first-frame' ? '首帧' : '参考'}
+              placeholder={
+                link?.kind === 'audio'
+                  ? '音频'
+                  : link?.kind === 'trim'
+                    ? '剪辑'
+                    : link?.kind === 'first-frame'
+                      ? '首帧'
+                      : '参考'
+              }
               aria-label="连线名字"
               onBlur={event => finish(event.currentTarget.value)}
               onKeyDown={event => {

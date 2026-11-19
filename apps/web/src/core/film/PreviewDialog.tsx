@@ -1,32 +1,48 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { Card, SoundClip } from '../../types';
 import Icon from '../../ui/Icon';
-import { timeLabel } from './Sequence';
+import { timeLabel } from './time-label';
 import { closeOnBackdropClick } from '../../ui/dialog';
 import PromptCopy from './PromptCopy';
 import PreviewSoundButton from './PreviewSoundButton';
 import { loadPreviewMuted, playPreviewClip, savePreviewMuted } from './preview-sound';
 import { usePreviewSounds } from './usePreviewSounds';
+import type { PlannedShot } from './film-plan';
+import { fadeGain } from './sound-clips';
+import {
+  SUBTITLE_BOTTOM,
+  SUBTITLE_FONT,
+  SUBTITLE_SIZE,
+  subtitlesAt,
+  type PlacedSubtitle,
+} from './subtitle-style';
+import { thumbnails } from '../canvas/thumbnails';
 
-export type PreviewItem = { card: Card; duration: number };
+export type PreviewItem = PlannedShot;
 export default function PreviewDialog({
   items,
   title,
   sounds = [],
+  subtitles = [],
+  start = 0,
   onClose,
 }: {
   items: PreviewItem[];
   title: string;
   /** The film's sound track; empty when previewing one card. */
   sounds?: { clip: SoundClip; card: Card }[];
+  /** Second of the film to start playing from. */
+  start?: number;
+  /** Text shown over the picture, as the export burns it in. */
+  subtitles?: PlacedSubtitle[];
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const total = items.reduce((sum, item) => sum + item.duration, 0);
-  const [time, setTime] = useState(0);
+  const [time, setTime] = useState(() => Math.min(start, Math.max(0, total - 0.05)));
   const [playing, setPlaying] = useState(true);
-  // Video clips play with their own sound unless muted; images are silent.
+  // Videos and sounds play with their own sound unless muted; images are silent.
   const [muted, setMuted] = useState(loadPreviewMuted);
   let offset = 0;
   let index = 0;
@@ -37,6 +53,13 @@ export default function PreviewDialog({
   }
   const current = items[index];
   const card = current.card;
+  // Where in its card the shot starts: a trimmed shot skips the card's first seconds.
+  const from = current.from;
+  // How far the shot is faded toward black right now, picture and sound alike.
+  const gain = fadeGain(
+    { length: current.duration, fadeIn: current.fadeIn, fadeOut: current.fadeOut },
+    time - offset,
+  );
   const prompt = (card.prompt || card.job?.prompt || '').trim();
   const timeRef = useRef(time);
   timeRef.current = time;
@@ -71,7 +94,7 @@ export default function PreviewDialog({
     const element = video.current;
     if (!element) return;
     const seek = () => {
-      const local = Math.max(0, timeRef.current - offset);
+      const local = from + Math.max(0, timeRef.current - offset);
       element.currentTime = Number.isFinite(element.duration)
         ? Math.min(local, Math.max(0, element.duration - 0.01))
         : local;
@@ -81,20 +104,22 @@ export default function PreviewDialog({
     if (element.readyState >= 1) seek();
     else element.addEventListener('loadedmetadata', seek, { once: true });
     return () => element.removeEventListener('loadedmetadata', seek);
-  }, [card.id, playing, offset]);
+  }, [card.id, playing, offset, from]);
   // A sound clip that replaces the shots' own sound silences the shot while it plays.
   const replaced = usePreviewSounds(sounds, time, playing, muted);
   useEffect(() => {
-    if (video.current) video.current.muted = muted || replaced;
-  }, [muted, replaced, card.id]);
+    if (!video.current) return;
+    video.current.muted = muted || replaced;
+    video.current.volume = current.volume * gain;
+  }, [muted, replaced, card.id, current.volume, gain]);
   function seek(value: number) {
     timeRef.current = value;
     setTime(value);
     const element = video.current;
     if (element && value >= offset && value < offset + current.duration)
       element.currentTime = Number.isFinite(element.duration)
-        ? Math.min(value - offset, Math.max(0, element.duration - 0.01))
-        : value - offset;
+        ? Math.min(from + value - offset, Math.max(0, element.duration - 0.01))
+        : from + value - offset;
   }
   function skip(direction: number) {
     const target = Math.min(items.length - 1, Math.max(0, index + direction));
@@ -123,16 +148,20 @@ export default function PreviewDialog({
       <div
         className={`fo-preview-screen tone-${card.tone ?? 'normal'}${!playing ? ' is-paused' : ''}`}
       >
-        {card.kind === 'video' ? (
+        {card.kind !== 'image' ? (
           <video
             key={card.id}
             ref={video}
             src={card.src}
-            poster={card.poster}
+            poster={card.poster ?? (card.kind === 'audio' ? thumbnails.peek(card)?.src : undefined)}
             muted={muted || replaced}
             playsInline
             preload="auto"
-            style={{ objectPosition: card.crop, objectFit: card.provider ? 'contain' : 'cover' }}
+            style={{
+              objectPosition: card.crop,
+              // A waveform is shown whole; cropping it would hide the start and end of the sound.
+              objectFit: card.provider || card.kind === 'audio' ? 'contain' : 'cover',
+            }}
           />
         ) : (
           <img
@@ -140,6 +169,19 @@ export default function PreviewDialog({
             src={card.src}
             alt={card.name}
             style={{ objectPosition: card.crop, objectFit: card.provider ? 'contain' : 'cover' }}
+          />
+        )}
+        <SubtitleOverlay lines={subtitlesAt(subtitles, time).map(item => item.text)} />
+        {gain < 1 && (
+          <span
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              background: '#000',
+              opacity: 1 - gain,
+              pointerEvents: 'none',
+            }}
           />
         )}
       </div>
@@ -204,5 +246,24 @@ export default function PreviewDialog({
         />
       </div>
     </dialog>
+  );
+}
+
+/** Subtitles over the preview, sized to the picture as the export draws them. */
+function SubtitleOverlay({ lines }: { lines: string[] }) {
+  if (!lines.length) return null;
+  return (
+    <div
+      className="fo-preview-subtitle"
+      style={{
+        bottom: `${SUBTITLE_BOTTOM * 100}%`,
+        fontFamily: SUBTITLE_FONT,
+        fontSize: `${SUBTITLE_SIZE * 100}cqh`,
+      }}
+    >
+      {lines.map((line, index) => (
+        <span key={index}>{line}</span>
+      ))}
+    </div>
   );
 }

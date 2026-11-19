@@ -178,7 +178,7 @@ function newId(): string {
 }
 
 function coverOf(card: Card): Pick<Summary, 'coverMediaId' | 'coverSrc' | 'coverKind'> | null {
-  if (card.job && card.job.status !== 'succeeded') return null;
+  if (card.kind === 'audio' || (card.job && card.job.status !== 'succeeded')) return null;
   if (card.mediaId) return { coverMediaId: card.mediaId, coverKind: card.kind };
   const src = card.src || '';
   const lasting =

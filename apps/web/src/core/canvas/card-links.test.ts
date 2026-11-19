@@ -81,3 +81,11 @@ test("the project's references go first and are numbered before the linked ones"
   const toA = cardLinks(project.cards).find(link => link.from.id === 'a')!;
   expect(linkLabel(toA, project)).toBe('参考 2');
 });
+
+test('a sound is never a reference, and one taken from a video is linked back to it', () => {
+  const draft = { cards: [card('clip', { kind: 'video' }), card('sound', { kind: 'audio' })] };
+  expect(addReference(draft, 'sound', 'clip')).toBe(false);
+  expect(addReference(draft, 'clip', 'sound')).toBe(false);
+  draft.cards[1].sourceId = 'clip';
+  expect(cardLinks(draft.cards).map(link => link.kind)).toEqual(['audio']);
+});

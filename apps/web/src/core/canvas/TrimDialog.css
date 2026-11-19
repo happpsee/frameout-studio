@@ -1,0 +1,98 @@
+.fo-trim-dialog {
+  width: min(680px, calc(100vw - 60px));
+  padding: 0 0 18px;
+  color: var(--fo-text-3);
+}
+.fo-trim-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 20px;
+}
+.fo-trim-head h2 {
+  margin: 0;
+  font-size: var(--fo-t-sm);
+  font-weight: 500;
+}
+.fo-trim-video {
+  display: block;
+  width: 100%;
+  max-height: 46vh;
+  background: #000;
+  object-fit: contain;
+}
+.fo-trim-strip {
+  position: relative;
+  height: 56px;
+  margin: 14px auto 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--fo-card);
+  touch-action: none;
+}
+.fo-trim-shade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: #000a;
+  pointer-events: none;
+}
+.fo-trim-range {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border: 2px solid #e8c547;
+  border-radius: 6px;
+  cursor: grab;
+}
+.fo-trim-grip {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 12px;
+  background: #e8c547;
+  cursor: ew-resize;
+}
+.fo-trim-grip.is-start {
+  left: -2px;
+  border-radius: 6px 0 0 6px;
+}
+.fo-trim-grip.is-end {
+  right: -2px;
+  border-radius: 0 6px 6px 0;
+}
+.fo-trim-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 20px 0;
+  font-size: var(--fo-t-xs);
+}
+.fo-trim-foot span {
+  flex: 1;
+}
+.fo-trim-foot button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--fo-line-2);
+  border-radius: var(--fo-radius-s);
+  background: transparent;
+  color: var(--fo-text-2);
+}
+.fo-trim-foot button svg {
+  width: 12px;
+  height: 12px;
+}
+.fo-trim-foot button.is-primary {
+  background: var(--fo-lime);
+  color: var(--fo-on-lime);
+  border-color: transparent;
+}
+.fo-trim-note {
+  margin: 10px 20px 0;
+  font-size: var(--fo-t-xs);
+  color: var(--fo-text-dim);
+}

@@ -1,11 +1,13 @@
 import type { Card } from '../../types';
 import { CARD_WIDTH } from './canvas-camera';
+import { waveform } from './waveform';
 
 /**
  * Small stand-ins for canvas media. A generated image is 1.5K to 2K pixels wide and a card shows
  * it 270 wide, so every visible card would otherwise keep a full decoded bitmap, and every video
  * card a `<video>` element. A thumbnail is made once per media file and kept for the session;
- * the original is shown again when the canvas is zoomed in far enough to need it.
+ * the original is shown again when the canvas is zoomed in far enough to need it. A sound has
+ * nothing to show, so its thumbnail is its waveform.
  */
 const THUMB_WIDTH = 540;
 /** An image this narrow is already cheap; a thumbnail would not help. */
@@ -131,5 +133,6 @@ const supported = () => typeof createImageBitmap === 'function' && typeof fetch 
 export const thumbnails = createThumbnailStore(async card => {
   // Test environments have no canvas; without one the original is simply shown as before.
   if (!supported()) return null;
+  if (card.kind === 'audio') return waveform(card.src);
   return card.kind === 'video' ? videoThumbnail(card) : imageThumbnail(card);
 });

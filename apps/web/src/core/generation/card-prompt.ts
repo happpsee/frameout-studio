@@ -35,7 +35,7 @@ export function cardPrompt(card: Card, cards: Card[]): CardPromptPlan | null {
       placeholder: '改一改描述，再试一次',
       actions: [{ kind: 'image', label: '重新生成', replace: true }],
     };
-  if (card.missingMedia) return null;
+  if (card.missingMedia || card.kind === 'audio') return null;
   if (card.kind === 'image') {
     if (card.job) return null;
     const video: PromptAction = { kind: 'video', label: '图生视频' };

@@ -129,6 +129,21 @@ test('Ark video: submit with a first frame, then poll until the video is ready',
   assert.equal(done.src, 'https://media.provider.example/video.mp4?expires=123');
 });
 
+test('Ark video with a last frame: sent after the first frame, refused without one', async () => {
+  const mock = captureFetch(reply({ id: 'cgt-fixture' }));
+  const client = createClient(configuration('ark'), mock);
+  await client.submitVideo({ prompt: '补中间', reference, lastFrame: reference });
+  assert.deepEqual(mock.calls[0].body.body.content.slice(1), [
+    { type: 'image_url', image_url: { url: reference }, role: 'first_frame' },
+    { type: 'image_url', image_url: { url: reference }, role: 'last_frame' },
+  ]);
+  await assert.rejects(
+    client.submitVideo({ prompt: 'x', lastFrame: reference }),
+    codeIs('CONFIG_REFERENCE'),
+  );
+  assert.equal(mock.calls.length, 1);
+});
+
 test('Ark video with reference images and audio: each sent with its role, at the chosen ratio', async () => {
   const mock = captureFetch(reply({ id: 'cgt-fixture' }));
   const client = createClient(configuration('ark', { videoRatio: '9:16' }), mock);

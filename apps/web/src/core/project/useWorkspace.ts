@@ -16,16 +16,30 @@ import { flushDesktopStorage, readStoredValue, writeStoredValue } from './deskto
 import { recordEvent } from '../generation/workflow';
 import { isDesktop } from '../../platform';
 import { useProjectSync } from './useProjectSync';
+import { projectCost, totalCost } from '../generation/pricing';
 
-type Snapshot = Pick<ProjectState, 'cards' | 'sequence' | 'selected' | 'title' | 'notes'>;
+/**
+ * Everything an edit can change, which undo puts back: the whole project except where the canvas
+ * is looking, and the version list and running plan, which have their own history.
+ */
+const UNDOABLE = [
+  'title',
+  'selected',
+  'cards',
+  'sequence',
+  'notes',
+  'sounds',
+  'music',
+  'subtitles',
+  'consistency',
+  'film',
+  'discardedCost',
+] as const satisfies readonly (keyof ProjectState)[];
+type Snapshot = Pick<ProjectState, (typeof UNDOABLE)[number]>;
 // Project states are immutable (Immer), so undo entries can share them instead of copying.
-const snapshot = (project: ProjectState): Snapshot => ({
-  cards: project.cards,
-  sequence: project.sequence,
-  selected: project.selected,
-  title: project.title,
-  notes: project.notes,
-});
+// Every key is written, absent ones as undefined, so undoing also takes back what an edit added.
+const snapshot = (project: ProjectState): Snapshot =>
+  Object.fromEntries(UNDOABLE.map(key => [key, project[key]])) as Snapshot;
 const UNSAVED = Symbol('unsaved');
 function restore(projectId: string): ProjectState {
   const project = restoreSaved(projectDataKeys(projectId));
@@ -134,6 +148,8 @@ export function useWorkspace(projectId: string) {
       if (!checkpoint) throw new Error('该版本已不可用');
       const restored = restoreProject(checkpoint.state);
       createCheckpoint('恢复前自动备份');
+      // Money spent stays spent: what the version's canvas does not hold is counted as discarded.
+      const spent = totalCost(projectRef.current);
       update(draft => {
         Object.assign(draft, {
           title: restored.title,
@@ -142,7 +158,15 @@ export function useWorkspace(projectId: string) {
           cards: restored.cards,
           sequence: restored.sequence,
           notes: restored.notes,
+          sounds: restored.sounds,
+          music: restored.music,
+          subtitles: restored.subtitles,
+          film: restored.film,
+          discardedCost:
+            Math.max(0, Math.round((spent - projectCost(restored.cards)) * 100) / 100) || undefined,
         });
+        // Versions saved before references were kept in them leave the current ones as they are.
+        if (restored.consistency) draft.consistency = restored.consistency;
         if (draft.workflow) {
           draft.workflow.status = 'paused';
           for (const step of draft.workflow.steps) {

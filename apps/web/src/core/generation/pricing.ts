@@ -1,5 +1,5 @@
 import { PROVIDERS } from '@frameout/shared';
-import type { AIConfig, Card } from '../../types';
+import type { AIConfig, Card, ProjectState } from '../../types';
 import { failedImage } from './failed-image';
 
 // Prices in yuan, from Volcano Ark's billing page (docs.volcengine.com/docs/82379/1544106),
@@ -109,5 +109,9 @@ export function projectCost(cards: Card[]) {
   for (const card of cards) total += estimateCost(card) ?? 0;
   return round(total);
 }
+
+/** Everything spent on the project: the cards on the canvas and the generated cards deleted since. */
+export const totalCost = (project: Pick<ProjectState, 'cards' | 'discardedCost'>) =>
+  round(projectCost(project.cards) + (project.discardedCost ?? 0));
 
 export const formatYuan = (yuan: number) => `¥${yuan.toFixed(2)}`;

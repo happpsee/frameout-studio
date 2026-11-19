@@ -55,6 +55,8 @@
   stroke: var(--fo-text-4);
   stroke-width: 1.5;
 }
+.fo-flow .fo-link.is-audio path.react-flow__edge-path,
+.fo-flow .fo-link.is-trim path.react-flow__edge-path,
 .fo-flow .fo-link.is-first-frame path.react-flow__edge-path {
   stroke: var(--fo-accent);
 }

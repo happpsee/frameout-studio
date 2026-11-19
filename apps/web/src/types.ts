@@ -20,7 +20,8 @@ export interface Card {
   y: number;
   name: string;
   src: string;
-  kind: 'image' | 'video';
+  /** `audio` is sound only: it can go on the film's sound track, never be a shot or a reference. */
+  kind: 'image' | 'video' | 'audio';
   crop?: string;
   tone?: string;
   motion?: boolean;
@@ -71,7 +72,15 @@ export interface Camera {
 export interface Shot {
   id: string;
   cardId: string;
+  /** Seconds the shot plays. */
   duration: number;
+  /** Seconds into the card where the shot starts; 0 when absent. */
+  from?: number;
+  /** Loudness of the card's own sound, 0 to 1; 1 when absent. */
+  volume?: number;
+  /** Seconds over which the shot comes up from black, and goes down to black (picture and its own sound). */
+  fadeIn?: number;
+  fadeOut?: number;
 }
 /**
  * A piece of a video's sound placed on the film: `from` seconds into the clip, `length` long,
@@ -86,6 +95,40 @@ export interface SoundClip {
   mode: 'replace' | 'mix';
   /** 0 to 1. */
   volume: number;
+  /**
+   * Tied to a shot's picture: the clip starts at second `time` of that shot's card, wherever the
+   * shot is moved or trimmed. `at` is then only where it was when it was last placed.
+   */
+  follow?: { shotId: string; time: number };
+  /** Seconds over which the clip fades in at its start and out at its end; 0 when absent. */
+  fadeIn?: number;
+  fadeOut?: number;
+}
+/** A line of text shown over the film from second `at` for `length` seconds. */
+export interface Subtitle {
+  id: string;
+  text: string;
+  at: number;
+  length: number;
+  /** Tied to a shot's picture, as a sound clip can be: shown at second `time` of its card. */
+  follow?: { shotId: string; time: number };
+}
+/**
+ * The film's background music: one audio or video card's sound laid under the whole film,
+ * repeated when it is shorter, cut when it is longer.
+ */
+export interface FilmMusic {
+  cardId: string;
+  /** 0 to 1. */
+  volume: number;
+  /** Second of the music to start from. */
+  from: number;
+  /** Second of the film where the music comes in; 0 when absent. */
+  at?: number;
+  fadeIn: number;
+  fadeOut: number;
+  /** Line the music up with the film's start, or make it end with the film. */
+  align: 'start' | 'end';
 }
 export interface WorkspaceSnapshot {
   version: 1;
@@ -99,6 +142,12 @@ export interface WorkspaceSnapshot {
   sounds?: SoundClip[];
   /** Where the film card sits on the canvas, once it has been moved. */
   film?: { x: number; y: number };
+  music?: FilmMusic;
+  consistency?: Consistency;
+  /** Lines of text shown over the film, burned into the exported picture. */
+  subtitles?: Subtitle[];
+  /** Yuan spent on generated cards that were deleted since, so the total spend still counts them. */
+  discardedCost?: number;
 }
 export interface ProjectCheckpoint {
   id: string;
@@ -142,7 +191,6 @@ export interface Consistency {
 export interface ProjectState extends WorkspaceSnapshot {
   workflow?: Workflow;
   checkpoints?: ProjectCheckpoint[];
-  consistency?: Consistency;
 }
 export type UpdateProject = (recipe: (draft: ProjectState) => void, record?: boolean) => void;
 export type GenerationMode = 'image' | 'video';

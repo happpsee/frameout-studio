@@ -63,6 +63,7 @@ export interface VideoTaskInput extends Omit<ImageTaskInput, 'request'> {
   request: {
     prompt: string;
     reference?: string;
+    lastFrame?: string;
     images?: string[];
     audios?: string[];
     ratio: string;

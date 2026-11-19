@@ -58,6 +58,7 @@ beforeEach(() => {
   Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true });
 });
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   localStorage.clear();
   vi.restoreAllMocks();
@@ -94,15 +95,15 @@ describe('persisted creative workflow', () => {
     expect(client.submitVideo).not.toHaveBeenCalled();
   });
   it('executes a confirmed image-to-video plan with the generated image as its reference', async () => {
+    // The video is polled 3 s after it is submitted: the clock is moved on instead of waited for.
+    vi.useFakeTimers();
     const hook = harness();
     act(() => hook.result.current.generation.setConfig(config));
     act(() => hook.result.current.workflow.plan('穿过森林', true));
     expect(client.generateImage).not.toHaveBeenCalled();
     await act(async () => hook.result.current.workflow.start());
-    await waitFor(
-      () => expect(hook.result.current.workspace.project.workflow?.status).toBe('completed'),
-      { timeout: 4500 },
-    );
+    await act(() => vi.advanceTimersByTimeAsync(3500));
+    expect(hook.result.current.workspace.project.workflow?.status).toBe('completed');
     expect(client.generateImage).toHaveBeenCalledTimes(1);
     expect(client.submitVideo).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -122,20 +123,20 @@ describe('persisted creative workflow', () => {
         submitted = done;
       }),
     );
+    vi.useFakeTimers();
     const hook = harness();
     act(() => hook.result.current.generation.setConfig(config));
     act(() => hook.result.current.workflow.plan('镜头一', true));
     await act(async () => hook.result.current.workflow.start());
-    await waitFor(() => expect(client.submitVideo).toHaveBeenCalledTimes(1));
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(client.submitVideo).toHaveBeenCalledTimes(1);
     act(() => hook.result.current.workflow.pause());
     await act(async () => {
       submitted({ id: 'late-paid-task', status: 'queued' });
     });
     // The first poll comes 3 seconds after submitting.
-    await waitFor(
-      () => expect(hook.result.current.workspace.project.cards[1].job?.status).toBe('succeeded'),
-      { timeout: 4500 },
-    );
+    await act(() => vi.advanceTimersByTimeAsync(3500));
+    expect(hook.result.current.workspace.project.cards[1].job?.status).toBe('succeeded');
     expect(hook.result.current.workspace.project.cards[1].job?.id).toBe('late-paid-task');
     expect(hook.result.current.workspace.project.workflow?.status).toBe('paused');
     expect(client.submitVideo).toHaveBeenCalledTimes(1);

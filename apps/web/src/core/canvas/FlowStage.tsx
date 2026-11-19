@@ -10,10 +10,10 @@ import {
   type NodeProps,
 } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
-import type { Card, Consistency, Note, Shot } from '../../types';
+import type { Card, Consistency, Note, Shot, FilmMusic } from '../../types';
 import { CARD_HEIGHT, CARD_WIDTH } from './canvas-camera';
 import { cardLinks, linkLabel, type CardLink } from './card-links';
-import { FILM_HEIGHT, FILM_ID, FILM_WIDTH, filmLinks, filmPosition } from './film-node';
+import { FILM_HEIGHT, FILM_ID, FILM_WIDTH, filmLinks, filmPosition, MUSIC_EDGE } from './film-node';
 import LinkEdge, { RenameContext, type LinkEdgeType } from './LinkEdge';
 import { NOTE_HEIGHT, NOTE_WIDTH } from './notes';
 import { noteNodeId, textLinks } from './text-links';
@@ -166,17 +166,24 @@ function toEdges(
   cards: Card[],
   notes: Note[],
   sequence: Shot[],
+  music: FilmMusic | undefined,
   consistency: Consistency | undefined,
   picked: string | null,
 ): LinkEdgeType[] {
   return [
     // Numbered by place in the film; deleting one takes that shot out.
-    ...filmLinks(sequence, cards).map(link => ({
+    ...filmLinks(sequence, cards, music).map(link => ({
       id: link.id,
       type: 'link' as const,
       source: link.from,
       target: FILM_ID,
-      data: { label: link.label, hint: '成片里的第几镜，在下方成片列表里调整顺序' },
+      data: {
+        label: link.label,
+        hint:
+          link.id === MUSIC_EDGE
+            ? '铺满整部成片的背景音乐，在下方时间线的音乐轨里调音量和淡入淡出'
+            : '成片里的第几镜，在下方成片列表里调整顺序',
+      },
       className: 'fo-link is-film',
       selected: link.id === picked,
     })),
@@ -216,6 +223,7 @@ export default function FlowStage({
   cards,
   notes,
   sequence,
+  music,
   film,
   selected,
   consistency,
@@ -231,6 +239,8 @@ export default function FlowStage({
   notes: Note[];
   /** The film's shots, drawn as numbered lines into the film card. */
   sequence: Shot[];
+  /** The background music, drawn as a line into the film card too. */
+  music?: FilmMusic;
   /** Where the film card was put, if it has been moved. */
   film: Position2 | undefined;
   selected: string | null | undefined;
@@ -260,8 +270,8 @@ export default function FlowStage({
     [cards, notes, filmAt, dragging, chosen, raised],
   );
   const edges = useMemo(
-    () => toEdges(cards, notes, sequence, consistency, pickedEdge),
-    [cards, notes, sequence, consistency, pickedEdge],
+    () => toEdges(cards, notes, sequence, music, consistency, pickedEdge),
+    [cards, notes, sequence, music, consistency, pickedEdge],
   );
   const onNodesChange = (changes: NodeChange<CardNode | NoteNode | FilmNode>[]) => {
     const moves = changes.filter(change => change.type === 'position' && change.position);

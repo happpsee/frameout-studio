@@ -4,10 +4,12 @@ import { pending } from '../canvas/CanvasCard';
 import { clamp } from '../canvas/canvas-camera';
 import { uid } from '../project/project';
 import type { PreviewItem } from './PreviewDialog';
+import { filmPlan } from './film-plan';
+import type { PlacedSubtitle } from './subtitle-style';
 
 function clipDuration(card: Card) {
   const duration = card.duration;
-  return card.kind === 'video' &&
+  return card.kind !== 'image' &&
     typeof duration === 'number' &&
     Number.isFinite(duration) &&
     duration > 0
@@ -30,12 +32,15 @@ export function useFilm({
   const [preview, setPreview] = useState<{
     items: PreviewItem[];
     title: string;
+    start: number;
     sounds: { clip: SoundClip; card: Card }[];
+    subtitles: PlacedSubtitle[];
   } | null>(null);
   const [exporting, setExporting] = useState<{
     items: PreviewItem[];
     skipped: number;
     sounds: { clip: SoundClip; card: Card }[];
+    subtitles: PlacedSubtitle[];
   } | null>(null);
 
   const toggleTimeline = useCallback(() => setTimelineOpen(value => !value), []);
@@ -46,6 +51,11 @@ export function useFilm({
         const card = projectRef.current.cards.find(c => c.id === id);
         return card && !card.missingMedia && !pending(card) ? [card] : [];
       });
+      // A sound has no picture: it goes on the sound track, not in the row of shots.
+      if (cards.some(card => card.kind === 'audio')) {
+        toast('音频不能当镜头 · 选中它点「设为背景音乐」或「取声音」');
+        return;
+      }
       if (!cards.length) return;
       update(draft => {
         for (const card of cards)
@@ -64,41 +74,45 @@ export function useFilm({
     },
     [projectRef, update, toast],
   );
-  // Shots the preview and export can play: skips missing or unfinished media.
-  function sequenceItems(): PreviewItem[] {
-    return project.sequence.flatMap(shot => {
-      const source = project.cards.find(c => c.id === shot.cardId);
-      return source && !source.missingMedia && !pending(source)
-        ? [{ card: source, duration: shot.duration }]
-        : [];
-    });
-  }
-  // The film's sound clips whose video can be played.
-  function filmSounds() {
-    return (project.sounds ?? []).flatMap(clip => {
-      const card = project.cards.find(item => item.id === clip.cardId);
-      return card && !card.missingMedia && !pending(card) ? [{ clip, card }] : [];
-    });
-  }
   function openExport() {
-    const items = sequenceItems();
-    if (!items.length) {
+    const plan = filmPlan(project);
+    if (!plan.shots.length) {
       toast('成片里还没有可导出的镜头');
       return;
     }
-    setExporting({ items, skipped: project.sequence.length - items.length, sounds: filmSounds() });
+    setExporting({
+      items: plan.shots,
+      skipped: plan.skipped,
+      sounds: plan.sounds,
+      subtitles: plan.subtitles,
+    });
   }
-  function openPreview(card?: Card) {
+  /** Plays one card, or the film from second `start`. */
+  function openPreview(card?: Card, start = 0) {
     if (card && (card.missingMedia || pending(card))) {
       toast('该素材尚未完成或需要重新导入');
       return;
     }
-    const items = card ? [{ card, duration: clipDuration(card) }] : sequenceItems();
-    if (!items.length) {
+    const plan = card
+      ? {
+          shots: [
+            { card, duration: clipDuration(card), from: 0, volume: 1, fadeIn: 0, fadeOut: 0 },
+          ],
+          sounds: [],
+          subtitles: [],
+        }
+      : filmPlan(project);
+    if (!plan.shots.length) {
       toast('先选择素材并加入成片，再开始预览');
       return;
     }
-    setPreview({ items, title: card?.name ?? project.title, sounds: card ? [] : filmSounds() });
+    setPreview({
+      items: plan.shots,
+      title: card?.name ?? project.title,
+      sounds: plan.sounds,
+      subtitles: plan.subtitles,
+      start,
+    });
   }
   function updateDuration(card: Card, duration: number) {
     const current = projectRef.current.cards.find(item => item.id === card.id);

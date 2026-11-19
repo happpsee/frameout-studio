@@ -46,11 +46,11 @@ export function wavBytes(buffer: AudioBuffer): Uint8Array {
 const RATE = 24_000;
 
 /**
- * `length` seconds of a video's sound from second `from`, as a WAV data URL. Ark takes 2 to 30
+ * `length` seconds of a card's sound from second `from`, as a WAV data URL. Ark takes 2 to 30
  * seconds per clip; mono at 24 kHz keeps 30 seconds under 1.5 MB.
  */
 export async function soundDataUrl(card: Card, from: number, length: number): Promise<string> {
-  if (card.kind !== 'video') throw new Error('只能从视频卡片取声音');
+  if (card.kind === 'image') throw new Error('只能从视频或音频卡片取声音');
   const seconds = Math.min(30, Math.max(2, length));
   const encoded = await (await fetch(card.src)).arrayBuffer();
   const decoder = new OfflineAudioContext(1, RATE, RATE);
