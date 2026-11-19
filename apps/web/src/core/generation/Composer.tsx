@@ -10,6 +10,7 @@ import ComposerParameters from './ComposerParameters';
 import { ConsistencyBar } from './ConsistencyDialog';
 import DesktopGenerationSettings from './DesktopGenerationSettings';
 import { formatYuan, quote } from './pricing';
+import { usePromptOptimizer } from './PromptSuggestion';
 import Icon from '../../ui/Icon';
 import Select from '../../ui/Select';
 
@@ -55,6 +56,21 @@ export default function Composer({
   const room = pictureRoom({ provider: config.provider, video, base });
   const cast = useCastPlan(generation.prompt, world, room);
   const price = quote(config, video ? 'video' : 'image', base + (cast?.plan.picked.length ?? 0));
+  const optimizer = usePromptOptimizer({
+    config,
+    targets: [mode === 'video' ? 'video' : 'image'],
+    input: target => ({
+      idea: generation.prompt,
+      target,
+      references: references.map(card => ({ about: `参考卡片“${card.name}”` })),
+      notes,
+      ...(target === 'video'
+        ? { firstFrame: false, duration: config.duration, ratio: config.videoRatio }
+        : {}),
+    }),
+    facts: target => (target === 'video' ? `${config.duration} 秒` : ''),
+    onUse: generation.setPrompt,
+  });
   return (
     <form
       ref={formRef}
@@ -109,6 +125,7 @@ export default function Composer({
         }}
       />
       <CastHint cast={cast} room={room} video={video} />
+      {optimizer.panel}
       {desktop && (
         <DesktopGenerationSettings
           config={config}
@@ -139,6 +156,7 @@ export default function Composer({
               : `${config.provider.toUpperCase()} · ${model}`}
           </span>
         )}
+        {optimizer.button}
         <button
           type="submit"
           className="fo-generate-button"

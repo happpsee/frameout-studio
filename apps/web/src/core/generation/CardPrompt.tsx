@@ -9,6 +9,7 @@ import ReferenceStrip from './ReferenceStrip';
 import { formatYuan, quote } from './pricing';
 import { mentionNames } from './mentions';
 import { useMentions } from './MentionMenu';
+import { usePromptOptimizer } from './PromptSuggestion';
 import './CardPrompt.css';
 
 type Props = {
@@ -30,6 +31,58 @@ type Props = {
   /** The project's world: the cast the prompt names is shown under it. */
   world?: ProjectWorld;
 };
+
+/** "优化" for a card's box: the targets its actions allow, and what the card gives as context. */
+function useCardOptimizer(
+  props: Props,
+  text: string,
+  names: string[],
+  setText: (text: string) => void,
+) {
+  const { card, plan } = props;
+  const video = plan.actions.find(action => action.kind !== 'image');
+  const hasFirstFrame =
+    video?.kind === 'redo'
+      ? Boolean(video.source)
+      : card.kind === 'image' || props.references.cards.some(item => item.kind === 'image');
+  return usePromptOptimizer({
+    config: props.config,
+    targets: [
+      ...new Set(plan.actions.map(action => (action.kind === 'image' ? 'image' : 'video'))),
+    ],
+    input: target => ({
+      idea: text,
+      target,
+      // A video uses its first frame only; the reference images go with "生成图片".
+      references:
+        target === 'image'
+          ? props.references.cards.map((item, index) => ({
+              name: names[index],
+              about: `${item.kind === 'video' ? '视频' : '图片'}卡片“${item.name}”`,
+            }))
+          : [],
+      notes: props.texts
+        .map(note => note.text.trim())
+        .filter(Boolean)
+        .join('\n'),
+      ...(target === 'video'
+        ? {
+            firstFrame: hasFirstFrame,
+            duration: props.config.duration,
+            // A first frame sets the video's shape.
+            ...(hasFirstFrame ? {} : { ratio: props.config.videoRatio }),
+          }
+        : {}),
+    }),
+    facts: target =>
+      target === 'video'
+        ? `${hasFirstFrame ? '首帧 · ' : ''}${props.config.duration} 秒`
+        : names.length
+          ? `${names.length} 张参考图`
+          : '',
+    onUse: setText,
+  });
+}
 
 /**
  * A card's own prompt box, hanging under the card on the canvas. Several can be open at once,
@@ -53,6 +106,7 @@ export default function CardPrompt(props: Props) {
   const base = props.references.cards.length;
   const room = pictureRoom({ provider: props.config.provider, video: false, base });
   const cast = useCastPlan(text, props.world, room);
+  const optimizer = useCardOptimizer(props, text, names, setText);
   const price = (action: PromptAction) =>
     action.kind === 'image'
       ? quote(props.config, 'image', base + (cast?.plan.picked.length ?? 0))
@@ -118,6 +172,7 @@ export default function CardPrompt(props: Props) {
         {mentions.menu}
       </div>
       <CastHint cast={cast} room={room} />
+      {optimizer.panel}
       <div className="fo-card-prompt-actions">
         <span
           title={msg(
@@ -129,6 +184,7 @@ export default function CardPrompt(props: Props) {
             ? msg('正在生成…', 'Generating…')
             : msg('每次生成计费一次', 'Each generation is billed separately')}
         </span>
+        {optimizer.button}
         {plan.actions.map((action, index) => (
           <button
             key={action.kind}

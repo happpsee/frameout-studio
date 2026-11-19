@@ -98,6 +98,11 @@ test('only official providers, base URLs and known paths can be reached', () => 
       (error: unknown) => error instanceof RelayError && error.code === code,
     );
   assert.equal(validateTarget(BASE).url, 'https://api.openai.com/v1/images/generations');
+  const chat = { provider: 'ark', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3' };
+  assert.equal(
+    validateTarget({ ...BASE, ...chat, path: '/chat/completions' }).url,
+    'https://ark.cn-beijing.volces.com/api/v3/chat/completions',
+  );
   rejects({ provider: 'compatible' }, 'UNSUPPORTED_PROVIDER');
   rejects({ baseUrl: 'https://example.com/v1' }, 'INVALID_BASE_URL');
   rejects({ baseUrl: 'https://api.openai.com.evil.test/v1' }, 'INVALID_BASE_URL');
