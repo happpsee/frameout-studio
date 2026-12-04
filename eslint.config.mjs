@@ -22,7 +22,6 @@ const OVERSIZED_FILES = [
 const OVERSIZED_FUNCTIONS = [
   ...OVERSIZED_FILES,
   'apps/web/src/core/canvas/useCanvas.ts',
-  'apps/web/src/core/film/ExportDialog.tsx',
   'apps/web/src/core/film/PreviewDialog.tsx',
   'apps/web/src/core/film/Sequence.tsx',
   'apps/web/src/core/generation/WorkflowPanel.tsx',
