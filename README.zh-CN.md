@@ -4,11 +4,13 @@
 
 [![check](https://github.com/happpsee/frameout-studio/actions/workflows/check.yml/badge.svg)](https://github.com/happpsee/frameout-studio/actions/workflows/check.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
+![帧外产品介绍页，「拍一场好戏」标题旁是森林中的宇航员](.github/images/product-intro.webp)
+
 帧外是一个本地优先的 AI 视频创作画布。用你自己的 API Key 生成图片和视频镜头，在无限画布上摆开比较，排成一条片子，在本机导出 MP4。
 
 项目和素材保存在你自己的浏览器或电脑里。没有账号，没有云端，生成费用由你直接付给供应商。
 
-可以在浏览器中使用，也可以在 macOS 或 Windows 上运行桌面版。
+可以在浏览器中使用，也可以在 macOS 或 Windows 上运行桌面版。两者的界面目前均为简体中文。
 
 ![帧外画布上并排展示的镜头卡片](.github/images/canvas.webp)
 
