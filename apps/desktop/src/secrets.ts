@@ -22,7 +22,7 @@ const validKey = (value: string) =>
 
 /**
  * API keys the user chose to remember. They are encrypted with Electron safeStorage
- * (on macOS the encryption key lives in the Keychain) and never stored in plain text.
+ * using the macOS Keychain or Windows DPAPI and never stored in plain text.
  */
 export function createSecrets(directory: string, safeStorage: KeyStore): Secrets {
   const storage = createStorage(directory);
@@ -52,7 +52,7 @@ export function createSecrets(directory: string, safeStorage: KeyStore): Secrets
       if (!isProviderId(provider)) throw new TypeError('Unknown provider');
       if (key !== null && (typeof key !== 'string' || !validKey(key)))
         throw new TypeError('Invalid API key');
-      if (!safeStorage.isEncryptionAvailable()) throw new Error('本机钥匙串不可用');
+      if (!safeStorage.isEncryptionAvailable()) throw new Error('本机加密存储不可用');
       // Serialize read-modify-write so two providers saved together do not drop one another.
       return queue(directory, async () => {
         const keys = await read();

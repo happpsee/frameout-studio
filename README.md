@@ -8,7 +8,7 @@
 
 项目和素材保存在你自己的浏览器或电脑里。没有账号，没有云端，生成费用由你直接付给供应商。
 
-有两种用法：浏览器版，和 macOS 桌面版。
+可以在浏览器中使用，也可以在 macOS 或 Windows 上运行桌面版。
 
 ## 现在能做什么
 
@@ -34,7 +34,8 @@
 | Agent 插件 | 实验中（0.1.0），仅桌面版 |
 | 自定义兼容服务 | 实验中。能不能用取决于对方的接口和跨域设置 |
 | 公网部署（Docker + Caddy） | 配置已经写好，还没有在真实服务器上验证过 |
-| Windows、Linux 桌面版 | 还没做，见 [#5](https://github.com/happpsee/frameout-studio/issues/5) |
+| Windows 桌面版 | 支持本机构建便携应用。Windows x64 构建及启动由 GitHub Actions 验证 |
+| Linux 桌面版 | 尚未支持 |
 | 账号、云端同步、多人协作 | 还没做。`apps/api`（FastAPI）目前只有一个健康检查接口 |
 
 导出成片需要浏览器支持 WebCodecs，请用最新版的 Chrome 或 Edge，或者用桌面版。
@@ -52,7 +53,7 @@
 ### API Key 放在哪
 
 - **浏览器版**：Key 只在页面的内存里，刷新后要重新填。不会写进 localStorage、IndexedDB 或项目文件。
-- **桌面版**：默认也只在本次运行期间有效。勾选“在本机钥匙串中记住此 Key”后，用 Electron 的 safeStorage 加密保存在本机；钥匙串不可用时不提供这个选项，不会退回明文。
+- **桌面版**：默认也只在本次运行期间有效。勾选“在本机加密保存此 Key”后，Electron safeStorage 使用 macOS 钥匙串或 Windows DPAPI 保护密钥。系统加密服务不可用时，这个选项会隐藏。
 - **后端**：不保存 Key。任务引擎只把 Key 放在内存里，不写进任务文件。
 
 ### 付费请求的规则
@@ -84,7 +85,7 @@ pnpm dev:web
 
 打开 http://127.0.0.1:5173 ，点“API 设置”填入供应商的 Key，就可以生成了。后端在 http://127.0.0.1:8000 ，开发时前端会把 `/api` 请求转给它。
 
-### macOS 桌面版
+### macOS 和 Windows 桌面版
 
 开发时，在上面两个终端之外再开一个：
 
@@ -92,13 +93,16 @@ pnpm dev:web
 pnpm dev:desktop
 ```
 
-打包成当前 Mac 架构的应用，输出在 `apps/desktop/release/`：
+在目标平台上执行以下命令，按本机架构打包到 `apps/desktop/release/`。
 
 ```bash
 pnpm build:desktop
 ```
 
-正式版的数据在 `~/Library/Application Support/FRAMEOUT/`：`storage/` 是项目和素材，`secrets/` 是加密后的 Key，`tasks/` 是生成任务。开发时的数据在 `apps/desktop/.dev-data/`，和正式版互不影响。单个素材最大 100 MiB。浏览器版和桌面版的数据是分开的。
+- **macOS**：打开输出目录中的 `帧外.app`。项目数据保存在 `~/Library/Application Support/FRAMEOUT/`。
+- **Windows**：在 PowerShell 中运行上面的打包命令。x64 机器上，打开 `apps/desktop/release/帧外-win32-x64/FRAMEOUT.exe`。分发或移动时请复制整个应用目录。也可从 [Windows desktop 构建记录](https://github.com/happpsee/frameout-studio/actions/workflows/windows-desktop.yml) 下载 `FRAMEOUT-windows-x64`，完整解压后运行。数据保存在 `%APPDATA%\FRAMEOUT\`，可从“文件 → 打开数据文件夹”访问。
+
+数据目录中的 `storage/` 保存项目和素材，`secrets/` 保存加密后的 Key，`tasks/` 保存生成任务。开发时的数据在 `apps/desktop/.dev-data/`，和正式版互不影响。单个素材最大 100 MiB。浏览器版和桌面版的数据是分开的。
 
 ### 构建后运行
 

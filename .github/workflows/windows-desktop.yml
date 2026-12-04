@@ -1,0 +1,59 @@
+name: Windows desktop
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:desktop
+      - name: Open the packaged window and close it normally
+        shell: pwsh
+        run: |
+          $env:FRAMEOUT_USER_DATA_DIR = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid())
+          $connection = Join-Path $env:FRAMEOUT_USER_DATA_DIR 'agent.json'
+          $intro = Join-Path $env:FRAMEOUT_USER_DATA_DIR 'storage/frameout-desktop-intro-v1.data'
+          $app = Start-Process 'apps/desktop/release/帧外-win32-x64/FRAMEOUT.exe' -PassThru
+          try {
+            $deadline = (Get-Date).AddSeconds(60)
+            do {
+              $app.Refresh()
+              if ($app.HasExited) { throw "Startup exited with code $($app.ExitCode)" }
+              if ($app.MainWindowHandle -ne 0 -and (Test-Path $intro)) { break }
+              if ((Get-Date) -gt $deadline) { throw 'The packaged renderer did not start' }
+              Start-Sleep -Milliseconds 250
+            } while ($true)
+
+            $origin = (Get-Content $connection -Raw | ConvertFrom-Json).url
+            if ((Invoke-RestMethod "$origin/api/health" -TimeoutSec 10).status -ne 'ok') {
+              throw 'The packaged API server is unhealthy'
+            }
+            if (-not $app.CloseMainWindow() -or -not $app.WaitForExit(45000)) {
+              throw 'The window did not close normally'
+            }
+            if ($app.ExitCode -ne 0 -or (Test-Path $connection) -or (Get-Content $intro -Raw) -ne 'seen') {
+              throw 'Desktop shutdown or persistence failed'
+            }
+          } finally {
+            if (-not $app.HasExited) { $app.Kill($true) }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FRAMEOUT-windows-x64
+          path: apps/desktop/release/帧外-win32-x64/
+          if-no-files-found: error

@@ -170,7 +170,7 @@ describe('API settings provider profiles and cancellation', () => {
       const onConfig = vi.fn();
       render(<Harness initial={{ ...defaults('openai'), key: '' }} onConfig={onConfig} />);
       const remember = () =>
-        screen.getByRole<HTMLInputElement>('checkbox', { name: '在本机钥匙串中记住此 Key' });
+        screen.getByRole<HTMLInputElement>('checkbox', { name: '在本机加密保存此 Key' });
       expect(remember().checked).toBe(true);
       await user.type(keyInput(), 'sk-openai-new');
       await user.click(screen.getByRole('button', { name: /保存配置/ }));

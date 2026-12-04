@@ -37,7 +37,7 @@ export default function APISettings(props: APISettingsProps) {
             <h2 id="fo-api-heading">连接你的生成服务</h2>
             <p>
               {keychain
-                ? '密钥默认加密保存在本机钥匙串；取消勾选「记住」则只在本次运行中使用。'
+                ? '勾选下方选项可在本机加密保存密钥。取消勾选后，密钥仅在本次运行中使用。'
                 : '密钥仅保留在本页内存，刷新后需要重新填写。'}
             </p>
             {notice && (

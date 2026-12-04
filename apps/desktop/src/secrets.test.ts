@@ -40,10 +40,10 @@ describe('记住的 API Key', () => {
     });
   });
 
-  test('钥匙串不可用时不落盘', async () => {
+  test('本机加密存储不可用时不落盘', async () => {
     const dir = directory();
     const secrets = createSecrets(dir, fakeSafeStorage(false));
-    assert.throws(() => secrets.write('openai', 'sk-openai-fixture'), /钥匙串不可用/);
+    assert.throws(() => secrets.write('openai', 'sk-openai-fixture'), /本机加密存储不可用/);
     assert.deepStrictEqual(await secrets.read(), {});
     assert.strictEqual(fs.existsSync(path.join(dir, 'api-keys.data')), false);
   });

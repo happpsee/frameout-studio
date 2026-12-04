@@ -1,4 +1,4 @@
-// Packages the built desktop app (dist/) and web UI into a local macOS .app.
+// Packages the built desktop app and web UI for the host OS and architecture.
 // Run `pnpm build:desktop` from the repository root, which builds everything first.
 import { execFileSync } from 'node:child_process';
 import {
@@ -15,7 +15,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { packager } from '@electron/packager';
 
-if (process.platform !== 'darwin') throw new Error('请在 macOS 上构建帧外桌面应用');
+const { platform, arch } = process;
+if (platform !== 'darwin' && platform !== 'win32')
+  throw new Error('请在 macOS 或 Windows 上构建帧外桌面应用');
+if (arch !== 'arm64' && arch !== 'x64') throw new Error(`暂不支持 ${arch} 架构`);
 
 const root = path.resolve(import.meta.dirname, '..');
 const web = path.resolve(root, '..', 'web');
@@ -27,24 +30,15 @@ const { version, main } = JSON.parse(readFileSync(path.join(root, 'package.json'
 const electronVersion = (
   createRequire(import.meta.url)('electron/package.json') as { version: string }
 ).version;
-const work = mkdtempSync(path.join(tmpdir(), 'frameout-desktop-'));
 const appName = '帧外';
-const appDir = path.join(work, 'app');
-const iconset = path.join(work, 'Frameout.iconset');
-const icon = path.join(work, 'Frameout.icns');
 
 function run(command: string, args: string[]): void {
   execFileSync(command, args, { cwd: root, stdio: 'inherit' });
 }
 
-for (const file of ['dist/main.cjs', 'dist/preload.cjs', 'dist/server.cjs']) {
-  if (!existsSync(path.join(root, file)))
-    throw new Error(`缺少 ${file}，请先运行 pnpm build:desktop`);
-}
-if (!existsSync(path.join(web, 'dist/index.html')))
-  throw new Error('缺少已构建的前端文件，请先运行 pnpm build:desktop');
-
-try {
+function createMacIcon(work: string): string {
+  const iconset = path.join(work, 'Frameout.iconset');
+  const icon = path.join(work, 'Frameout.icns');
   mkdirSync(iconset);
   const svg = path.join(web, 'public/assets/favicon.svg');
   for (const size of [16, 32, 128, 256, 512]) {
@@ -65,8 +59,20 @@ try {
     }
   }
   run('iconutil', ['-c', 'icns', iconset, '-o', icon]);
+  return icon;
+}
 
+for (const file of ['dist/main.cjs', 'dist/preload.cjs', 'dist/server.cjs']) {
+  if (!existsSync(path.join(root, file)))
+    throw new Error(`缺少 ${file}，请先运行 pnpm build:desktop`);
+}
+if (!existsSync(path.join(web, 'dist/index.html')))
+  throw new Error('缺少已构建的前端文件，请先运行 pnpm build:desktop');
+
+const work = mkdtempSync(path.join(tmpdir(), 'frameout-desktop-'));
+try {
   // dist/ holds self-contained bundles, so the app ships no node_modules.
+  const appDir = path.join(work, 'app');
   mkdirSync(appDir);
   cpSync(path.join(root, 'dist'), path.join(appDir, 'dist'), { recursive: true });
   writeFileSync(
@@ -80,17 +86,23 @@ try {
     out: path.join(root, 'release'),
     name: appName,
     executableName: 'FRAMEOUT',
-    appBundleId: 'studio.frameout.desktop',
     electronVersion,
     electronZipDir: process.env.FRAMEOUT_ELECTRON_ZIP_DIR,
-    platform: 'darwin',
-    arch: process.arch as 'arm64' | 'x64',
+    platform,
+    arch,
     asar: true,
-    icon: [icon],
+    ...(platform === 'darwin' && {
+      appBundleId: 'studio.frameout.desktop',
+      icon: [createMacIcon(work)],
+    }),
     extraResource: [path.join(work, 'frontend')],
     overwrite: true,
   });
   for (const bundle of bundles) {
+    if (platform === 'win32') {
+      console.log(path.join(bundle, 'FRAMEOUT.exe'));
+      continue;
+    }
     const app = path.join(bundle, `${appName}.app`);
     // This build is for local use. Sign the app and Chromium helpers together.
     run('codesign', ['--force', '--deep', '--sign', '-', app]);

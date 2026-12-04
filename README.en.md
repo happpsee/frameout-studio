@@ -23,11 +23,13 @@ Open the frontend and choose **API 设置** (API settings) to enter your key. Us
 
 ## Desktop app
 
-On macOS, keep both development servers running and run `pnpm dev:desktop` in a third terminal to open the Electron app. To build the app for your Mac, run the following command from the repository root. The output is in `apps/desktop/release/`.
+On macOS or Windows, keep both development servers running and run `pnpm dev:desktop` in a third terminal to open the Electron app. To package the app for the current operating system and architecture, run the following command from the repository root. The output is in `apps/desktop/release/`.
 
 ```sh
 pnpm build:desktop
 ```
+
+On macOS, open the resulting `帧外.app`. On Windows x64, run `FRAMEOUT.exe` in `apps/desktop/release/帧外-win32-x64/`. Keep all files in that directory together. You can also download the `FRAMEOUT-windows-x64` artifact from a successful [Windows desktop build](https://github.com/happpsee/frameout-studio/actions/workflows/windows-desktop.yml) and extract it before running the app. Windows stores your projects in `%APPDATA%\FRAMEOUT\` and protects remembered keys with DPAPI.
 
 ## Generation providers
 

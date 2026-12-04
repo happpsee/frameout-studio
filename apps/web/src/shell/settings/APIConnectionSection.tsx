@@ -64,7 +64,7 @@ export default function APIConnectionSection({
           <span className="fo-api-key-state">
             {draft.key
               ? remember && keychain
-                ? '已填写 · 本机钥匙串'
+                ? '已填写 · 本机加密保存'
                 : '已填写 · 仅本页'
               : '未配置'}
           </span>
@@ -97,7 +97,7 @@ export default function APIConnectionSection({
               checked={remember}
               onChange={event => setRemember(event.target.checked)}
             />
-            在本机钥匙串中记住此 Key
+            在本机加密保存此 Key
           </label>
         )}
         {preset.keyUrl && (
