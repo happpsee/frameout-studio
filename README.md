@@ -4,7 +4,9 @@ English · [简体中文](README.zh-CN.md)
 
 [![check](https://github.com/happpsee/frameout-studio/actions/workflows/check.yml/badge.svg)](https://github.com/happpsee/frameout-studio/actions/workflows/check.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-FRAMEOUT is a local-first AI video editor. Generate images and video clips with your own API keys, compare takes on an infinite canvas, and arrange shots and audio into an MP4. Projects and media stay in your browser or desktop app. Generation requests go to your chosen provider, which bills your account.
+![FRAMEOUT welcome screen with the “Make a Scene” headline and an astronaut in a misty forest](.github/images/product-intro.webp)
+
+FRAMEOUT is a local-first AI video editor. Generate images and video clips with your own API keys, compare takes on an infinite canvas, and arrange shots and audio into an MP4. Projects and media stay in your browser or desktop app. Generation requests go to your chosen provider, which bills your account. The web and desktop interfaces are currently in Simplified Chinese.
 
 ![Shot cards arranged on the FRAMEOUT canvas](.github/images/canvas.webp)
 
