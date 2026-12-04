@@ -18,7 +18,7 @@ pnpm dev:server   # 终端 1，后端 http://127.0.0.1:8000
 pnpm dev:web      # 终端 2，前端 http://127.0.0.1:5173
 ```
 
-桌面端、FastAPI 等其他启动方式见 [README](README.md)。开发和测试不需要真实 API Key：测试使用模拟的供应商响应。
+桌面端、FastAPI 等其他启动方式见[中文 README](README.zh-CN.md)。开发和测试不需要真实 API Key：测试使用模拟的供应商响应。
 
 ## 提交前
 
