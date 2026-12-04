@@ -23,7 +23,6 @@ const OVERSIZED_FILES = [
 const OVERSIZED_FUNCTIONS = [
   ...OVERSIZED_FILES,
   'apps/web/src/shell/settings/APISettings.tsx',
-  'apps/web/src/core/film/ExportDialog.tsx',
   'apps/web/src/core/film/PreviewDialog.tsx',
   'apps/web/src/ui/Select.tsx',
   'apps/web/src/core/film/Sequence.tsx',
