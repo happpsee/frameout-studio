@@ -1,3 +1,4 @@
+export { isAppLocale, LOCALE_KEY, systemLocale, type AppLocale } from './locale.ts';
 export { AIError, createClient, PROVIDERS, validateBaseUrl } from './ai-client.ts';
 export type { ImageResult, VideoResult, VideoStatus } from './ai-client.ts';
 export type { AIConfig } from './ai-config.ts';

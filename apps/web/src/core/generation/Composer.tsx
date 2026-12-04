@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import type { RefObject } from 'react';
 import type { Card, GenerationMode } from '../../types';
 import type { useGeneration } from './useGeneration';
@@ -9,9 +10,9 @@ import { formatYuan, quote } from './pricing';
 import Icon from '../../ui/Icon';
 import Select from '../../ui/Select';
 
-const MODE_OPTIONS = [
-  { value: 'image', label: '图片' },
-  { value: 'video', label: '视频' },
+const modeOptions = () => [
+  { value: 'image', label: msg('图片', 'Image') },
+  { value: 'video', label: msg('视频', 'Video') },
 ];
 
 interface ComposerProps {
@@ -53,7 +54,11 @@ export default function Composer({
       }}
     >
       <div className="fo-composer-top">
-        <label htmlFor="fo-prompt">{desktop ? '提示词' : '让想法，先有一个画面。'}</label>
+        <label htmlFor="fo-prompt">
+          {desktop
+            ? msg('提示词', 'Prompt')
+            : msg('让想法，先有一个画面。', 'What do you want to create?')}
+        </label>
         {!desktop && (
           <ComposerParameters
             config={config}
@@ -67,8 +72,8 @@ export default function Composer({
           className="fo-generation-mode"
           value={mode}
           onChange={value => generation.setMode(value as GenerationMode)}
-          options={MODE_OPTIONS}
-          label="生成模式"
+          options={modeOptions()}
+          label={msg('生成模式', 'Generation mode')}
           disabled={busy}
         />
       </div>
@@ -78,7 +83,10 @@ export default function Composer({
         className="fo-prompt"
         id="fo-prompt"
         rows={2}
-        placeholder="描述你想生成的画面或镜头…"
+        placeholder={msg(
+          '描述你想生成的画面或镜头…',
+          'Describe the image or shot you want to create…',
+        )}
         maxLength={4000}
         value={generation.prompt}
         onChange={event => generation.setPrompt(event.target.value)}
@@ -106,22 +114,38 @@ export default function Composer({
       <div className="fo-composer-bottom">
         {!busy && !config.key ? (
           <button type="button" className="fo-connect-service" onClick={onSettings}>
-            连接生成服务
+            {msg('连接生成服务', 'Connect a provider')}
             <Icon name="arrow-up-right" />
           </button>
         ) : (
           <span className="fo-generation-state">
-            {busy ? '已提交，完成后自动放进画布' : `${config.provider.toUpperCase()} · ${model}`}
+            {busy
+              ? msg(
+                  '已提交，完成后自动放进画布',
+                  'Submitted. The result will appear on the canvas.',
+                )
+              : `${config.provider.toUpperCase()} · ${model}`}
           </span>
         )}
         <button
           type="submit"
           className="fo-generate-button"
           disabled={busy}
-          title={price !== null ? `预计约 ${formatYuan(price)}，以控制台账单为准` : undefined}
+          title={
+            price !== null
+              ? msg(
+                  `预计约 ${formatYuan(price)}，以控制台账单为准`,
+                  `Estimated ${formatYuan(price)}. Check the provider for the final charge.`,
+                )
+              : undefined
+          }
         >
           <Icon name="sparkles" />
-          <span>{mode === 'video' ? '生成视频' : '生成图片'}</span>
+          <span>
+            {mode === 'video'
+              ? msg('生成视频', 'Generate video')
+              : msg('生成图片', 'Generate image')}
+          </span>
           {price !== null && (
             <small className="fo-price-tag" aria-hidden="true">
               ≈{formatYuan(price)}

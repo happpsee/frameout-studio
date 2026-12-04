@@ -1,3 +1,4 @@
+import { editorText as t } from '../editor-text';
 import type {
   AIConfig,
   Card,
@@ -26,6 +27,8 @@ export const MISSING_MEDIA = placeholder('素材暂不可用');
 export const PENDING_MEDIA = placeholder('视频生成任务');
 export const uid = () => 'f-' + randomId();
 export const DEFAULT_PROJECT_TITLE = '未命名项目';
+export const displayProjectTitle = (title: string) =>
+  title === DEFAULT_PROJECT_TITLE ? t(DEFAULT_PROJECT_TITLE) : title;
 export const PROJECT_TITLE_MAX = 40;
 /** Label on cards added from a landing example; they are kept, unlike old auto-inserted samples. */
 export const EXAMPLE_LABEL = '示例素材';
@@ -185,7 +188,7 @@ function restoreWorkspace(input: unknown): WorkspaceSnapshot {
     .map(raw => {
       const card = {
         ...raw,
-        name: typeof raw.name === 'string' ? raw.name : '未命名素材',
+        name: typeof raw.name === 'string' ? raw.name : t('未命名素材'),
         src: raw.mediaId ? MISSING_MEDIA : safeSource(raw.src),
         missingMedia: Boolean(raw.mediaId),
       } as Card;
@@ -218,8 +221,8 @@ function restoreWorkspace(input: unknown): WorkspaceSnapshot {
             ...card.job,
             status: 'paused',
             error: card.job.id
-              ? '页面已刷新，可继续查询此任务'
-              : '未取得任务号，请在供应商后台确认提交状态',
+              ? t('页面已刷新，可继续查询此任务')
+              : t('未取得任务号，请在供应商后台确认提交状态'),
           };
       }
       return card;

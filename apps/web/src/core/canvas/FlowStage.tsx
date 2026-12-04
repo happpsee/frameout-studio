@@ -1,3 +1,5 @@
+import { msg } from '../../i18n';
+import { editorText as t } from '../editor-text';
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import {
   Handle,
@@ -168,6 +170,7 @@ function toEdges(
   sequence: Shot[],
   consistency: Consistency | undefined,
   picked: string | null,
+  filmLinkHint: string,
 ): LinkEdgeType[] {
   return [
     // Numbered by place in the film; deleting one takes that shot out.
@@ -176,7 +179,7 @@ function toEdges(
       type: 'link' as const,
       source: link.from,
       target: FILM_ID,
-      data: { label: link.label, hint: '成片里的第几镜，在下方成片列表里调整顺序' },
+      data: { label: link.label, hint: filmLinkHint },
       className: 'fo-link is-film',
       selected: link.id === picked,
     })),
@@ -195,7 +198,11 @@ function toEdges(
       type: 'link' as const,
       source: noteNodeId(link.note.id),
       target: link.card.id,
-      data: { label: link.note.title ? `文本 · ${link.note.title}` : '文本' },
+      data: {
+        label: link.note.title
+          ? msg(`文本 · ${link.note.title}`, `Text · ${link.note.title}`)
+          : t('文本'),
+      },
       className: 'fo-link is-text',
       selected: link.id === picked,
     })),
@@ -259,9 +266,10 @@ export default function FlowStage({
     () => toNodes(cards, notes, filmAt, dragging, chosen, raised),
     [cards, notes, filmAt, dragging, chosen, raised],
   );
+  const filmLinkHint = t('成片里的第几镜，在下方成片列表里调整顺序');
   const edges = useMemo(
-    () => toEdges(cards, notes, sequence, consistency, pickedEdge),
-    [cards, notes, sequence, consistency, pickedEdge],
+    () => toEdges(cards, notes, sequence, consistency, pickedEdge, filmLinkHint),
+    [cards, notes, sequence, consistency, pickedEdge, filmLinkHint],
   );
   const onNodesChange = (changes: NodeChange<CardNode | NoteNode | FilmNode>[]) => {
     const moves = changes.filter(change => change.type === 'position' && change.position);

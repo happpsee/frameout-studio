@@ -1,3 +1,5 @@
+import { msg } from '../../i18n';
+import { editorText as t, type EditorMessage } from '../editor-text';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { produce } from 'immer';
 import type { ProjectState, UpdateProject } from '../../types';
@@ -68,7 +70,7 @@ export function useWorkspace(projectId: string) {
   const [keys] = useState(() => projectDataKeys(projectId));
   const projectRef = useRef(project);
   const savedLabel = isDesktop() ? '已保存到本机' : '已保存到此浏览器';
-  const [saveStatus, setSaveStatus] = useState(savedLabel);
+  const [saveStatus, setSaveStatus] = useState<EditorMessage>(savedLabel);
   const undoStack = useRef<Snapshot[]>([]);
   const redoStack = useRef<Snapshot[]>([]);
   const hydratedMedia = useRef(new Map<string, string>());
@@ -114,10 +116,10 @@ export function useWorkspace(projectId: string) {
   const createCheckpoint = useCallback(
     (name: string) => {
       if (projectRef.current.cards.some(card => card.sessionOnly))
-        throw new Error('请先保存或移除仅本次可用的素材，再创建版本');
+        throw new Error(t('请先保存或移除仅本次可用的素材，再创建版本'));
       const checkpoint = {
         id: uid(),
-        name: name.trim().slice(0, 80) || '手动版本',
+        name: name.trim().slice(0, 80) || t('手动版本'),
         createdAt: Date.now(),
         state: serializeWorkspace(projectRef.current),
       };
@@ -131,9 +133,9 @@ export function useWorkspace(projectId: string) {
   const restoreCheckpoint = useCallback(
     (id: string) => {
       const checkpoint = projectRef.current.checkpoints?.find(item => item.id === id);
-      if (!checkpoint) throw new Error('该版本已不可用');
+      if (!checkpoint) throw new Error(t('该版本已不可用'));
       const restored = restoreProject(checkpoint.state);
-      createCheckpoint('恢复前自动备份');
+      createCheckpoint(t('恢复前自动备份'));
       update(draft => {
         Object.assign(draft, {
           title: restored.title,
@@ -148,10 +150,13 @@ export function useWorkspace(projectId: string) {
           for (const step of draft.workflow.steps) {
             if (step.outputCardId && !restored.cards.some(card => card.id === step.outputCardId)) {
               step.status = 'cancelled';
-              step.error = '此步骤的素材已随版本切换移出画布';
+              step.error = t('此步骤的素材已随版本切换移出画布');
             }
           }
-          recordEvent(draft.workflow, `已恢复版本 ${checkpoint.name}`);
+          recordEvent(
+            draft.workflow,
+            msg(`已恢复版本 ${checkpoint.name}`, `Restored version ${checkpoint.name}`),
+          );
         }
       });
     },
@@ -215,7 +220,7 @@ export function useWorkspace(projectId: string) {
     await saveProject();
     await flushDesktopStorage();
     if (isDesktop() && projectRef.current.cards.some(card => card.sessionOnly))
-      throw new Error('部分素材未保存到本机');
+      throw new Error(t('部分素材未保存到本机'));
   }, [saveProject]);
   const persist = useCallback(
     (report = true) => {
@@ -306,7 +311,7 @@ export function useWorkspace(projectId: string) {
     redo: useCallback(() => history(true), [history]),
     canUndo: undoStack.current.length > 0,
     canRedo: redoStack.current.length > 0,
-    saveStatus,
+    saveStatus: t(saveStatus),
     flush,
     renameProject,
     createCheckpoint,

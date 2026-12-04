@@ -1,3 +1,5 @@
+import { msg } from '../../i18n';
+import { editorText as t } from '../editor-text';
 import { useCallback, useEffect, useState, type RefObject } from 'react';
 import type { Note, ProjectState, UpdateProject } from '../../types';
 import {
@@ -58,7 +60,12 @@ export function useNotes({
     (kind: Note['kind']) => {
       const { camera, notes = [] } = projectRef.current;
       if (notes.length >= NOTE_LIMIT) {
-        toast(`画布上最多 ${NOTE_LIMIT} 张文本和脚本卡片`);
+        toast(
+          msg(
+            `画布上最多 ${NOTE_LIMIT} 张文本和脚本卡片`,
+            `The canvas supports up to ${NOTE_LIMIT} text and script cards.`,
+          ),
+        );
         return;
       }
       const rect = viewportRef.current?.getBoundingClientRect();
@@ -100,7 +107,7 @@ export function useNotes({
   const remove = useCallback(
     (id: string) => {
       if (projectRef.current.workflow?.noteId === id && workflow.running) {
-        toast('先暂停这份脚本的生成，再删除它');
+        toast(t('先暂停这份脚本的生成，再删除它'));
         return;
       }
       update(draft => {
@@ -120,9 +127,14 @@ export function useNotes({
           noteId: id,
           origin: { x: note.x + NOTE_WIDTH + (CARD_WIDTH - NOTE_WIDTH) + 80, y: note.y },
         });
-        toast(`已编排 ${scriptShots(note.text).length} 个镜头，检查后点「开始生成」`);
+        toast(
+          msg(
+            `已编排 ${scriptShots(note.text).length} 个镜头，检查后点「开始生成」`,
+            `Planned ${scriptShots(note.text).length} shots. Review the plan, then choose Start generation.`,
+          ),
+        );
       } catch (error) {
-        toast(error instanceof Error ? error.message : '编排失败');
+        toast(error instanceof Error ? error.message : t('编排失败'));
       }
     },
     [projectRef, workflow, toast],

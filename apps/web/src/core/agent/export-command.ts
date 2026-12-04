@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import type { ProjectState } from '../../types';
 import { pending } from '../canvas/CanvasCard';
 import { soundNote } from '../film/ExportDialog';
@@ -32,13 +33,20 @@ export function startExport(project: ProjectState, args: Record<string, unknown>
   if (!EXPORT_RATIOS.includes(ratio) || !EXPORT_QUALITIES.includes(quality))
     throw new AgentCommandError(
       'INVALID_ARGS',
-      `画幅可选 ${EXPORT_RATIOS.join('、')}，清晰度可选 ${EXPORT_QUALITIES.join('、')}`,
+      msg(
+        `画幅可选 ${EXPORT_RATIOS.join('、')}，清晰度可选 ${EXPORT_QUALITIES.join('、')}`,
+        `Available ratios: ${EXPORT_RATIOS.join(', ')}. Available resolutions: ${EXPORT_QUALITIES.join(', ')}.`,
+      ),
     );
   const shots = project.sequence.flatMap(shot => {
     const card = usable(project, shot.cardId);
     return card ? [{ card, duration: shot.duration }] : [];
   });
-  if (!shots.length) throw new AgentCommandError('EMPTY_FILM', '成片里还没有可导出的镜头');
+  if (!shots.length)
+    throw new AgentCommandError(
+      'EMPTY_FILM',
+      msg('成片里还没有可导出的镜头', 'Add a shot to the film before exporting.'),
+    );
   const sounds = (project.sounds ?? []).flatMap(clip => {
     const card = usable(project, clip.cardId);
     return card ? [{ clip, card }] : [];
@@ -59,7 +67,10 @@ export function startExport(project: ProjectState, args: Record<string, unknown>
         headers: { 'content-type': 'video/mp4' },
         body: blob,
       });
-      if (!response.ok) throw new Error('成片交给本机服务失败');
+      if (!response.ok)
+        throw new Error(
+          msg('成片交给本机服务失败', 'Could not send the film to the local service.'),
+        );
       const { fileId } = (await response.json()) as { fileId: string };
       runs.set(id, {
         status: 'done',
@@ -70,7 +81,7 @@ export function startExport(project: ProjectState, args: Record<string, unknown>
           soundNote(
             audio,
             shots.some(shot => shot.card.kind === 'video'),
-          ) || '声音正常',
+          ) || msg('声音正常', 'Audio is ready'),
       });
     } catch (error) {
       runs.set(id, { status: 'failed', error: (error as Error).message });
@@ -82,7 +93,11 @@ export function startExport(project: ProjectState, args: Record<string, unknown>
 /** export_status: progress, then where to fetch the file. */
 export function exportStatus(id: unknown) {
   const run = runs.get(String(id));
-  if (!run) throw new AgentCommandError('NO_EXPORT', '没有这次导出，可能帧外已经重开');
+  if (!run)
+    throw new AgentCommandError(
+      'NO_EXPORT',
+      msg('没有这次导出，可能帧外已经重开', 'Export not found. FRAMEOUT may have restarted.'),
+    );
   if (run.status !== 'running') runs.delete(String(id));
   return run.status === 'running' ? { ...run, progress: Math.round(run.progress * 100) } : run;
 }

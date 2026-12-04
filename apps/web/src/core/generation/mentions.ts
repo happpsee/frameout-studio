@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import type { Card } from '../../types';
 
 const MAX_NAME = 12;
@@ -11,9 +12,9 @@ export function mentionNames(references: Card[], target: Card) {
   const used = new Map<string, number>();
   return references.map(card => {
     const base =
-      (target.linkNames?.[card.id] || card.name || '参考图')
+      (target.linkNames?.[card.id] || card.name || msg('参考图', 'Reference images'))
         .replace(/[\s@]+/g, '')
-        .slice(0, MAX_NAME) || '参考图';
+        .slice(0, MAX_NAME) || msg('参考图', 'Reference images');
     const count = (used.get(base) ?? 0) + 1;
     used.set(base, count);
     return count === 1 ? base : `${base}${count}`;
@@ -33,7 +34,7 @@ export function resolveMentions(text: string, names: string[]) {
   for (let i = 0; i < text.length;) {
     const hit = text[i] === '@' && order.find(({ name }) => text.startsWith(name, i + 1));
     if (hit) {
-      out += `图${hit.index + 1}`;
+      out += msg(`图${hit.index + 1}`, `Image ${hit.index + 1}`);
       i += hit.name.length + 1;
     } else out += text[i++];
   }

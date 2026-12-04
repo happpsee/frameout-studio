@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import {
   closestCenter,
   DndContext,
@@ -49,19 +50,22 @@ function Thumb({
         transform: CSS.Transform.toString(sortable.transform),
         transition: sortable.transition,
       }}
-      title={`${shared ? `${card.name} · 一致性参考图，每次生成都会带上` : card.name}\n点一下在提示词里引用`}
+      title={msg(
+        `${shared ? `${card.name} · 一致性参考图，每次生成都会带上` : card.name}\n点一下在提示词里引用`,
+        `${card.name}${shared ? ' · Shared reference for every generation' : ''}\nClick to mention in the prompt`,
+      )}
       onClick={() => onPick?.(index)}
       {...sortable.attributes}
       {...sortable.listeners}
     >
       <img src={card.poster || card.src} alt={card.name} draggable={false} />
       <span className="fo-reference-index">{index + 1}</span>
-      {shared && <span className="fo-reference-shared">全局</span>}
+      {shared && <span className="fo-reference-shared">{msg('全局', 'Shared')}</span>}
       {editable && !shared && (
         <button
           type="button"
           className="fo-reference-unlink"
-          aria-label={`断开参考图 ${index + 1}`}
+          aria-label={msg(`断开参考图 ${index + 1}`, `Unlink reference image ${index + 1}`)}
           // Keep the press from starting a drag.
           onPointerDown={event => event.stopPropagation()}
           onClick={event => {
@@ -102,10 +106,19 @@ export default function ReferenceStrip({
     <div className="fo-reference-strip">
       <span className="fo-reference-title">
         {!editable
-          ? `参考图 ${cards.length} 张${global ? `（全局 ${global}）` : ''} · 最后一张是这张图本身`
+          ? msg(
+              `参考图 ${cards.length} 张${global ? `（全局 ${global}）` : ''} · 最后一张是这张图本身`,
+              `References: ${cards.length}${global ? ` (${global} shared)` : ''} · This image comes last`,
+            )
           : linked
-            ? `参考图 ${cards.length} 张${global ? `（全局 ${global}）` : ''} · 拖动调整连进来的顺序`
-            : `${global ? `全局参考图 ${global} 张；` : ''}从图片右侧的圆点拉线连到这里，可再加参考`}
+            ? msg(
+                `参考图 ${cards.length} 张${global ? `（全局 ${global}）` : ''} · 拖动调整连进来的顺序`,
+                `References: ${cards.length}${global ? ` (${global} shared)` : ''} · Drag to reorder linked images`,
+              )
+            : msg(
+                `${global ? `全局参考图 ${global} 张；` : ''}从图片右侧的圆点拉线连到这里，可再加参考`,
+                `${global ? `Shared references: ${global}. ` : ''}Connect an image from its right handle to add a reference`,
+              )}
       </span>
       {cards.length > 0 && (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={end}>

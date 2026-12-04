@@ -14,3 +14,20 @@
   width: 12px;
   height: 12px;
 }
+
+.landing-header-actions {
+  display: flex;
+  align-items: center;
+  gap: clamp(6px, 1vw, 16px);
+}
+
+html[lang='en'] #landing .hero-description h2,
+html[lang='en'] #landing .floating-note p {
+  letter-spacing: normal;
+}
+
+@media (max-width: 580px) {
+  html[lang='en'] #landing .header-start {
+    padding-inline: 12px;
+  }
+}

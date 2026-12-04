@@ -1,3 +1,5 @@
+import { displayProviderError } from './provider-error-text';
+import { msg } from '../../i18n';
 // The desktop app's task engine, seen from the page: hand it a generation, hear back when it ends.
 // The engine runs in the local server process, so a generation survives closing the window.
 // Server side: apps/server/src/engine/. Design: docs/architecture/task-engine.md.
@@ -42,7 +44,14 @@ async function call(path: string, body?: unknown): Promise<Response> {
     const reply = (await response.json().catch(() => null)) as {
       error?: { message?: string };
     } | null;
-    throw new Error(reply?.error?.message || '本机生成服务没有响应，请重启应用后再试');
+    throw new Error(
+      reply?.error?.message
+        ? displayProviderError(reply.error.message)
+        : msg(
+            '本机生成服务没有响应，请重启应用后再试',
+            'The local generation service is not responding. Restart the app and try again.',
+          ),
+    );
   }
   return response;
 }

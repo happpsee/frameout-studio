@@ -1,3 +1,5 @@
+import LanguageSwitch from '../ui/LanguageSwitch';
+import { editorText as t } from './editor-text';
 import { isDesktop } from '../platform';
 import Icon from '../ui/Icon';
 import ProjectTitle from './project/ProjectTitle';
@@ -53,12 +55,12 @@ export default function StudioHeader({
         <button
           type="button"
           className="fo-back-projects"
-          aria-label="返回项目列表"
-          title="返回项目列表"
+          aria-label={t('返回项目列表')}
+          title={t('返回项目列表')}
           onClick={onHome}
         >
           <Icon name="arrow-left" />
-          <span>项目</span>
+          <span>{t('项目')}</span>
         </button>
       </div>
       <div className="fo-project">
@@ -72,7 +74,7 @@ export default function StudioHeader({
         </div>
       </div>
       {!desktop && (
-        <nav className="fo-workspace-tabs" aria-label="工作区">
+        <nav className="fo-workspace-tabs" aria-label={t('工作区')}>
           {(['canvas', 'list'] as const).map(item => (
             <button
               key={item}
@@ -81,15 +83,16 @@ export default function StudioHeader({
               aria-current={view === item ? 'page' : undefined}
               onClick={() => onView?.(item)}
             >
-              {item === 'canvas' ? '画布' : '列表'}
+              {item === 'canvas' ? t('画布') : t('列表')}
             </button>
           ))}
           <button type="button" onClick={onHelp}>
-            使用指南 <Icon name="arrow-up-right" />
+            {t('使用指南')} <Icon name="arrow-up-right" />
           </button>
         </nav>
       )}
       <div className="fo-header-actions">
+        <LanguageSwitch />
         <ThemeToggle />
         {!desktop && (
           <>
@@ -99,51 +102,55 @@ export default function StudioHeader({
               aria-expanded={workflowOpen}
               onClick={onToggleWorkflow}
             >
-              镜头计划
+              {t('镜头计划')}
             </button>
             <button
               type="button"
               className="fo-text-button fo-api-button"
-              aria-label="API 设置"
+              title={t('API 设置')}
+              aria-label={t('API 设置')}
               onClick={onSettings}
             >
               <Icon name="settings" />
-              <span>API 设置</span>
+              <span>{t('API 设置')}</span>
             </button>
           </>
         )}
         <button
           type="button"
           className="fo-text-button fo-export-button"
-          aria-label="导出项目文件"
+          aria-label={t('导出项目文件')}
           aria-describedby="fo-export-project-note"
-          title={EXPORT_PROJECT_NOTE}
+          title={t(EXPORT_PROJECT_NOTE)}
           onClick={onExportProject}
         >
           <Icon name="download" />
-          <span>导出项目文件</span>
+          <span>{t('导出项目文件')}</span>
           <span id="fo-export-project-note" hidden>
-            {EXPORT_PROJECT_NOTE}
+            {t(EXPORT_PROJECT_NOTE)}
           </span>
         </button>
         <button
           type="button"
           className="fo-text-button fo-export-video-button"
-          aria-label="导出成片"
+          title={t('导出成片')}
+          aria-label={t('导出成片')}
           disabled={!hasShots}
           onClick={onExportVideo}
         >
           <Icon name="film" />
-          <span>导出成片</span>
+          <span>{t('导出成片')}</span>
         </button>
         <button
           type="button"
           className="fo-primary-button"
+          aria-label={t('预览成片')}
+          title={t('预览成片')}
           disabled={!hasShots}
           onClick={onPreview}
         >
           <Icon name="play" />
-          <span>预览成片</span>
+          <span>{t('预览成片')}</span>
         </button>
       </div>
     </header>

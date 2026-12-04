@@ -1,3 +1,5 @@
+import { msg, useLocale } from '../../i18n';
+import { editorText as t, shotCount } from '../editor-text';
 import { memo, useState } from 'react';
 import type { Card, ProjectState, UpdateProject } from '../../types';
 import { CardMedia } from '../canvas/CardMedia';
@@ -11,10 +13,6 @@ export const timeLabel = (seconds: number) =>
     .padStart(2, '0')}:${Math.floor(seconds % 60)
     .toString()
     .padStart(2, '0')}`;
-const durations = Array.from({ length: 15 }, (_, i) => ({
-  value: String(i + 1),
-  label: `${i + 1} 秒`,
-}));
 export default memo(function Sequence({
   project,
   update,
@@ -28,6 +26,11 @@ export default memo(function Sequence({
   collapsed?: boolean;
   onToggle?: () => void;
 }) {
+  useLocale();
+  const durations = Array.from({ length: 15 }, (_, i) => ({
+    value: String(i + 1),
+    label: msg(`${i + 1} 秒`, `${i + 1} s`),
+  }));
   const [dragged, setDragged] = useState<string | null>(null);
   const [target, setTarget] = useState<string | null>(null);
   function reorder(fromId: string, toId: string) {
@@ -41,31 +44,31 @@ export default memo(function Sequence({
     });
   }
   return (
-    <section className={`fo-timeline${collapsed ? ' is-collapsed' : ''}`} aria-label="成片">
+    <section className={`fo-timeline${collapsed ? ' is-collapsed' : ''}`} aria-label={t('成片')}>
       <div className="fo-timeline-label">
         {onToggle ? (
           <button
             type="button"
             className="fo-timeline-toggle"
-            aria-label={collapsed ? '展开成片' : '收起成片'}
+            aria-label={collapsed ? t('展开成片') : t('收起成片')}
             aria-expanded={!collapsed}
             aria-controls="fo-timeline-track"
             onClick={onToggle}
           >
             <Icon name="chevron-down" />
-            <strong>成片</strong>
+            <strong>{t('成片')}</strong>
           </button>
         ) : (
           <div>
-            <span className="fo-eyebrow">按顺序播放</span>
-            <strong>成片</strong>
+            <span className="fo-eyebrow">{t('按顺序播放')}</span>
+            <strong>{t('成片')}</strong>
           </div>
         )}
         <span className="fo-sequence-summary">
-          {project.sequence.length} 个镜头 ·{' '}
+          {shotCount(project.sequence.length)} ·{' '}
           {timeLabel(project.sequence.reduce((sum, s) => sum + s.duration, 0))}
         </span>
-        <span className="fo-timeline-hint">拖动排序 · 调整秒数</span>
+        <span className="fo-timeline-hint">{t('拖动排序 · 调整秒数')}</span>
       </div>
       <div className="fo-timeline-track" id="fo-timeline-track" hidden={collapsed}>
         {!project.sequence.length && (
@@ -74,7 +77,8 @@ export default memo(function Sequence({
               <Icon name="film" />
             </span>
             <span>
-              把喜欢的镜头，放到这里。<small>选中素材，点击「加入成片」</small>
+              {t('把喜欢的镜头，放到这里。')}
+              <small>{t('选中素材，点击「加入成片」')}</small>
             </span>
             <span className="fo-sequence-arrow">↗</span>
           </div>
@@ -87,7 +91,13 @@ export default memo(function Sequence({
             const durationOptions = durations.some(option => option.value === currentDuration)
               ? durations
               : [
-                  { value: currentDuration, label: `${Math.round(shot.duration * 100) / 100} 秒` },
+                  {
+                    value: currentDuration,
+                    label: msg(
+                      `${Math.round(shot.duration * 100) / 100} 秒`,
+                      `${Math.round(shot.duration * 100) / 100} s`,
+                    ),
+                  },
                   ...durations,
                 ];
             return (
@@ -133,7 +143,7 @@ export default memo(function Sequence({
                 <button
                   type="button"
                   className="fo-seq-thumb"
-                  aria-label={`查看镜头：${card.name}`}
+                  aria-label={msg(`查看镜头：${card.name}`, `View shot: ${card.name}`)}
                   onClick={() => onPreview(card)}
                 >
                   <CardMedia card={card} />
@@ -151,7 +161,7 @@ export default memo(function Sequence({
                         })
                       }
                       options={durationOptions}
-                      label={`${card.name}的播放时长`}
+                      label={msg(`${card.name}的播放时长`, `Playback duration of ${card.name}`)}
                     />
                   </div>
                 </div>
@@ -159,8 +169,8 @@ export default memo(function Sequence({
                   <button
                     type="button"
                     className="fo-tiny-button"
-                    aria-label="镜头前移"
-                    title="镜头前移"
+                    aria-label={t('镜头前移')}
+                    title={t('镜头前移')}
                     disabled={!index}
                     onClick={() => reorder(shot.id, project.sequence[index - 1].id)}
                   >
@@ -169,8 +179,8 @@ export default memo(function Sequence({
                   <button
                     type="button"
                     className="fo-tiny-button"
-                    aria-label="镜头后移"
-                    title="镜头后移"
+                    aria-label={t('镜头后移')}
+                    title={t('镜头后移')}
                     disabled={index === project.sequence.length - 1}
                     onClick={() => reorder(shot.id, project.sequence[index + 1].id)}
                   >
@@ -179,8 +189,8 @@ export default memo(function Sequence({
                   <button
                     type="button"
                     className="fo-tiny-button"
-                    aria-label="从成片移除"
-                    title="从成片移除"
+                    aria-label={t('从成片移除')}
+                    title={t('从成片移除')}
                     onClick={() =>
                       update(draft => {
                         draft.sequence = draft.sequence.filter(s => s.id !== shot.id);

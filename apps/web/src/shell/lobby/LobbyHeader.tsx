@@ -1,3 +1,5 @@
+import LanguageSwitch from '../../ui/LanguageSwitch';
+import { msg, useLocale } from '../../i18n';
 import type { RefObject } from 'react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import Icon from '../../ui/Icon';
@@ -38,6 +40,7 @@ export default function LobbyHeader({
   onShowIntro,
   onShowTrash,
 }: LobbyHeaderProps) {
+  const locale = useLocale();
   useSearchShortcut(searchRef);
   const shortcut = isApplePlatform() ? '⌘K' : 'Ctrl K';
   return (
@@ -47,7 +50,7 @@ export default function LobbyHeader({
           F<span>↗</span>
         </span>
         <span className="fo-lobby-brand-word">
-          FRAMEOUT<span className="fo-brand-zh">帧外</span>
+          FRAMEOUT{locale === 'zh-CN' && <span className="fo-brand-zh">帧外</span>}
         </span>
       </div>
       <div className="fo-lobby-search" role="search">
@@ -59,8 +62,8 @@ export default function LobbyHeader({
           ref={searchRef}
           type="search"
           value={query}
-          placeholder="搜索项目"
-          aria-label="搜索项目"
+          placeholder={msg('搜索项目', 'Search projects')}
+          aria-label={msg('搜索项目', 'Search projects')}
           aria-keyshortcuts="Meta+K Control+K"
           onChange={event => onQueryChange(event.target.value)}
           onKeyDown={event => {
@@ -72,20 +75,25 @@ export default function LobbyHeader({
         />
         {!query && <kbd aria-hidden="true">{shortcut}</kbd>}
       </div>
-      <nav className="fo-lobby-actions" aria-label="大厅操作">
+      <nav className="fo-lobby-actions" aria-label={msg('大厅操作', 'Project actions')}>
         <button type="button" className="fo-text-button fo-lobby-intro" onClick={onShowIntro}>
-          产品介绍
+          {msg('产品介绍', 'Product tour')}
         </button>
         <button
           type="button"
           className="fo-lobby-icon-button fo-lobby-trash-button"
-          aria-label={deletedCount ? `已删除项目（${deletedCount} 个）` : '已删除项目'}
-          title="已删除项目"
+          aria-label={
+            deletedCount
+              ? msg(`已删除项目（${deletedCount} 个）`, `Deleted projects (${deletedCount})`)
+              : msg('已删除项目', 'Deleted projects')
+          }
+          title={msg('已删除项目', 'Deleted projects')}
           onClick={onShowTrash}
         >
           <Icon name="trash" />
           {deletedCount > 0 && <span aria-hidden="true">{deletedCount}</span>}
         </button>
+        <LanguageSwitch />
         <ThemeToggle />
       </nav>
     </header>

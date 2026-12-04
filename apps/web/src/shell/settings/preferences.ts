@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import { PROVIDER_IDS, PROVIDERS } from '@frameout/shared';
 import type { AIConfig, Provider } from '../../types';
 import { preferenceOnly } from '../../core/project/project';
@@ -10,8 +11,7 @@ import {
 export { PREFERENCES_KEY } from '../../core/project/desktop-storage';
 export const providerIds: readonly Provider[] = PROVIDER_IDS;
 /**
- * Provider for someone who has not saved a choice yet. The interface is Chinese, and Volcano Ark
- * works in mainland China and makes video; OpenAI does neither. Saved choices are never changed.
+ * Default for a new profile. Ark supports image and video generation. Saved choices take precedence.
  */
 const DEFAULT_PROVIDER: Provider = 'ark';
 export function defaults(provider: Provider = DEFAULT_PROVIDER): AIConfig {
@@ -78,10 +78,13 @@ export function initialConfig(): AIConfig {
   return profiles[active] || startingProfile(active);
 }
 export function redact(value: unknown, key = '') {
-  return String(value || '请求失败，请检查配置后重试')
+  return String(
+    value ||
+      msg('请求失败，请检查配置后重试', 'Request failed. Check your settings and try again.'),
+  )
     .split(key || '\u0000')
-    .join('[已隐藏]')
-    .replace(/Bearer\s+[^\s,;"<>]+/gi, 'Bearer [已隐藏]')
-    .replace(/sk-[A-Za-z0-9_-]{6,}/g, '[已隐藏]')
+    .join(msg('[已隐藏]', '[redacted]'))
+    .replace(/Bearer\s+[^\s,;"<>]+/gi, msg('Bearer [已隐藏]', 'Bearer [redacted]'))
+    .replace(/sk-[A-Za-z0-9_-]{6,}/g, msg('[已隐藏]', '[redacted]'))
     .slice(0, 400);
 }

@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import type { Card, ProjectState, Shot, WorkspaceSnapshot } from '../../types';
 import { CARD_HEIGHT } from './canvas-camera';
 import { STEP_X } from './canvas-layout';
@@ -28,7 +29,13 @@ export function filmPosition(project: Pick<WorkspaceSnapshot, 'film' | 'cards'>)
 export function filmLinks(sequence: Shot[], cards: Card[]) {
   return sequence.flatMap((shot, index) =>
     cards.some(card => card.id === shot.cardId)
-      ? [{ id: filmEdgeId(shot), from: shot.cardId, label: `镜头 ${index + 1}` }]
+      ? [
+          {
+            id: filmEdgeId(shot),
+            from: shot.cardId,
+            label: msg(`镜头 ${index + 1}`, `Shot ${index + 1}`),
+          },
+        ]
       : [],
   );
 }

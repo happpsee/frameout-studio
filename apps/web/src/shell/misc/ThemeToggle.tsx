@@ -1,12 +1,13 @@
+import { msg } from '../../i18n';
 import type { ReactNode } from 'react';
 import { type ThemePreference, useTheme } from './useTheme';
 
-const LABELS: Record<ThemePreference, string> = {
-  dark: '深色',
-  olive: '军绿',
-  light: '浅色',
-  system: '跟随系统',
-};
+const themeLabels = (): Record<ThemePreference, string> => ({
+  dark: msg('深色', 'Dark'),
+  olive: msg('军绿', 'Olive'),
+  light: msg('浅色', 'Light'),
+  system: msg('跟随系统', 'System'),
+});
 const NEXT: Record<ThemePreference, ThemePreference> = {
   dark: 'olive',
   olive: 'light',
@@ -25,13 +26,16 @@ const ICONS: Record<ThemePreference, ReactNode> = {
 /** One button that steps through 深色 → 军绿 → 浅色 → 跟随系统 and shows the current choice. */
 export default function ThemeToggle() {
   const { preference, setPreference } = useTheme();
-  const label = LABELS[preference];
+  const label = themeLabels()[preference];
   return (
     <button
       type="button"
       className="fo-text-button fo-theme-toggle"
-      aria-label={`界面颜色：${label}，点击切换`}
-      title="切换界面颜色：深色、军绿、浅色、跟随系统"
+      aria-label={msg(`界面颜色：${label}，点击切换`, `Theme: ${label}. Click to change.`)}
+      title={msg(
+        '切换界面颜色：深色、军绿、浅色、跟随系统',
+        'Cycle through dark, olive, light and system themes',
+      )}
       onClick={() => setPreference(NEXT[preference])}
     >
       <span data-icon="theme" aria-hidden="true">

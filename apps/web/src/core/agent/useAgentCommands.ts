@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import { useEffect, useRef, type RefObject } from 'react';
 import type { AIConfig, ProjectState, UpdateProject } from '../../types';
 import { STEP_X } from '../canvas/canvas-layout';
@@ -40,7 +41,10 @@ export function useAgentCommands(options: Options) {
       if (!found)
         throw new AgentCommandError(
           'NO_CARD',
-          `没有这张卡片：${String(id)}，先用 get_project 查 id`,
+          msg(
+            `没有这张卡片：${String(id)}，先用 get_project 查 id`,
+            `Card ${String(id)} was not found. Use get_project to look up its ID.`,
+          ),
         );
       return found;
     };
@@ -68,7 +72,10 @@ export function useAgentCommands(options: Options) {
           if (args.version !== version)
             throw new AgentCommandError(
               'VERSION_CONFLICT',
-              `项目在你读取之后改过了（现在的版本是 ${version}），请先 get_project 重新读取再改`,
+              msg(
+                `项目在你读取之后改过了（现在的版本是 ${version}），请先 get_project 重新读取再改`,
+                `The project changed (current version ${version}). Call get_project before editing it.`,
+              ),
             );
           const { draft, results } = applyOperations(projectRef.current, args.operations);
           // One undo step for the whole batch.
@@ -79,7 +86,12 @@ export function useAgentCommands(options: Options) {
             target.sounds = draft.sounds;
             target.consistency = draft.consistency;
           });
-          toast(`Claude 修改了项目（${results.length} 处）`);
+          toast(
+            msg(
+              `Claude 修改了项目（${results.length} 处）`,
+              `Claude updated the project (${results.length} edits).`,
+            ),
+          );
           return { version: projectVersion(draft), results };
         }
         case 'view_card':
@@ -92,29 +104,48 @@ export function useAgentCommands(options: Options) {
           return checkVideo(card(args.cardId));
         case 'import_media': {
           const response = await fetch(`/api/agent/bridge/files/${String(args.fileId)}`);
-          if (!response.ok) throw new AgentCommandError('NO_FILE', '文件已过期，请重新导入');
+          if (!response.ok)
+            throw new AgentCommandError(
+              'NO_FILE',
+              msg('文件已过期，请重新导入', 'This file expired. Import it again.'),
+            );
           const blob = await response.blob();
-          const file = new File([blob], String(args.name || '素材'), { type: blob.type });
+          const file = new File([blob], String(args.name || msg('素材', 'Media')), {
+            type: blob.type,
+          });
           const x = number(args.x);
           const y = number(args.y);
           const ids = await importFiles(
             [file],
             x !== undefined && y !== undefined ? { x, y } : undefined,
           );
-          if (!ids.length) throw new AgentCommandError('UNSUPPORTED_FILE', '只能导入图片或视频');
-          toast(`Claude 导入了「${file.name}」`);
+          if (!ids.length)
+            throw new AgentCommandError(
+              'UNSUPPORTED_FILE',
+              msg('只能导入图片或视频', 'Only images and videos can be imported.'),
+            );
+          toast(msg(`Claude 导入了「${file.name}」`, `Claude imported “${file.name}”.`));
           return { cardId: ids[0] };
         }
         case 'extract_frame': {
           const source = card(args.cardId);
           const file = await frameFile(source, number(args.seconds) ?? 0);
           const [id] = await importFiles([file], { x: source.x + STEP_X, y: source.y });
-          if (!id) throw new AgentCommandError('FAILED', '取帧失败');
-          toast(`Claude 从「${source.name}」取了一帧`);
+          if (!id)
+            throw new AgentCommandError('FAILED', msg('取帧失败', 'Could not extract the frame.'));
+          toast(
+            msg(
+              `Claude 从「${source.name}」取了一帧`,
+              `Claude extracted a frame from “${source.name}”.`,
+            ),
+          );
           return { cardId: id, name: file.name };
         }
         default:
-          throw new AgentCommandError('UNKNOWN_COMMAND', `帧外还不支持「${name}」，请更新帧外`);
+          throw new AgentCommandError(
+            'UNKNOWN_COMMAND',
+            msg(`帧外还不支持「${name}」，请更新帧外`, `Update FRAMEOUT to use “${name}”.`),
+          );
       }
     }, options.projectId);
   }, [options.active, options.projectId]);

@@ -1,6 +1,18 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { Card } from '../../types';
+import { getLocale } from '../../i18n';
+import { MISSING_MEDIA, PENDING_MEDIA, placeholder } from '../project/project';
+import { DRAFT_LABEL } from './card-links';
 import { thumbnails } from './thumbnails';
+
+// Projects keep stable placeholder URLs. Localize their display without rewriting stored media.
+const englishPlaceholders = new Map([
+  [MISSING_MEDIA, placeholder('Media unavailable')],
+  [PENDING_MEDIA, placeholder('Video generation task')],
+  [placeholder(DRAFT_LABEL), placeholder('Awaiting generation')],
+  [placeholder('图片生成失败'), placeholder('Image generation failed')],
+  [placeholder('图片生成中'), placeholder('Generating image')],
+]);
 
 export function CardMedia({
   card,
@@ -25,6 +37,16 @@ export function CardMedia({
     objectPosition: card.crop ?? '50% 50%',
     objectFit: card.provider ? ('contain' as const) : ('cover' as const),
   };
+  const placeholderUrl = englishPlaceholders.get(card.src);
+  if (placeholderUrl)
+    return (
+      <img
+        src={getLocale() === 'en' ? placeholderUrl : card.src}
+        alt={card.name}
+        draggable={false}
+        style={style}
+      />
+    );
   const poster = card.poster ?? thumbnail?.src;
   const stillOnly = !original && Boolean(thumbnail);
   return card.kind === 'video' && !card.missingMedia && !stillOnly ? (

@@ -1,6 +1,7 @@
+import { msg } from '../../i18n';
 import type { AIConfig } from '../../types';
 import { PROVIDERS } from '@frameout/shared';
-import { parameterOptions } from '../../shell/settings/model-options';
+import { parameterOptions, providerLabel } from '../../shell/settings/model-options';
 import Select from '../../ui/Select';
 import '../../styles/composer-parameters.css';
 
@@ -29,7 +30,8 @@ export default function ComposerParameters({
         onClick={onSettings}
         disabled={disabled}
       >
-        {PROVIDERS[config.provider].label} 不能生成视频，去换服务
+        {providerLabel(config.provider)}{' '}
+        {msg('不能生成视频，去换服务', 'does not support video. Switch providers')}
       </button>
     );
   const field = (
@@ -48,17 +50,27 @@ export default function ComposerParameters({
     />
   );
   return (
-    <div className="fo-composer-params" role="group" aria-label="画面参数">
+    <div
+      className="fo-composer-params"
+      role="group"
+      aria-label={msg('画面参数', 'Generation settings')}
+    >
       {video ? (
         <>
-          {field('视频时长', String(config.duration), durations, value =>
+          {field(msg('视频时长', 'Video duration'), String(config.duration), durations, value =>
             patch('duration', Number(value)),
           )}
-          {field('视频比例', config.videoRatio, ratios, value => patch('videoRatio', value))}
-          {field('视频分辨率', config.resolution, resolutions, value => patch('resolution', value))}
+          {field(msg('视频比例', 'Video aspect ratio'), config.videoRatio, ratios, value =>
+            patch('videoRatio', value),
+          )}
+          {field(msg('视频分辨率', 'Video resolution'), config.resolution, resolutions, value =>
+            patch('resolution', value),
+          )}
         </>
       ) : (
-        field('图片尺寸', config.imageSize, sizes, value => patch('imageSize', value))
+        field(msg('图片尺寸', 'Image size'), config.imageSize, sizes, value =>
+          patch('imageSize', value),
+        )
       )}
     </div>
   );

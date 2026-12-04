@@ -1,3 +1,5 @@
+import { msg } from '../../i18n';
+import { editorText as t } from '../editor-text';
 import {
   ALL_FORMATS,
   BlobSource,
@@ -191,7 +193,7 @@ function soundOverlays(
     const card = sounds.find(item => item.clip.id === part.clip.id)!.card;
     const source = sources.get(card.id);
     return {
-      name: `${card.name} 的声音`,
+      name: msg(`${card.name} 的声音`, `Audio from ${card.name}`),
       track: source?.sound === 'ok' ? source.track : null,
       offset: part.offset,
       from: part.from,
@@ -243,15 +245,37 @@ async function* elementFrames(blob: Blob, times: number[]): AsyncGenerator<HTMLV
   }
 }
 
+function preparationError(unreadable: string[], undecodable: string[]): ExportError {
+  const reasons = [
+    unreadable.length &&
+      msg(
+        `${unreadable.join('、')} 的素材无法读取，供应商临时链接可能已过期或不允许读取，请下载后重新导入`,
+        `Cannot read ${unreadable.join(', ')}. The provider links may have expired or blocked access. Download the media and import it again.`,
+      ),
+    undecodable.length &&
+      msg(
+        `${undecodable.join('、')} 的格式无法解码，请转成 MP4（H.264）后重新导入`,
+        `Cannot decode ${undecodable.join(', ')}. Convert the media to H.264 MP4 and import it again.`,
+      ),
+  ].filter(Boolean);
+  return new ExportError(msg(reasons.join('；') + '。', reasons.join(' ')));
+}
+
 export async function exportSequence(
   shots: ExportShot[],
   { width, height, fps = 30, signal, onProgress, sounds = [] }: ExportOptions,
 ): Promise<ExportResult> {
-  if (!shots.length) throw new ExportError('成片里还没有可导出的镜头');
+  if (!shots.length) throw new ExportError(t('成片里还没有可导出的镜头'));
   if (!exportSupported())
-    throw new ExportError('当前浏览器不支持视频编码，请使用最新版 Chrome、Edge 或桌面版');
+    throw new ExportError(t('当前浏览器不支持视频编码，请使用最新版 Chrome、Edge 或桌面版'));
   const codec = await getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9', 'av1'], { width, height });
-  if (!codec) throw new ExportError(`当前设备无法编码 ${width}×${height} 的视频，请换一个清晰度`);
+  if (!codec)
+    throw new ExportError(
+      msg(
+        `当前设备无法编码 ${width}×${height} 的视频，请换一个清晰度`,
+        `This device cannot encode ${width}×${height} video. Choose another resolution.`,
+      ),
+    );
 
   // Read every shot before encoding so a broken link fails fast, naming the shots.
   const prepared: Prepared[] = [];
@@ -278,17 +302,11 @@ export async function exportSequence(
   };
   if (signal?.aborted) {
     release();
-    throw new DOMException('已取消导出', 'AbortError');
+    throw new DOMException(t('已取消导出'), 'AbortError');
   }
   if (unreadable.length || undecodable.length) {
     release();
-    const reasons = [
-      unreadable.length &&
-        `${unreadable.join('、')} 的素材无法读取，供应商临时链接可能已过期或不允许读取，请下载后重新导入`,
-      undecodable.length &&
-        `${undecodable.join('、')} 的格式无法解码，请转成 MP4（H.264）后重新导入`,
-    ].filter(Boolean);
-    throw new ExportError(reasons.join('；') + '。');
+    throw preparationError(unreadable, undecodable);
   }
 
   const canvas = document.createElement('canvas');
@@ -318,7 +336,7 @@ export async function exportSequence(
     context.drawImage(image, rect.x, rect.y, rect.width, rect.height);
   };
   const add = async () => {
-    if (signal?.aborted) throw new DOMException('已取消导出', 'AbortError');
+    if (signal?.aborted) throw new DOMException(t('已取消导出'), 'AbortError');
     await source.add(written / fps, 1 / fps);
     written++;
     if (written % 10 === 0 || written === total) onProgress?.(written / total);

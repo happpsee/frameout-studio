@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import type { Note, ProjectState, SoundClip } from '../../types';
 import { removeCards } from '../canvas/canvas-selection';
 import { addReference, cardLinks, removeReference, renameLink } from '../canvas/card-links';
@@ -22,12 +23,14 @@ export function projectVersion(project: ProjectState) {
 
 type Args = Record<string, unknown>;
 const str = (args: Args, key: string) => {
-  if (typeof args[key] !== 'string' || !args[key]) throw new Error(`缺少 ${key}`);
+  if (typeof args[key] !== 'string' || !args[key])
+    throw new Error(msg(`缺少 ${key}`, `Missing ${key}`));
   return args[key] as string;
 };
 const num = (args: Args, key: string) => {
   const value = args[key];
-  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`${key} 需为数字`);
+  if (typeof value !== 'number' || !Number.isFinite(value))
+    throw new Error(msg(`${key} 需为数字`, `${key} must be a number`));
   return value;
 };
 const optional = <T>(args: Args, key: string, read: (args: Args, key: string) => T) =>
@@ -35,17 +38,17 @@ const optional = <T>(args: Args, key: string, read: (args: Args, key: string) =>
 
 function card(draft: ProjectState, id: string) {
   const found = draft.cards.find(item => item.id === id);
-  if (!found) throw new Error(`没有这张卡片：${id}`);
+  if (!found) throw new Error(msg(`没有这张卡片：${id}`, `Card not found: ${id}`));
   return found;
 }
 function note(draft: ProjectState, id: string): Note {
   const found = draft.notes?.find(item => item.id === id.replace(/^note:/, ''));
-  if (!found) throw new Error(`没有这条文本：${id}`);
+  if (!found) throw new Error(msg(`没有这条文本：${id}`, `Text note not found: ${id}`));
   return found;
 }
 function sound(draft: ProjectState, id: string) {
   const index = draft.sounds?.findIndex(item => item.id === id) ?? -1;
-  if (index < 0) throw new Error(`没有这段声音：${id}`);
+  if (index < 0) throw new Error(msg(`没有这段声音：${id}`, `Audio clip not found: ${id}`));
   return index;
 }
 
@@ -57,7 +60,13 @@ const OPERATIONS: Record<string, (draft: ProjectState, args: Args) => object | v
     const linked = from.startsWith('note:')
       ? addText(draft, note(draft, from).id, to)
       : addReference(draft, card(draft, from).id, to);
-    if (!linked) throw new Error('这条线已经有了，或者会连成一个圈');
+    if (!linked)
+      throw new Error(
+        msg(
+          '这条线已经有了，或者会连成一个圈',
+          'This connection already exists or would create a cycle.',
+        ),
+      );
   },
   unlink(draft, args) {
     const from = str(args, 'from');
@@ -69,7 +78,7 @@ const OPERATIONS: Record<string, (draft: ProjectState, args: Args) => object | v
     const link = cardLinks(draft.cards).find(
       item => item.from.id === str(args, 'from') && item.to.id === str(args, 'to'),
     );
-    if (!link) throw new Error('没有这条线');
+    if (!link) throw new Error(msg('没有这条线', 'Connection not found.'));
     renameLink(draft, link, str(args, 'name'));
   },
   move_card(draft, args) {
@@ -112,7 +121,8 @@ const OPERATIONS: Record<string, (draft: ProjectState, args: Args) => object | v
     };
   },
   set_film(draft, args) {
-    if (!Array.isArray(args.shots)) throw new Error('shots 需为数组');
+    if (!Array.isArray(args.shots))
+      throw new Error(msg('shots 需为数组', 'shots must be an array.'));
     draft.sequence = args.shots.map(raw => {
       const shot = (raw ?? {}) as Args;
       const source = card(draft, str(shot, 'cardId'));
@@ -122,7 +132,8 @@ const OPERATIONS: Record<string, (draft: ProjectState, args: Args) => object | v
   },
   add_sound(draft, args) {
     const source = card(draft, str(args, 'cardId'));
-    if (source.kind !== 'video') throw new Error('只能从视频取声音');
+    if (source.kind !== 'video')
+      throw new Error(msg('只能从视频取声音', 'Audio can only be extracted from a video.'));
     const clip: SoundClip = clampSound(
       {
         id: `s-${uid()}`,
@@ -163,18 +174,30 @@ export const OPERATION_NAMES = Object.keys(OPERATIONS);
  */
 export function applyOperations(project: ProjectState, operations: unknown) {
   if (!Array.isArray(operations) || !operations.length)
-    throw new AgentCommandError('INVALID_ARGS', 'operations 需为非空数组');
+    throw new AgentCommandError(
+      'INVALID_ARGS',
+      msg('operations 需为非空数组', 'operations must be a nonempty array.'),
+    );
   const draft = structuredClone(project);
   const results = operations.map((raw, index) => {
     const args = (raw ?? {}) as Args;
     const run = OPERATIONS[String(args.op)];
     try {
-      if (!run) throw new Error(`不认识的操作，可用：${OPERATION_NAMES.join('、')}`);
+      if (!run)
+        throw new Error(
+          msg(
+            `不认识的操作，可用：${OPERATION_NAMES.join('、')}`,
+            `Unknown operation. Available operations: ${OPERATION_NAMES.join(', ')}`,
+          ),
+        );
       return { op: args.op, ...(run(draft, args) ?? {}) };
     } catch (error) {
       throw new AgentCommandError(
         'INVALID_OPERATION',
-        `第 ${index + 1} 个操作（${String(args.op)}）没有执行：${(error as Error).message}。整批都未修改。`,
+        msg(
+          `第 ${index + 1} 个操作（${String(args.op)}）没有执行：${(error as Error).message}。整批都未修改。`,
+          `Operation ${index + 1} (${String(args.op)}) failed: ${(error as Error).message}. No changes were applied.`,
+        ),
       );
     }
   });

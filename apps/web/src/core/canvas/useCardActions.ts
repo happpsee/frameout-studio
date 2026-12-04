@@ -1,3 +1,5 @@
+import { msg } from '../../i18n';
+import { editorText as t } from '../editor-text';
 import { useCallback } from 'react';
 import type { RefObject } from 'react';
 import type { ProjectState, Provider, UpdateProject } from '../../types';
@@ -27,7 +29,7 @@ export function useCardActions({
     const id = projectRef.current.selected;
     if (!id) return;
     if (active) {
-      toast('先停止本页等待，再删除素材');
+      toast(t('先停止本页等待，再删除素材'));
       return;
     }
     cancelGesture();
@@ -44,7 +46,12 @@ export function useCardActions({
       const references = projectRef.current.consistency?.references ?? [];
       const adding = !references.includes(id);
       if (adding && referenceCards(projectRef.current).length >= MAX_REFERENCES) {
-        toast(`最多 ${MAX_REFERENCES} 张参考图，请先移除一张`);
+        toast(
+          msg(
+            `最多 ${MAX_REFERENCES} 张参考图，请先移除一张`,
+            `Remove a reference before adding another. The limit is ${MAX_REFERENCES}.`,
+          ),
+        );
         return;
       }
       update(draft => {
@@ -56,9 +63,9 @@ export function useCardActions({
       toast(
         adding
           ? supportsReferences(provider)
-            ? '已设为参考 · 之后生成的图片会参照它'
-            : '已设为参考 · 当前服务只使用统一设定'
-          : '已取消参考',
+            ? t('已设为参考 · 之后生成的图片会参照它')
+            : t('已设为参考 · 当前服务只使用统一设定')
+          : t('已取消参考'),
       );
     },
     [projectRef, update, toast, provider],
@@ -81,7 +88,7 @@ export function useCardActions({
       for (const note of draft.notes ?? []) Object.assign(note, placed.notes.get(note.id));
     });
     fitCanvas();
-    toast('已整理画布 · 可以撤销');
+    toast(t('已整理画布 · 可以撤销'));
   }, [projectRef, update, cancelGesture, fitCanvas, toast]);
   return { removeSelected, toggleReference, arrangeCards, tidyCanvas };
 }

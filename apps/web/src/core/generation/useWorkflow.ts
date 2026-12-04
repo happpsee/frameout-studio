@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import type { ProjectState, UpdateProject, Workflow } from '../../types';
 import type { useGeneration } from './useGeneration';
@@ -57,9 +58,14 @@ export function useWorkflow(options: Options) {
   const plan = useCallback((text: string, withVideo: boolean, from?: PlanSource) => {
     const { generation, projectRef, update } = latest.current;
     if (generation.active || executing.current || projectRef.current.workflow?.status === 'running')
-      throw new Error('请先停止当前生成');
+      throw new Error(msg('请先停止当前生成', 'Stop the current generation first.'));
     if (withVideo && !PROVIDER_CAPABILITIES[generation.config.provider].video)
-      throw new Error('图生视频计划需要选择支持视频的供应商');
+      throw new Error(
+        msg(
+          '图生视频计划需要选择支持视频的供应商',
+          'Image-to-video plans require a provider that supports video.',
+        ),
+      );
     const workflow = createWorkflow(text, withVideo, generation.config);
     const camera = projectRef.current.camera;
     workflow.origin = from?.origin ?? {
@@ -84,7 +90,10 @@ export function useWorkflow(options: Options) {
     )
       return;
     if (!generation.config.key) {
-      const notice = '镜头计划需要先连接生成服务。';
+      const notice = msg(
+        '镜头计划需要先连接生成服务。',
+        'Connect a generation provider to run the shot plan.',
+      );
       if (openSettings) openSettings(notice);
       else toast(notice);
       return;
@@ -93,16 +102,27 @@ export function useWorkflow(options: Options) {
       workflow.config.provider !== generation.config.provider ||
       workflow.config.baseUrl.replace(/\/+$/, '') !== generation.config.baseUrl.replace(/\/+$/, '')
     ) {
-      toast('请切回计划使用的供应商和 API 地址');
+      toast(
+        msg(
+          '请切回计划使用的供应商和 API 地址',
+          'Switch back to the provider and API address used by this plan.',
+        ),
+      );
       return;
     }
     if (!nextStep(workflow)) {
-      toast('请先处理需要重新生成的步骤，或重新编排计划');
+      toast(
+        msg(
+          '请先处理需要重新生成的步骤，或重新编排计划',
+          'Review steps that need regeneration or create a new plan.',
+        ),
+      );
       return;
     }
     starting.current = true;
     try {
-      const checkpointId = workflow.checkpointId || createCheckpoint('工作流开始前');
+      const checkpointId =
+        workflow.checkpointId || createCheckpoint(msg('工作流开始前', 'Before shot plan'));
       mutate(workflow.id, value => {
         value.checkpointId = checkpointId;
       });
@@ -113,7 +133,12 @@ export function useWorkflow(options: Options) {
         recordEvent(value, '开始执行镜头计划');
       });
     } catch {
-      toast('计划保存失败，请检查存储后重试');
+      toast(
+        msg(
+          '计划保存失败，请检查存储后重试',
+          'Could not save the plan. Check your storage and try again.',
+        ),
+      );
     } finally {
       starting.current = false;
     }
@@ -203,19 +228,41 @@ export function useWorkflow(options: Options) {
         if (!mounted.current || latest.current.projectRef.current.workflow?.status !== 'running')
           return;
         if (step.outputCardId && !existing)
-          throw new Error('之前的结果素材已不可用，请核对供应商后确认是否重新生成');
+          throw new Error(
+            msg(
+              '之前的结果素材已不可用，请核对供应商后确认是否重新生成',
+              'The previous result is unavailable. Check with the provider before regenerating.',
+            ),
+          );
         if (existing && step.mode === 'image') {
-          if (failedImage(existing)) throw new Error(existing.job.error || '图片生成失败');
-          if (existing.missingMedia) throw new Error('结果素材无法读取，请先恢复素材');
+          if (failedImage(existing))
+            throw new Error(existing.job.error || msg('图片生成失败', 'Image generation failed'));
+          if (existing.missingMedia)
+            throw new Error(
+              msg(
+                '结果素材无法读取，请先恢复素材',
+                'Could not read the result. Restore the asset first.',
+              ),
+            );
         } else if (existing?.job?.status === 'succeeded') {
           // Completion can be persisted before the scheduler records its result.
         } else if (existing && step.mode === 'video') {
           if (!existing.job?.id)
-            throw new Error('未取得任务号，请先到供应商核对，再决定是否重新生成');
+            throw new Error(
+              msg(
+                '未取得任务号，请先到供应商核对，再决定是否重新生成',
+                'No task ID received. Check with your provider before regenerating.',
+              ),
+            );
           await latest.current.generation.resume(existing);
         } else {
           if (step.dependsOn && (!source || source.missingMedia || source.kind !== 'image'))
-            throw new Error('首帧素材不可用，请恢复素材后重试');
+            throw new Error(
+              msg(
+                '首帧素材不可用，请恢复素材后重试',
+                'The first frame is unavailable. Restore it and try again.',
+              ),
+            );
           await latest.current.generation.generate(source || undefined, {
             prompt: step.prompt,
             mode: step.mode,
@@ -235,7 +282,7 @@ export function useWorkflow(options: Options) {
           });
         }
       } catch (caught) {
-        error = caught instanceof Error ? caught.message : '步骤执行失败';
+        error = caught instanceof Error ? caught.message : msg('步骤执行失败', 'Step failed');
       } finally {
         executing.current = false;
         if (mounted.current) {
@@ -257,7 +304,13 @@ export function useWorkflow(options: Options) {
             } else {
               // A failed image is on the canvas with its reason; the step waits for a retry.
               current.status = failedImage(card) ? 'failed' : 'paused';
-              current.error = error || card?.job?.error || '步骤已中断，请核对供应商后重试';
+              current.error =
+                error ||
+                card?.job?.error ||
+                msg(
+                  '步骤已中断，请核对供应商后重试',
+                  'Step interrupted. Check with your provider before retrying.',
+                );
               value.status = 'paused';
               recordEvent(value, current.error, step.id);
             }

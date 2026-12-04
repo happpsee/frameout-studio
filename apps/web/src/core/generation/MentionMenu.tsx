@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import { useRef, useState, type KeyboardEvent } from 'react';
 import type { Card } from '../../types';
 import { typedMention } from './mentions';
@@ -59,7 +60,11 @@ export function useMentions(
     setActive(0);
   };
   const menu = open ? (
-    <ul className="fo-mention-menu" role="listbox" aria-label="引用参考图">
+    <ul
+      className="fo-mention-menu"
+      role="listbox"
+      aria-label={msg('引用参考图', 'Mention a reference image')}
+    >
       {options.map((option, index) => (
         <li
           key={option.card.id}
@@ -72,7 +77,10 @@ export function useMentions(
           }}
         >
           <img src={option.card.poster || option.card.src} alt="" />
-          <b>图{option.index + 1}</b>
+          <b>
+            {msg('图', 'Image ')}
+            {option.index + 1}
+          </b>
           <span>@{option.name}</span>
         </li>
       ))}

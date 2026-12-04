@@ -1,3 +1,5 @@
+import { msg } from '../../i18n';
+import { editorText as t } from '../editor-text';
 import type { Card, Shot } from '../../types';
 import Icon from '../../ui/Icon';
 import './FilmCard.css';
@@ -20,18 +22,27 @@ export default function FilmCard({
   const first = cards.find(card => card.id === sequence[0]?.cardId);
   const seconds = sequence.reduce((sum, shot) => sum + shot.duration, 0);
   return (
-    <article className="fo-film-card" aria-label="成片">
+    <article className="fo-film-card" aria-label={t('成片')}>
       <div className="fo-card-top">
         <span>
           <Icon name="film" />
-          成片
+          {t('成片')}
         </span>
         <span>
-          {sequence.length} 镜 · {clock(seconds)}
+          {msg(
+            `${sequence.length} 镜`,
+            `${sequence.length} ${sequence.length === 1 ? 'shot' : 'shots'}`,
+          )}{' '}
+          · {clock(seconds)}
         </span>
       </div>
       {first ? (
-        <button type="button" className="fo-film-cover" aria-label="预览成片" onClick={onPreview}>
+        <button
+          type="button"
+          className="fo-film-cover"
+          aria-label={t('预览成片')}
+          onClick={onPreview}
+        >
           {first.poster || first.kind === 'image' ? (
             <img src={first.poster || first.src} alt="" />
           ) : (
@@ -42,7 +53,7 @@ export default function FilmCard({
           </span>
         </button>
       ) : (
-        <p className="fo-film-empty">从视频右侧的圆点拉线到这里，加入成片</p>
+        <p className="fo-film-empty">{t('从视频右侧的圆点拉线到这里，加入成片')}</p>
       )}
     </article>
   );

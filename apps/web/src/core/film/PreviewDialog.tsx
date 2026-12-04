@@ -1,3 +1,4 @@
+import { editorText as t } from '../editor-text';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { Card, SoundClip } from '../../types';
 import Icon from '../../ui/Icon';
@@ -111,12 +112,17 @@ export default function PreviewDialog({
     >
       <div className="fo-preview-head">
         <div>
-          <span className="fo-eyebrow">预览</span>
+          <span className="fo-eyebrow">{t('预览')}</span>
           <h2 className="fo-preview-title" id="fo-preview-heading">
             {title}
           </h2>
         </div>
-        <button type="button" className="fo-icon-button" aria-label="关闭预览" onClick={onClose}>
+        <button
+          type="button"
+          className="fo-icon-button"
+          aria-label={t('关闭预览')}
+          onClick={onClose}
+        >
           <Icon name="x" />
         </button>
       </div>
@@ -148,14 +154,14 @@ export default function PreviewDialog({
           {String(index + 1).padStart(2, '0')} / {String(items.length).padStart(2, '0')} ·{' '}
           {card.name}
         </span>
-        <span>顺序预览</span>
+        <span>{t('顺序预览')}</span>
       </div>
       {prompt && <PromptCopy key={card.id} prompt={prompt} />}
       <div className="fo-preview-controls">
         <button
           type="button"
           className="fo-icon-button"
-          aria-label="上一个镜头"
+          aria-label={t('上一个镜头')}
           disabled={!index}
           onClick={() => skip(-1)}
         >
@@ -164,7 +170,7 @@ export default function PreviewDialog({
         <button
           type="button"
           className="fo-preview-play"
-          aria-label={playing ? '暂停预览' : '播放预览'}
+          aria-label={playing ? t('暂停预览') : t('播放预览')}
           onClick={() => {
             if (time >= total) seek(0);
             setPlaying(value => !value);
@@ -175,7 +181,7 @@ export default function PreviewDialog({
         <button
           type="button"
           className="fo-icon-button"
-          aria-label="下一个镜头"
+          aria-label={t('下一个镜头')}
           disabled={index === items.length - 1}
           onClick={() => skip(1)}
         >
@@ -188,7 +194,7 @@ export default function PreviewDialog({
           max={total}
           value={time}
           step="0.01"
-          aria-label="预览播放位置"
+          aria-label={t('预览播放位置')}
           onChange={event => seek(Number(event.target.value))}
           style={{ '--progress': `${(time / total) * 100}%` } as CSSProperties}
         />

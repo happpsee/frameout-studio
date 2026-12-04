@@ -1,3 +1,4 @@
+import { editorText as t } from '../editor-text';
 import { createContext, useContext, useRef } from 'react';
 import {
   BaseEdge,
@@ -47,7 +48,7 @@ export default function LinkEdge(props: EdgeProps<LinkEdgeType>) {
         <div
           className={`fo-link-label nodrag nopan${props.selected ? ' is-selected' : ''}`}
           style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}
-          title={link ? '双击改名' : (props.data!.hint ?? '文本的名字就是它的标题')}
+          title={link ? t('双击改名') : (props.data!.hint ?? t('文本的名字就是它的标题'))}
           onDoubleClick={() => link && renaming.setEditing(props.id)}
         >
           {!editing ? (
@@ -61,8 +62,8 @@ export default function LinkEdge(props: EdgeProps<LinkEdgeType>) {
               defaultValue={current}
               onFocus={event => event.currentTarget.select()}
               maxLength={20}
-              placeholder={link?.kind === 'first-frame' ? '首帧' : '参考'}
-              aria-label="连线名字"
+              placeholder={link?.kind === 'first-frame' ? t('首帧') : t('参考')}
+              aria-label={t('连线名字')}
               onBlur={event => finish(event.currentTarget.value)}
               onKeyDown={event => {
                 // Keep Backspace/Delete from reaching the canvas, which would delete the line.

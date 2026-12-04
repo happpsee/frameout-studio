@@ -1,3 +1,6 @@
+import { msg } from '../i18n';
+import { displayProjectTitle } from './project/project';
+import { editorText as t, assetCount } from './editor-text';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Card } from '../types';
 import { useWorkspace } from './project/useWorkspace';
@@ -347,10 +350,11 @@ export default function Studio({
     const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `${project.title || 'frameout'}-项目.json`;
+    anchor.download =
+      displayProjectTitle(project.title || 'frameout') + msg('-项目.json', '-project.json');
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast('已导出项目文件：只含布局和设置，图片和视频请另外保存');
+    toast(t('已导出项目文件：只含布局和设置，图片和视频请另外保存'));
   }
   const { selectionStyle, outside } = useSelectionLayout({
     isActive,
@@ -376,7 +380,7 @@ export default function Studio({
     const draft = card.label === DRAFT_LABEL;
     if (action.kind === 'video' && draft) {
       const first = sent.find(item => item.kind === 'image' && !item.missingMedia);
-      if (!first) return toast('先从一张图片拉线连到这里，它会作为视频的首帧');
+      if (!first) return toast(t('先从一张图片拉线连到这里，它会作为视频的首帧'));
       update(draft => {
         draft.cards = draft.cards.filter(item => item.id !== card.id);
       });
@@ -399,7 +403,7 @@ export default function Studio({
     selected?.job && pending(selected)
       ? jobNote(selected)
       : selected?.remoteTemporary
-        ? '供应商素材链接可能过期，请及时下载保存。'
+        ? t('供应商素材链接可能过期，请及时下载保存。')
         : '';
 
   const openPanel = (tab: PanelTab) => {
@@ -511,7 +515,7 @@ export default function Studio({
         />
         <div className="fo-workspace-body">
           {desktop && (
-            <nav className="fo-desktop-rail" aria-label="工作台工具">
+            <nav className="fo-desktop-rail" aria-label={t('工作台工具')}>
               {canvasTools}
             </nav>
           )}
@@ -529,17 +533,20 @@ export default function Studio({
             <main
               ref={viewportRef}
               className={`fo-viewport${canvas.tool === 'hand' || canvas.space ? ' is-hand' : ''}${canvas.panning ? ' is-panning' : ''}${canvas.fileDrop ? ' is-file-drop' : ''}${view === 'list' ? ' is-list' : ''}`}
-              aria-label="无限创作画布"
+              aria-label={t('无限创作画布')}
               style={{
                 backgroundSize: `${26 * canvas.camera.zoom}px ${26 * canvas.camera.zoom}px`,
                 backgroundPosition: `${canvas.camera.x}px ${canvas.camera.y}px`,
               }}
             >
               <div className="fo-canvas-intro">
-                <span className="fo-eyebrow">画布</span>
-                <span className="fo-canvas-count">{project.cards.length} 个素材</span>
-                <span className="fo-canvas-count" title="按火山方舟价目表估算，以控制台账单为准">
-                  生成花费约 {formatYuan(projectCost(project.cards))}
+                <span className="fo-eyebrow">{t('画布')}</span>
+                <span className="fo-canvas-count">{assetCount(project.cards.length)}</span>
+                <span
+                  className="fo-canvas-count"
+                  title={t('按火山方舟价目表估算，以控制台账单为准')}
+                >
+                  {t('生成花费约')} {formatYuan(projectCost(project.cards))}
                 </span>
                 <BrowserStorageNotice />
               </div>
@@ -566,7 +573,7 @@ export default function Studio({
                 raised={prompts.open}
                 onLink={(from, to) => {
                   if (to === FILM_ID) {
-                    if (from.startsWith('note:')) toast('文本不能加入成片，请连视频或图片');
+                    if (from.startsWith('note:')) toast(t('文本不能加入成片，请连视频或图片'));
                     else addToSequence(from);
                     return;
                   }
@@ -575,7 +582,7 @@ export default function Studio({
                   update(draft => {
                     linked = note ? addText(draft, note, to) : addReference(draft, from, to);
                   });
-                  if (!linked) toast('这条线已经有了，或者会连成一个圈');
+                  if (!linked) toast(t('这条线已经有了，或者会连成一个圈'));
                 }}
                 onUnlink={id =>
                   update(draft => {
@@ -666,7 +673,7 @@ export default function Studio({
                       onUsePrompt={text => {
                         generation.setPrompt(text);
                         promptRef.current?.focus();
-                        toast('已填入生成框');
+                        toast(t('已填入生成框'));
                       }}
                       onPlan={notes.plan}
                       onStart={() => void workflow.start()}
@@ -683,25 +690,25 @@ export default function Studio({
                       <div className="fo-empty-symbol">
                         <Icon name="grid" />
                       </div>
-                      <h2>从第一个画面开始</h2>
+                      <h2>{t('从第一个画面开始')}</h2>
                     </>
                   ) : (
-                    <span>从第一个画面开始。</span>
+                    <span>{t('从第一个画面开始。')}</span>
                   )}
-                  <p>上传图片或视频，输入提示词生成素材，或者先写一份脚本。</p>
+                  <p>{t('上传图片或视频，输入提示词生成素材，或者先写一份脚本。')}</p>
                   <button
                     type="button"
                     className="fo-primary-button"
                     onClick={() => fileInput.current?.click()}
                   >
-                    添加素材 <Icon name="plus" />
+                    {t('添加素材')} <Icon name="plus" />
                   </button>
                   <button
                     type="button"
                     className="fo-inline-button"
                     onClick={() => notes.add('script')}
                   >
-                    先写脚本
+                    {t('先写脚本')}
                   </button>
                 </div>
               )}
@@ -724,7 +731,7 @@ export default function Studio({
                     if (generation.prompt.trim() || !field) void generation.generate(selected);
                     else {
                       field.focus();
-                      toast('在卡片下方写下运镜或动作，再点图生视频');
+                      toast(t('在卡片下方写下运镜或动作，再点图生视频'));
                     }
                   }}
                   onRegenerate={() => void generation.regenerate(selected)}
@@ -742,7 +749,7 @@ export default function Studio({
                   onAddShot={() => addToSequence(selected.id)}
                   onAddSound={() => {
                     update(draft => void addSound(draft, selected));
-                    toast('已放到成片的音频轨 · 在下方点它调整时间和替换方式');
+                    toast(t('已放到成片的音频轨 · 在下方点它调整时间和替换方式'));
                   }}
                   onDownload={() => void generation.download(selected)}
                   onRemove={removeSelected}
@@ -769,14 +776,14 @@ export default function Studio({
                 onFit={() => canvas.fit()}
               />
               <div className="fo-canvas-hint">
-                <span>滚动平移</span>
+                <span>{t('滚动平移')}</span>
                 <i>·</i>
-                <span>⌘ / Ctrl + 滚轮缩放</span>
+                <span>{t('⌘ / Ctrl + 滚轮缩放')}</span>
                 <i>·</i>
-                <span>空格拖动画布</span>
+                <span>{t('空格拖动画布')}</span>
               </div>
               <div className="fo-file-drop-hint">
-                松开，添加到画布 <Icon name="upload" />
+                {t('松开，添加到画布')} <Icon name="upload" />
               </div>
             </main>
             <Sequence
@@ -788,11 +795,11 @@ export default function Studio({
             />
           </div>
           {desktop && (
-            <aside className="fo-generation-sidebar" aria-label="生成面板">
+            <aside className="fo-generation-sidebar" aria-label={t('生成面板')}>
               <header>
                 <span>
                   <Icon name="sparkles" />
-                  生成
+                  {t('生成')}
                 </span>
                 <span>⌘ ↵</span>
               </header>
@@ -857,7 +864,7 @@ export default function Studio({
           shots={exporting.items}
           skipped={exporting.skipped}
           sounds={exporting.sounds}
-          title={project.title}
+          title={displayProjectTitle(project.title)}
           onClose={closeExport}
         />
       )}
@@ -876,8 +883,8 @@ export default function Studio({
           if (connected) {
             toast(
               generation.prompt.trim()
-                ? '已连接，提示词还在，点生成即可'
-                : '已连接，写下想法就能生成',
+                ? t('已连接，提示词还在，点生成即可')
+                : t('已连接，写下想法就能生成'),
             );
             requestAnimationFrame(() => promptRef.current?.focus());
           }

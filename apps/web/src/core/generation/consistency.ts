@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import { PROVIDER_CAPABILITIES } from '@frameout/shared';
 import type { Card, Consistency, ProjectState, Provider, ReferenceRole } from '../../types';
 
@@ -32,10 +33,41 @@ export function referenceCards(project: Pick<ProjectState, 'cards' | 'consistenc
 }
 
 export const REFERENCE_ROLES: Record<ReferenceRole, { label: string; guide: string }> = {
-  character: { label: '角色', guide: '角色，保持长相、发型和服装一致' },
-  scene: { label: '场景', guide: '场景，保持环境和光线一致' },
-  prop: { label: '道具', guide: '道具，保持外形一致' },
-  style: { label: '风格', guide: '只参考画风和色调' },
+  character: {
+    get label() {
+      return msg('角色', 'Character');
+    },
+    get guide() {
+      return msg(
+        '角色，保持长相、发型和服装一致',
+        'Character: keep the face, hair and outfit consistent',
+      );
+    },
+  },
+  scene: {
+    get label() {
+      return msg('场景', 'Scene');
+    },
+    get guide() {
+      return msg('场景，保持环境和光线一致', 'Scene: match the setting and lighting');
+    },
+  },
+  prop: {
+    get label() {
+      return msg('道具', 'Prop');
+    },
+    get guide() {
+      return msg('道具，保持外形一致', 'Prop: keep its appearance consistent');
+    },
+  },
+  style: {
+    get label() {
+      return msg('风格', 'Style');
+    },
+    get guide() {
+      return msg('只参考画风和色调', 'Use only the visual style and color palette');
+    },
+  },
 };
 const ROLE_ORDER: (ReferenceRole | undefined)[] = [
   undefined,
@@ -57,14 +89,24 @@ export const validRole = (role: unknown): role is ReferenceRole =>
 export function withReferenceRoles(prompt: string, references: Card[]): string {
   if (!references.some(card => card.role)) return prompt;
   const lines = references.map((card, index) =>
-    card.role ? `参考图 ${index + 1}：${REFERENCE_ROLES[card.role].guide}` : '',
+    card.role
+      ? msg(
+          `参考图 ${index + 1}：${REFERENCE_ROLES[card.role].guide}`,
+          `Reference ${index + 1}: ${REFERENCE_ROLES[card.role].guide}`,
+        )
+      : '',
   );
-  return `${prompt}\n\n${lines.filter(Boolean).join('；')}`;
+  return `${prompt}\n\n${lines.filter(Boolean).join(msg('；', '; '))}`;
 }
 
 /** The shared notes go first: image models weigh the start of a prompt most. */
 export function withNotes(prompt: string, notes = ''): string {
-  return notes.trim() ? `统一设定（所有镜头保持一致）：${notes.trim()}\n\n${prompt}` : prompt;
+  return notes.trim()
+    ? msg(
+        `统一设定（所有镜头保持一致）：${notes.trim()}\n\n${prompt}`,
+        `Shared notes for all shots: ${notes.trim()}\n\n${prompt}`,
+      )
+    : prompt;
 }
 
 /** Official OpenAI and Volcano Ark accept reference images; other services only get the notes. */
@@ -78,9 +120,17 @@ export async function encodeReference(card: Card, signal?: AbortSignal): Promise
     credentials: 'omit',
     referrerPolicy: 'no-referrer',
   });
-  if (!response.ok) throw new Error(`参考图「${card.name}」无法读取`);
+  if (!response.ok)
+    throw new Error(
+      msg(`参考图「${card.name}」无法读取`, `Could not read reference image “${card.name}”.`),
+    );
   const bitmap = await createImageBitmap(await response.blob()).catch(() => {
-    throw new Error(`参考图「${card.name}」不是可用的图片`);
+    throw new Error(
+      msg(
+        `参考图「${card.name}」不是可用的图片`,
+        `“${card.name}” is not a usable reference image.`,
+      ),
+    );
   });
   try {
     const scale = Math.min(1, REFERENCE_EDGE / Math.max(bitmap.width, bitmap.height));

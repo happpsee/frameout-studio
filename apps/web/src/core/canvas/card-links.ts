@@ -1,3 +1,5 @@
+import { msg } from '../../i18n';
+import { editorText as t } from '../editor-text';
 import type { Card, ProjectState } from '../../types';
 import { placeholder, uid } from '../project/project';
 import { referenceCards } from '../generation/consistency';
@@ -70,7 +72,7 @@ export function draftCard(fromId: string, at: { x: number; y: number }): Card {
     id: uid(),
     x: at.x,
     y: at.y,
-    name: DRAFT_LABEL,
+    name: t(DRAFT_LABEL),
     src: DRAFT_MEDIA,
     kind: 'image',
     label: DRAFT_LABEL,
@@ -122,10 +124,10 @@ const LINK_NAME_MAX = 20;
  */
 export function linkLabel(link: CardLink, project: Sources) {
   const name = link.to.linkNames?.[link.from.id];
-  if (link.kind === 'first-frame') return name || '首帧';
+  if (link.kind === 'first-frame') return name || t('首帧');
   const order =
     sentReferences(link.to, project).cards.findIndex(item => item.id === link.from.id) + 1;
-  return name ? `${order} · ${name}` : `参考 ${order}`;
+  return name ? `${order} · ${name}` : msg(`参考 ${order}`, `Reference ${order}`);
 }
 
 /** Names a line; an empty name goes back to the default. */

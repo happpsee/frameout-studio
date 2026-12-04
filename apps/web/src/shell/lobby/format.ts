@@ -1,3 +1,4 @@
+import { msg, getLocale } from '../../i18n';
 import type { ProjectSummary } from '../../core/project/projects';
 
 const MINUTE = 60_000;
@@ -19,14 +20,22 @@ function formatDuration(seconds: number): string {
 /** "刚刚", "12 分钟前", "3 天前", or a date once it is a month old. */
 export function timeAgo(time: number, now: number): string {
   const elapsed = Math.max(0, now - time);
-  if (elapsed < MINUTE) return '刚刚';
-  if (elapsed < HOUR) return `${Math.floor(elapsed / MINUTE)} 分钟前`;
-  if (elapsed < DAY) return `${Math.floor(elapsed / HOUR)} 小时前`;
+  if (elapsed < MINUTE) return msg('刚刚', 'Just now');
+  if (elapsed < HOUR)
+    return msg(`${Math.floor(elapsed / MINUTE)} 分钟前`, `${Math.floor(elapsed / MINUTE)} min ago`);
+  if (elapsed < DAY)
+    return msg(`${Math.floor(elapsed / HOUR)} 小时前`, `${Math.floor(elapsed / HOUR)} hr ago`);
   const days = Math.floor(elapsed / DAY);
-  if (days === 1) return '昨天';
-  if (days < 30) return `${days} 天前`;
+  if (days === 1) return msg('昨天', 'Yesterday');
+  if (days < 30) return msg(`${days} 天前`, `${days} days ago`);
   const date = new Date(time);
   const sameYear = date.getFullYear() === new Date(now).getFullYear();
+  if (getLocale() === 'en')
+    return date.toLocaleDateString('en', {
+      month: 'short',
+      day: 'numeric',
+      ...(sameYear ? {} : { year: 'numeric' as const }),
+    });
   const day = `${date.getMonth() + 1} 月 ${date.getDate()} 日`;
   return sameYear ? day : `${date.getFullYear()} 年 ${day}`;
 }
@@ -42,9 +51,16 @@ export function projectStage(project: ProjectSummary): ProjectStage {
 export function projectStatus(project: ProjectSummary): string {
   const stage = projectStage(project);
   if (stage === 'film')
-    return `${project.shotCount} 个镜头 · ${formatDuration(project.durationSeconds)}`;
-  if (stage === 'material') return `${project.cardCount} 个素材`;
-  return '空白';
+    return msg(
+      `${project.shotCount} 个镜头 · ${formatDuration(project.durationSeconds)}`,
+      `${project.shotCount} ${project.shotCount === 1 ? 'shot' : 'shots'} · ${formatDuration(project.durationSeconds)}`,
+    );
+  if (stage === 'material')
+    return msg(
+      `${project.cardCount} 个素材`,
+      `${project.cardCount} ${project.cardCount === 1 ? 'asset' : 'assets'}`,
+    );
+  return msg('空白', 'Empty');
 }
 
 /** Whole days a deleted project can still be restored; at least 1 until it is purged. */

@@ -1,10 +1,11 @@
+import { msg } from '../../i18n';
 import { useCallback, useEffect, useRef } from 'react';
 
 type CompletionOutcome = 'succeeded' | 'failed';
-const TITLES: Record<CompletionOutcome, string> = {
-  succeeded: '✓ 生成完成 · 帧外',
-  failed: '生成失败 · 帧外',
-};
+const completionTitles = (): Record<CompletionOutcome, string> => ({
+  succeeded: msg('✓ 生成完成 · 帧外', '✓ Generation complete · FRAMEOUT'),
+  failed: msg('生成失败 · 帧外', 'Generation failed · FRAMEOUT'),
+});
 const ASKED_KEY = 'frameout.notification-asked';
 let askedThisPage = false;
 
@@ -59,11 +60,14 @@ export function useCompletionNotice() {
   return useCallback((outcome: CompletionOutcome, body: string) => {
     if (!away()) return;
     if (savedTitle.current === null) savedTitle.current = document.title;
-    document.title = TITLES[outcome];
+    document.title = completionTitles()[outcome];
     const api = notificationApi();
     if (api?.permission !== 'granted') return;
     try {
-      const notice = new api(TITLES[outcome], { body: body.slice(0, 120), tag: 'frameout' });
+      const notice = new api(completionTitles()[outcome], {
+        body: body.slice(0, 120),
+        tag: 'frameout',
+      });
       notice.onclick = () => {
         window.focus();
         notice.close();

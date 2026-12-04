@@ -1,5 +1,7 @@
+import { displayProjectTitle } from '../../core/project/project';
+import { msg } from '../../i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { STUDIO_EXAMPLES, type StudioExample, requestExample } from '../misc/examples';
+import { studioExamples, type StudioExample, requestExample } from '../misc/examples';
 import {
   type ProjectSummary,
   createProject,
@@ -23,11 +25,11 @@ interface LobbyProps {
 }
 
 type Filter = 'all' | ProjectStage;
-const FILTERS: { id: Filter; label: string }[] = [
-  { id: 'all', label: '全部' },
-  { id: 'film', label: '有成片' },
-  { id: 'material', label: '只有素材' },
-  { id: 'blank', label: '空白' },
+const projectFilters = (): { id: Filter; label: string }[] => [
+  { id: 'all', label: msg('全部', 'All') },
+  { id: 'film', label: msg('有成片', 'With a sequence') },
+  { id: 'material', label: msg('只有素材', 'Assets only') },
+  { id: 'blank', label: msg('空白', 'Empty') },
 ];
 
 type Pending = { kind: 'rename' | 'delete'; project: ProjectSummary } | { kind: 'trash' };
@@ -75,7 +77,7 @@ export default function Lobby({ onOpenProject, onShowIntro }: LobbyProps) {
   const visible = projects.filter(
     project =>
       (filter === 'all' || projectStage(project) === filter) &&
-      (!needle || project.title.toLocaleLowerCase().includes(needle)),
+      (!needle || displayProjectTitle(project.title).toLocaleLowerCase().includes(needle)),
   );
 
   const create = (title?: string) => onOpenProject(createProject(title).id);
@@ -97,9 +99,13 @@ export default function Lobby({ onOpenProject, onShowIntro }: LobbyProps) {
       />
       <main className="fo-lobby-main">
         <div className="fo-lobby-toolbar">
-          <h1>全部项目</h1>
-          <div className="fo-lobby-filters" role="group" aria-label="按状态筛选">
-            {FILTERS.map(({ id, label }) => (
+          <h1>{msg('全部项目', 'All projects')}</h1>
+          <div
+            className="fo-lobby-filters"
+            role="group"
+            aria-label={msg('按状态筛选', 'Filter by status')}
+          >
+            {projectFilters().map(({ id, label }) => (
               <button
                 key={id}
                 type="button"
@@ -112,12 +118,24 @@ export default function Lobby({ onOpenProject, onShowIntro }: LobbyProps) {
             ))}
           </div>
           <span className="fo-lobby-sort">
-            {projects.length ? '按最近更新排序' : '还没有项目：新建一个，或者打开示例试试'}
+            {projects.length
+              ? msg('按最近更新排序', 'Recently updated first')
+              : msg(
+                  '还没有项目：新建一个，或者打开示例试试',
+                  'Create your first project or explore an example.',
+                )}
           </span>
         </div>
         {projects.length && !visible.length ? (
           <div className="fo-lobby-no-match" role="status">
-            <p>{needle ? `没有名字包含「${query.trim()}」的项目。` : '这一类还没有项目。'}</p>
+            <p>
+              {needle
+                ? msg(
+                    `没有名字包含「${query.trim()}」的项目。`,
+                    `No project names contain “${query.trim()}”.`,
+                  )
+                : msg('这一类还没有项目。', 'No projects match this filter.')}
+            </p>
             <button
               type="button"
               className="fo-text-button"
@@ -126,11 +144,11 @@ export default function Lobby({ onOpenProject, onShowIntro }: LobbyProps) {
                 setFilter('all');
               }}
             >
-              显示全部项目
+              {msg('显示全部项目', 'Show all projects')}
             </button>
           </div>
         ) : (
-          <ul className="fo-lobby-grid" aria-label="项目">
+          <ul className="fo-lobby-grid" aria-label={msg('项目', 'Projects')}>
             <NewProjectCard onCreate={() => create()} />
             {visible.map((project, index) => (
               <ProjectCard
@@ -144,7 +162,7 @@ export default function Lobby({ onOpenProject, onShowIntro }: LobbyProps) {
               />
             ))}
             {!projects.length &&
-              STUDIO_EXAMPLES.map(example => (
+              studioExamples().map(example => (
                 <ExampleCard
                   key={example.id}
                   example={example}

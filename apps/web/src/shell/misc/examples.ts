@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import type { Card } from '../../types';
 import { CARD_HEIGHT, CARD_WIDTH } from '../../core/canvas/canvas-camera';
 import { EXAMPLE_LABEL, uid } from '../../core/project/project';
@@ -14,31 +15,52 @@ export interface StudioExample {
 }
 
 /** The landing page's three starting points, opened as sample material on the canvas. */
-export const STUDIO_EXAMPLES: readonly StudioExample[] = [
+export const studioExamples = (): readonly StudioExample[] => [
   {
     id: 'forest',
-    name: '森林来信',
-    summary: '薄雾森林里来了一位宇航员',
-    images: [{ file: 'forest-astronaut.webp', name: '森林来信 · 薄雾森林' }],
-    prompt: '镜头缓缓推近，探索者拨开薄雾向森林深处走去，阳光从树梢间洒下',
+    name: msg('森林来信', 'Letters from the Forest'),
+    summary: msg('薄雾森林里来了一位宇航员', 'An astronaut arrives in a misty forest'),
+    images: [
+      {
+        file: 'forest-astronaut.webp',
+        name: msg('森林来信 · 薄雾森林', 'Letters from the Forest · Morning mist'),
+      },
+    ],
+    prompt: msg(
+      '镜头缓缓推近，探索者拨开薄雾向森林深处走去，阳光从树梢间洒下',
+      'The camera pushes in as an explorer walks deeper into the misty forest. Sunlight filters through the canopy.',
+    ),
   },
   {
     id: 'ocean',
-    name: '潮汐之后',
-    summary: '蓝绿浪花，一段安静的海',
-    images: [{ file: 'still-ocean.webp', name: '潮汐之后 · 蓝绿浪花' }],
-    prompt: '海浪一层层涌上来又退去，镜头贴着水面慢慢平移，浪花在阳光下闪光',
+    name: msg('潮汐之后', 'After the Tide'),
+    summary: msg('蓝绿浪花，一段安静的海', 'Turquoise waves on a quiet sea'),
+    images: [
+      {
+        file: 'still-ocean.webp',
+        name: msg('潮汐之后 · 蓝绿浪花', 'After the Tide · Breaking waves'),
+      },
+    ],
+    prompt: msg(
+      '海浪一层层涌上来又退去，镜头贴着水面慢慢平移，浪花在阳光下闪光',
+      'Waves roll in and recede as the camera glides along the waterline. Sunlight catches the foam.',
+    ),
   },
   {
     id: 'city',
-    name: '夜游计划',
-    summary: '雨后的城市夜色',
-    images: [{ file: 'still-city.webp', name: '夜游计划 · 夜色城市' }],
-    prompt: '镜头沿着街道缓缓向前，霓虹灯光在湿润的路面上流动，行人匆匆走过',
+    name: msg('夜游计划', 'Night Walk'),
+    summary: msg('雨后的城市夜色', 'City streets after the rain'),
+    images: [
+      { file: 'still-city.webp', name: msg('夜游计划 · 夜色城市', 'Night Walk · City lights') },
+    ],
+    prompt: msg(
+      '镜头沿着街道缓缓向前，霓虹灯光在湿润的路面上流动，行人匆匆走过',
+      'The camera moves slowly down the street. Neon reflections ripple across wet pavement as people hurry past.',
+    ),
   },
 ];
 
-export const findExample = (id: string) => STUDIO_EXAMPLES.find(example => example.id === id);
+export const findExample = (id: string) => studioExamples().find(example => example.id === id);
 
 // The landing page and the studio are siblings; the request waits here until the studio opens.
 let requested: StudioExample['id'] | null = null;

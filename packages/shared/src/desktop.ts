@@ -1,8 +1,10 @@
+import type { AppLocale } from './locale.ts';
 import type { ProviderId } from './providers.ts';
 
 /** The API the Electron preload exposes to the page as `window.frameoutDesktop`. */
 export interface DesktopBridge {
   platform: string;
+  systemLocale?: AppLocale;
   storage: {
     read(key: string): Promise<ArrayBuffer | null>;
     write(key: string, data: ArrayBuffer): Promise<void>;

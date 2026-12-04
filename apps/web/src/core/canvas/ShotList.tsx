@@ -1,3 +1,5 @@
+import { msg } from '../../i18n';
+import { editorText as t } from '../editor-text';
 import type { Card, ProjectState } from '../../types';
 import { rowPick, shotSections, type ShotRow } from './shot-list';
 import { scriptShots } from './notes';
@@ -24,8 +26,10 @@ export default function ShotList({ project, onPreview, onAddShot, onLocate }: Pr
   const inCut = new Set(project.sequence.map(shot => shot.cardId));
   const empty = !project.cards.length && !project.notes?.length;
   return (
-    <div className="fo-shot-list" aria-label="镜头列表">
-      {empty && <p className="fo-shot-empty">还没有素材。在下方输入框生成，或回画布添加。</p>}
+    <div className="fo-shot-list" aria-label={t('镜头列表')}>
+      {empty && (
+        <p className="fo-shot-empty">{t('还没有素材。在下方输入框生成，或回画布添加。')}</p>
+      )}
       {sections.map(section => (
         <section key={section.id} aria-label={section.title}>
           {!(empty && section.id === 'loose') && (
@@ -33,18 +37,26 @@ export default function ShotList({ project, onPreview, onAddShot, onLocate }: Pr
               <h2>{section.title}</h2>
               <span>
                 {section.note
-                  ? `脚本 ${scriptShots(section.note.text).length} 个镜头 · 已有 ${section.rows.length} 个`
-                  : `${section.rows.length} 个`}
+                  ? msg(
+                      `脚本 ${scriptShots(section.note.text).length} 个镜头 · 已有 ${section.rows.length} 个`,
+                      `${scriptShots(section.note.text).length} planned · ${section.rows.length} available`,
+                    )
+                  : msg(
+                      `${section.rows.length} 个`,
+                      `${section.rows.length} ${section.rows.length === 1 ? 'asset' : 'assets'}`,
+                    )}
               </span>
               {section.note && (
                 <button type="button" onClick={() => onLocate({ noteId: section.note!.id })}>
-                  在画布中编辑脚本
+                  {t('在画布中编辑脚本')}
                 </button>
               )}
             </header>
           )}
           {section.note && !section.rows.length && (
-            <p className="fo-shot-empty">这份脚本还没有生成画面。回画布选中它，点「编排分镜」。</p>
+            <p className="fo-shot-empty">
+              {t('这份脚本还没有生成画面。回画布选中它，点「编排分镜」。')}
+            </p>
           )}
           <ol>
             {section.rows.map((row, index) => (
@@ -71,12 +83,12 @@ function Thumb({ card, onPreview }: { card: Card; onPreview: (card: Card) => voi
     <button
       type="button"
       className="fo-shot-thumb"
-      aria-label={`预览：${card.name}`}
+      aria-label={msg(`预览：${card.name}`, `Preview: ${card.name}`)}
       disabled={waiting || card.missingMedia}
       onClick={() => onPreview(card)}
     >
       <CardMedia card={card} />
-      <span>{waiting ? videoStatus(card) : card.kind === 'video' ? '视频' : '图片'}</span>
+      <span>{waiting ? videoStatus(card) : card.kind === 'video' ? t('视频') : t('图片')}</span>
     </button>
   );
 }
@@ -111,13 +123,13 @@ function Row({
           type="button"
           className="is-primary"
           disabled={!pick}
-          title={pick ? undefined : '这个镜头还没有完成'}
+          title={pick ? undefined : t('这个镜头还没有完成')}
           onClick={() => pick && onAddShot(pick.id)}
         >
-          {added ? '再加一次' : pick?.kind === 'video' ? '视频加入成片' : '加入成片'}
+          {added ? t('再加一次') : pick?.kind === 'video' ? t('视频加入成片') : t('加入成片')}
         </button>
         <button type="button" onClick={() => onLocate({ card })}>
-          在画布中查看
+          {t('在画布中查看')}
         </button>
       </div>
     </li>

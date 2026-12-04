@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createClient, validateBaseUrl } from '@frameout/shared';
 import type { AIConfig, Provider } from '../../types';
@@ -7,8 +8,14 @@ import { canRememberKeys, rememberKey, rememberedKey } from './secrets';
 /** After a passing test: Ark still needs each model switched on in its console. */
 function connectedText(provider: Provider) {
   return provider === 'ark'
-    ? '连接成功。还需要在火山方舟控制台开通所选模型；开通视频模型要求账户余额不少于 200 元（以方舟规则为准）。'
-    : '连接成功。具体模型权限以实际生成为准。';
+    ? msg(
+        '连接成功。还需要在火山方舟控制台开通所选模型；开通视频模型要求账户余额不少于 200 元（以方舟规则为准）。',
+        'Connected. Enable your chosen models in the Ark console. Ark currently requires an account balance of at least CNY 200 to enable video models; check its current terms.',
+      )
+    : msg(
+        '连接成功。具体模型权限以实际生成为准。',
+        'Connected. Model access depends on your account permissions.',
+      );
 }
 /** Remember is on by default; off only when a key in use was kept for this run alone. */
 const remembers = (provider: Provider, key: string) => !key || Boolean(rememberedKey(provider));
@@ -84,7 +91,10 @@ export default function useAPISettings({ open, config, onChange, onClose }: APIS
     abortTest();
     request.current = controller;
     setTesting(true);
-    setStatus({ text: '正在验证连接与鉴权…', kind: '' });
+    setStatus({
+      text: msg('正在验证连接与鉴权…', 'Checking connection and credentials…'),
+      kind: '',
+    });
     try {
       await createClient(draft).testConnection({ signal: controller.signal });
       if (!controller.signal.aborted)
@@ -107,7 +117,8 @@ export default function useAPISettings({ open, config, onChange, onClose }: APIS
     if (saving) return;
     try {
       validateBaseUrl(draft.baseUrl);
-      if (/\s/.test(draft.key)) throw new Error('API Key 不能包含空白字符');
+      if (/\s/.test(draft.key))
+        throw new Error(msg('API Key 不能包含空白字符', 'The API key cannot contain whitespace'));
       if (keychain) {
         setSaving(true);
         const write = persistKeyChoice(draft, remember);
@@ -138,10 +149,25 @@ export default function useAPISettings({ open, config, onChange, onClose }: APIS
     setRemember(false);
     if (keychain)
       void Promise.all(providerIds.filter(rememberedKey).map(id => rememberKey(id, null))).then(
-        () => setStatus({ text: '已清除所有密钥，包括本机记住的', kind: '' }),
-        () => setStatus({ text: '本机记住的密钥未能清除，请重试', kind: 'error' }),
+        () =>
+          setStatus({
+            text: msg(
+              '已清除所有密钥，包括本机记住的',
+              'All keys cleared, including keys saved on this device',
+            ),
+            kind: '',
+          }),
+        () =>
+          setStatus({
+            text: msg(
+              '本机记住的密钥未能清除，请重试',
+              'Couldn’t clear the saved keys. Please try again.',
+            ),
+            kind: 'error',
+          }),
       );
-    else setStatus({ text: '已清除本页所有密钥', kind: '' });
+    else
+      setStatus({ text: msg('已清除本页所有密钥', 'All keys cleared for this session'), kind: '' });
   }
   return {
     draft,

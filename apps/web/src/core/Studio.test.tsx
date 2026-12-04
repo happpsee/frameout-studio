@@ -3,6 +3,7 @@ import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Studio from './Studio';
+import { initializeLocale, useLocale } from '../i18n';
 import { initialState } from './project/project';
 import { projectDataKeys } from './project/projects';
 const TEST_PROJECT = 'test';
@@ -32,6 +33,7 @@ function saveWorkspaceWithMedia() {
 }
 beforeEach(() => {
   localStorage.clear();
+  initializeLocale();
   frames.clear();
   vi.stubGlobal('requestAnimationFrame', (fn: FrameRequestCallback) => {
     frames.set(++frameId, fn);
@@ -82,6 +84,24 @@ afterEach(() => {
   vi.useRealTimers();
 });
 describe('React studio integration', () => {
+  it('switches a populated workspace, including memoized cards and its timeline, without changing shot names', () => {
+    saveWorkspaceWithMedia();
+    function Workspace() {
+      useLocale();
+      return <Studio projectId={TEST_PROJECT} onClose={() => {}} />;
+    }
+    const { container } = render(<Workspace />);
+    const card = screen.getByRole('button', { name: '选择素材：穿过森林' });
+    fireEvent.click(card);
+    fireEvent.click(screen.getByRole('button', { name: '加入成片' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to English' }));
+    expect(screen.getByRole('button', { name: 'Select asset: 穿过森林' })).toBe(card);
+    const film = screen.getByRole('region', { name: 'Film' });
+    expect(within(film).getByText('1 shot · 00:04')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '切换到简体中文' }));
+    expect(screen.getByRole('button', { name: '选择素材：穿过森林' })).toBe(card);
+    expect(container.querySelectorAll('[data-sequence-id]')).toHaveLength(1);
+  });
   it('opens an empty workspace with upload and real generation options, including after a saved demo preference', () => {
     localStorage.setItem('frameout-generation-mode', 'demo');
     render(

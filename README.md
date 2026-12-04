@@ -4,15 +4,15 @@ English · [简体中文](README.zh-CN.md)
 
 [![check](https://github.com/happpsee/frameout-studio/actions/workflows/check.yml/badge.svg)](https://github.com/happpsee/frameout-studio/actions/workflows/check.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
-![FRAMEOUT welcome screen with the “Make a Scene” headline and an astronaut in a misty forest](.github/images/product-intro.webp)
+![FRAMEOUT welcome screen with the “Make a Scene” headline and an astronaut in a misty forest](.github/images/en/product-intro.webp)
 
-FRAMEOUT is a local-first AI video editor. Generate images and video clips with your own API keys, compare takes on an infinite canvas, and arrange shots and audio into an MP4. Projects and media stay in your browser or desktop app. Generation requests go to your chosen provider, which bills your account. The web and desktop interfaces are currently in Simplified Chinese.
+FRAMEOUT is a local-first AI video editor. Generate images and video clips with your own API keys, compare takes on an infinite canvas, and arrange shots and audio into an MP4. Projects and media stay in your browser or desktop app. Generation requests go to your chosen provider, which bills your account. The web and desktop apps support English and Simplified Chinese. On first launch they use your preferred system language when supported, with English as the fallback. Use the language button in the header to switch. The app remembers your choice on this device.
 
-![Shot cards arranged on the FRAMEOUT canvas](.github/images/canvas.webp)
+![Shot cards arranged on the FRAMEOUT canvas](.github/images/en/canvas.webp)
 
 *Compare shots side by side on the canvas.*
 
-![A shot in the film preview with a scrubber and playback controls](.github/images/film-preview.webp)
+![A shot in the film preview with a scrubber and playback controls](.github/images/en/film-preview.webp)
 
 *Play the sequence or scrub to a moment before exporting.*
 
@@ -31,7 +31,7 @@ Start the Express backend in one terminal and the Vite frontend in another.
 | Backend | `pnpm dev:server` | http://127.0.0.1:8000 |
 | Frontend | `pnpm dev:web` | http://127.0.0.1:5173 |
 
-Open the frontend and choose **API 设置** (API settings) to enter your key. Use a current version of Chrome or Edge for MP4 export, which requires WebCodecs.
+Open the frontend and choose **API settings** to enter your key. Use a current version of Chrome or Edge for MP4 export, which requires WebCodecs.
 
 ## Desktop app
 

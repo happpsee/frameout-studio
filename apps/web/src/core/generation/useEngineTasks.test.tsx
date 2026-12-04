@@ -10,7 +10,10 @@ const engine = vi.hoisted(() => ({
   listener: (_event: EngineEvent) => {},
   acknowledged: [] as string[],
 }));
-vi.mock('../../platform', () => ({ isDesktop: () => true }));
+vi.mock('../../platform', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../platform')>()),
+  isDesktop: () => true,
+}));
 vi.mock('../project/media-store', () => ({ putMedia: async () => 'media-1' }));
 vi.mock('./engine-tasks', async importOriginal => ({
   ...(await importOriginal<typeof import('./engine-tasks')>()),

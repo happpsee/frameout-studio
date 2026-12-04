@@ -1,3 +1,5 @@
+import { displayProviderError } from './provider-error-text';
+import { msg } from '../../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   AIConfig,
@@ -74,12 +76,12 @@ type GenerationRequest = {
 function wait(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
-      reject(new DOMException('已停止等待', 'AbortError'));
+      reject(new DOMException(msg('已停止等待', 'Stopped waiting'), 'AbortError'));
       return;
     }
     const abort = () => {
       clearTimeout(timer);
-      reject(new DOMException('已停止等待', 'AbortError'));
+      reject(new DOMException(msg('已停止等待', 'Stopped waiting'), 'AbortError'));
     };
     const timer = setTimeout(() => {
       signal.removeEventListener('abort', abort);
@@ -135,7 +137,12 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
             : '未取得任务号，请先到供应商后台核对';
         }
       }, false);
-    latest.current.toast('已停止本页等待；已提交请求仍可能在供应商执行或计费');
+    latest.current.toast(
+      msg(
+        '已停止本页等待；已提交请求仍可能在供应商执行或计费',
+        'Stopped waiting locally. Your provider may still process or bill submitted requests.',
+      ),
+    );
   }, []);
   // The engine keeps keys in memory only; after a restart it needs them again to start queued tasks.
   const engineOn = Boolean(engine);
@@ -208,14 +215,18 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
     const desktop = desktopBridge();
     if (remote && !desktop) return { media: { src, remoteTemporary: true } };
     if (!remote && !/^(data:(image|video)\/|blob:)/i.test(src))
-      throw new Error('接口未返回可用的图片或视频');
+      throw new Error(
+        msg('接口未返回可用的图片或视频', 'The API returned no usable image or video.'),
+      );
     try {
       const response = await (remote
         ? fetch(src, { signal, credentials: 'omit', referrerPolicy: 'no-referrer' })
         : fetch(src));
-      if (remote && !response.ok) throw new Error('无法下载生成素材');
+      if (remote && !response.ok)
+        throw new Error(msg('无法下载生成素材', 'Could not download the generated asset.'));
       const blob = await response.blob();
-      if (!/^(image|video)\//.test(blob.type)) throw new Error('生成结果不是图片或视频');
+      if (!/^(image|video)\//.test(blob.type))
+        throw new Error(msg('生成结果不是图片或视频', 'The result is not an image or video.'));
       const url = URL.createObjectURL(blob);
       urls.current.add(url);
       try {
@@ -230,18 +241,30 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
         }
         const warning =
           error instanceof DesktopMediaTooLargeError
-            ? `${error.message}，请下载并压缩素材`
+            ? msg(
+                `${error.message}，请下载并压缩素材`,
+                `${error.message}. Download and compress the asset.`,
+              )
             : desktop
-              ? '结果已显示，但未能保存到本机，请及时下载'
-              : '结果已显示，但浏览器存储不可用，请及时下载';
+              ? msg(
+                  '结果已显示，但未能保存到本机，请及时下载',
+                  'The result is visible but could not be saved locally. Download it now.',
+                )
+              : msg(
+                  '结果已显示，但浏览器存储不可用，请及时下载',
+                  'The result is visible but browser storage is unavailable. Download it now.',
+                );
         return { media: { src: url, sessionOnly: true, mimeType: blob.type }, warning };
       }
     } catch (error) {
       if (!remote || signal.aborted) throw error;
       const warning =
         error instanceof DesktopMediaTooLargeError
-          ? `${error.message}，请下载并压缩素材`
-          : '临时链接可能过期，请及时下载';
+          ? msg(
+              `${error.message}，请下载并压缩素材`,
+              `${error.message}. Download and compress the asset.`,
+            )
+          : msg('临时链接可能过期，请及时下载', 'This link may expire. Download the result now.');
       return { media: { src, remoteTemporary: true }, warning };
     }
   }
@@ -262,13 +285,19 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
     signal: AbortSignal,
   ): Promise<string | undefined> {
     if (!source) return;
-    if (source.missingMedia || source.kind !== 'image') throw new Error('首帧必须是可读取的图片');
+    if (source.missingMedia || source.kind !== 'image')
+      throw new Error(msg('首帧必须是可读取的图片', 'Choose a readable image as the first frame.'));
     if (source.src.startsWith('https://')) return source.src;
     const response = await fetch(source.src, { signal, credentials: 'omit' });
-    if (!response.ok) throw new Error('无法读取首帧图片');
+    if (!response.ok) throw new Error(msg('无法读取首帧图片', 'Could not read the first frame.'));
     const blob = await response.blob();
     if (!blob.type.startsWith('image/') || blob.size > 10 * 1024 * 1024)
-      throw new Error('首帧需为不超过 10 MB 的图片');
+      throw new Error(
+        msg(
+          '首帧需为不超过 10 MB 的图片',
+          'The first frame must be an image no larger than 10 MB.',
+        ),
+      );
     return new Promise((resolve, reject) => {
       const reader = new FileReader();
       const abort = () => reader.abort();
@@ -279,16 +308,16 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       };
       reader.onerror = () => {
         cleanup();
-        reject(new Error('首帧读取失败'));
+        reject(new Error(msg('首帧读取失败', 'Could not read the first frame.')));
       };
       reader.onabort = () => {
         cleanup();
-        reject(new DOMException('已停止等待', 'AbortError'));
+        reject(new DOMException(msg('已停止等待', 'Stopped waiting'), 'AbortError'));
       };
       signal.addEventListener('abort', abort, { once: true });
       if (signal.aborted) {
         cleanup();
-        reject(new DOMException('已停止等待', 'AbortError'));
+        reject(new DOMException(msg('已停止等待', 'Stopped waiting'), 'AbortError'));
         return;
       }
       reader.readAsDataURL(blob);
@@ -324,8 +353,11 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
             delete target.job.error;
           }
         }, false);
-        toast(warning ?? '视频已加入画布 · 双击播放');
-        notify('succeeded', '视频已加入画布');
+        toast(
+          warning ??
+            msg('视频已加入画布 · 双击播放', 'Video added to the canvas · Double-click to play'),
+        );
+        notify('succeeded', msg('视频已加入画布', 'Video added to the canvas'));
         return;
       }
       if (result.status === 'failed') {
@@ -335,7 +367,10 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       }
       patchJob(id, { status: result.status, progress: result.progress, error: '' });
       if (Date.now() - started > 15 * 60 * 1000) {
-        patchJob(id, { status: 'paused', error: '等待较久，可稍后继续查询同一任务' });
+        patchJob(id, {
+          status: 'paused',
+          error: '等待较久，可稍后继续查询同一任务',
+        });
         return;
       }
       await wait(Date.now() - started > 60000 ? 7000 : 3000, task.controller.signal);
@@ -347,16 +382,33 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
     const generationConfig = request?.config ?? config;
     const text = (request?.prompt ?? prompt).trim();
     if (!text) {
-      toast(source ? '先写下运镜或动作描述，再生成视频' : '先写下一点想法，再开始生成');
+      toast(
+        source
+          ? msg(
+              '先写下运镜或动作描述，再生成视频',
+              'Describe the movement or camera action before generating a video.',
+            )
+          : msg('先写下一点想法，再开始生成', 'Enter a prompt before generating.'),
+      );
       return;
     }
     const video = Boolean(source) || (request?.mode ?? mode) === 'video';
     if (!generationConfig.key) {
-      needSettings('先连接一个生成服务。提示词已保留，保存后再点生成即可。');
+      needSettings(
+        msg(
+          '先连接一个生成服务。提示词已保留，保存后再点生成即可。',
+          'Connect a generation provider. Your prompt is saved. After connecting, click Generate again.',
+        ),
+      );
       return;
     }
     if (video && !PROVIDER_CAPABILITIES[generationConfig.provider].video) {
-      needSettings('生成视频需要火山方舟或支持视频的兼容服务，请切换供应商。');
+      needSettings(
+        msg(
+          '生成视频需要火山方舟或支持视频的兼容服务，请切换供应商。',
+          'For video, switch to Volcengine Ark or a compatible video provider.',
+        ),
+      );
       return;
     }
     if (video) askNotificationPermission();
@@ -398,7 +450,9 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
           );
           if (!current(task)) return;
           // A failure is already on the canvas as a failed card; only say so.
-          const message = outcome.ok ? '图片已加入画布' : outcome.message;
+          const message = outcome.ok
+            ? msg('图片已加入画布', 'Image added to the canvas')
+            : outcome.message;
           toast(message);
           notify(outcome.ok ? 'succeeded' : 'failed', message);
           return;
@@ -429,8 +483,8 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
         };
         update(draft => placeImageCard(draft, card, request?.replace));
         request?.onCard?.(card.id);
-        toast(warning ?? '图片已加入画布');
-        notify('succeeded', '图片已加入画布');
+        toast(warning ?? msg('图片已加入画布', 'Image added to the canvas'));
+        notify('succeeded', msg('图片已加入画布', 'Image added to the canvas'));
         return;
       }
       const firstFrame = await reference(source, task.controller.signal);
@@ -449,7 +503,9 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
           task.controller.signal,
         );
         if (!current(task)) return;
-        const message = outcome.ok ? '视频已加入画布 · 双击播放' : outcome.message;
+        const message = outcome.ok
+          ? msg('视频已加入画布 · 双击播放', 'Video added to the canvas · Double-click to play')
+          : outcome.message;
         toast(message);
         notify(outcome.ok ? 'succeeded' : 'failed', message);
         return;
@@ -459,7 +515,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       const card: Card = {
         id,
         ...(request?.position ?? position(request?.near ?? source)),
-        name: text.slice(0, 18) + ' · 视频',
+        name: text.slice(0, 18) + msg(' · 视频', ' · Video'),
         prompt: text,
         sourceId: source?.id ?? '',
         src: source?.src || PENDING_MEDIA,
@@ -514,8 +570,8 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
         request?.onCard?.(failed.id);
       }
       if (!task.controller.signal.aborted && mounted.current) {
-        toast(message);
-        notify('failed', message);
+        toast(displayProviderError(message));
+        notify('failed', displayProviderError(message));
       }
     } finally {
       finish(task);
@@ -524,15 +580,30 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
   async function resume(card: Card) {
     if (taskRef.current || !card.job) return;
     if (!card.job.id && ['failed', 'rejected'].includes(card.job.status)) {
-      toast('这次提交没有成功，没有可查询的任务');
+      toast(
+        msg(
+          '这次提交没有成功，没有可查询的任务',
+          'The submission failed and there is no task to check.',
+        ),
+      );
       return;
     }
     if (!card.job.id) {
-      toast('没有取得任务号，请先在供应商后台核对，避免重复提交');
+      toast(
+        msg(
+          '没有取得任务号，请先在供应商后台核对，避免重复提交',
+          'No task ID received. Check the provider dashboard before submitting again.',
+        ),
+      );
       return;
     }
     if (!config.key) {
-      needSettings('补填该供应商的密钥后，再继续查询原任务。');
+      needSettings(
+        msg(
+          '补填该供应商的密钥后，再继续查询原任务。',
+          'Enter this provider’s API key to resume checking the original task.',
+        ),
+      );
       return;
     }
     const previous = card.job.config;
@@ -540,7 +611,12 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       config.provider !== previous.provider ||
       config.baseUrl.replace(/\/+$/, '') !== previous.baseUrl.replace(/\/+$/, '')
     ) {
-      toast('请切回此任务原来的供应商和 API 地址');
+      toast(
+        msg(
+          '请切回此任务原来的供应商和 API 地址',
+          'Switch back to this task’s original provider and API address.',
+        ),
+      );
       return;
     }
     const task = start();
@@ -555,8 +631,8 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
         if (latest?.job && !['failed', 'succeeded'].includes(latest.job.status))
           patchJob(card.id, { status: 'paused', error: message });
         if (!task.controller.signal.aborted) {
-          toast(message);
-          notify('failed', message);
+          toast(displayProviderError(message));
+          notify('failed', displayProviderError(message));
         }
       }
     } finally {
@@ -581,7 +657,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       try {
         await desktop.openTemporaryDownload(card.src);
       } catch {
-        toast('无法在浏览器打开临时素材链接');
+        toast(msg('无法在浏览器打开临时素材链接', 'Could not open the temporary asset link.'));
       }
       return;
     }

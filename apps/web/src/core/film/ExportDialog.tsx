@@ -1,3 +1,5 @@
+import { msg } from '../../i18n';
+import { editorText as t, shotCount } from '../editor-text';
 import { useEffect, useRef, type CSSProperties } from 'react';
 import { exportAudioSupported, exportSupported } from './export-support';
 import {
@@ -38,9 +40,9 @@ function ExportFormatOptions({
   return (
     <div className="fo-export-options">
       <label>
-        画幅
+        {t('画幅')}
         <Select
-          label="导出画幅"
+          label={t('导出画幅')}
           value={ratio}
           onChange={value => choose({ ratio: value as ExportRatio })}
           options={EXPORT_RATIOS.map(value => ({ value, label: value }))}
@@ -48,9 +50,9 @@ function ExportFormatOptions({
         />
       </label>
       <label>
-        清晰度
+        {t('清晰度')}
         <Select
-          label="导出清晰度"
+          label={t('导出清晰度')}
           value={quality}
           onChange={value => choose({ quality: value as ExportQuality })}
           options={EXPORT_QUALITIES.map(value => ({ value, label: value }))}
@@ -68,19 +70,21 @@ function ExportStatus({ phase }: { phase: ExportPhase }) {
         <div
           className="fo-export-progress"
           role="progressbar"
-          aria-label="导出进度"
+          aria-label={t('导出进度')}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(phase.progress * 100)}
           style={{ '--progress': `${phase.progress * 100}%` } as CSSProperties}
         >
           <i />
-          <span>正在导出 {Math.round(phase.progress * 100)}%</span>
+          <span>
+            {t('正在导出')} {Math.round(phase.progress * 100)}%
+          </span>
         </div>
       )}
       {phase.kind === 'done' && (
         <p className="fo-export-status" role="status" data-state="success">
-          已导出 {phase.fileName} · {fileSize(phase.bytes)}
+          {t('已导出')} {phase.fileName} · {fileSize(phase.bytes)}
           {phase.sound && <span className="fo-export-sound-note">{phase.sound}</span>}
         </p>
       )}
@@ -139,35 +143,43 @@ export default function ExportDialog({
     >
       <div className="fo-export-head">
         <div>
-          <span className="fo-eyebrow">最后一步</span>
-          <h2 id="fo-export-heading">导出成片</h2>
+          <span className="fo-eyebrow">{t('最后一步')}</span>
+          <h2 id="fo-export-heading">{t('导出成片')}</h2>
         </div>
-        <button type="button" className="fo-icon-button" aria-label="关闭导出" onClick={close}>
+        <button type="button" className="fo-icon-button" aria-label={t('关闭导出')} onClick={close}>
           <Icon name="x" />
         </button>
       </div>
       <p className="fo-export-summary">
-        {shots.length} 个镜头 · {timeLabel(total)}
-        {skipped > 0 && <span>另有 {skipped} 个镜头素材缺失或未完成，已跳过</span>}
+        {shotCount(shots.length)} · {timeLabel(total)}
+        {skipped > 0 && (
+          <span>
+            {msg(
+              `另有 ${skipped} 个镜头素材缺失或未完成，已跳过`,
+              `Skipped ${skipped} missing or unfinished ${skipped === 1 ? 'shot' : 'shots'}`,
+            )}
+          </span>
+        )}
       </p>
       <ExportFormatOptions ratio={ratio} quality={quality} choose={choose} running={running} />
       <p className="fo-export-note">
-        按镜头顺序和时长渲染，画面与预览一致，MP4（H.264）每秒 30
-        帧。会保留视频片段自带的声音，并混入音频轨上的声音；图片镜头没有声音；暂不支持字幕。在本机完成，不上传素材。
+        {t(
+          '按镜头顺序和时长渲染，画面与预览一致，MP4（H.264）每秒 30 帧。会保留视频片段自带的声音，并混入音频轨上的声音；图片镜头没有声音；暂不支持字幕。在本机完成，不上传素材。',
+        )}
       </p>
       <ExportStatus phase={phase} />
       {supported && hasVideo && !exportAudioSupported() && (
-        <p className="fo-export-status">这个浏览器不能处理声音，导出的成片会没有声音。</p>
+        <p className="fo-export-status">{t('这个浏览器不能处理声音，导出的成片会没有声音。')}</p>
       )}
       {!supported && (
         <p className="fo-export-status" role="alert" data-state="error">
-          当前浏览器不支持视频编码，请使用最新版 Chrome、Edge 或桌面版。
+          {t('当前浏览器不支持视频编码，请使用最新版 Chrome、Edge 或桌面版。')}
         </p>
       )}
       <div className="fo-export-actions">
         {running ? (
           <button type="button" className="fo-text-button" onClick={cancel}>
-            取消导出
+            {t('取消导出')}
           </button>
         ) : phase.kind === 'done' ? (
           <button
@@ -176,7 +188,7 @@ export default function ExportDialog({
             onClick={() => downloadFile(phase.url, phase.fileName)}
           >
             <Icon name="download" />
-            <span>再次下载</span>
+            <span>{t('再次下载')}</span>
           </button>
         ) : (
           <span />
@@ -187,7 +199,7 @@ export default function ExportDialog({
           disabled={running || !supported || !shots.length}
           onClick={() => void start()}
         >
-          {phase.kind === 'done' ? '重新导出' : '开始导出'}
+          {phase.kind === 'done' ? t('重新导出') : t('开始导出')}
           <Icon name="arrow-up-right" />
         </button>
       </div>

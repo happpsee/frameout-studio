@@ -1,3 +1,7 @@
+import { displayProviderError } from '../generation/provider-error-text';
+import { generationLabel } from '../generation/card-label';
+import { msg, useLocale } from '../../i18n';
+import { type EditorMessage, editorText as t } from '../editor-text';
 import { memo } from 'react';
 import type { Card } from '../../types';
 import { failedImage } from '../generation/failed-image';
@@ -7,8 +11,15 @@ import { CardMedia } from './CardMedia';
 import Icon from '../../ui/Icon';
 import './CanvasCard.css';
 
+const stockLabels = ['示例素材', '本地素材', '待生成'] as const;
+function displayCardLabel(label?: string) {
+  if (!label) return label;
+  const stock = stockLabels.find(item => item === label);
+  return stock ? t(stock) : generationLabel(label);
+}
+
 export const pending = (card?: Card) => Boolean(card?.job && card.job.status !== 'succeeded');
-const statuses: Record<string, string> = {
+const statuses: Record<string, EditorMessage> = {
   submitting: '正在提交',
   queued: '等待生成',
   running: '正在生成',
@@ -17,7 +28,7 @@ const statuses: Record<string, string> = {
   rejected: '被拒绝',
   cancelled: '任务已取消',
 };
-export const videoStatus = (card: Card) => statuses[card.job?.status ?? ''] ?? '等待查询';
+export const videoStatus = (card: Card) => t(statuses[card.job?.status ?? ''] ?? '等待查询');
 /** The task has ended without a video; querying it again cannot change that. */
 export const jobEnded = (card: Card) =>
   ['failed', 'rejected', 'cancelled'].includes(card.job?.status ?? '');
@@ -25,8 +36,10 @@ export const jobEnded = (card: Card) =>
 export function jobNote(card: Card): string {
   const job = card.job;
   if (!job) return '';
-  const id = job.id || (jobEnded(card) ? '' : '尚未取得任务号');
-  return [videoStatus(card), id, job.error].filter(Boolean).join(' · ');
+  const id = job.id || (jobEnded(card) ? '' : t('尚未取得任务号'));
+  return [videoStatus(card), id, job.error && displayProviderError(job.error)]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 type Props = {
@@ -55,8 +68,10 @@ export const CanvasCard = memo(function CanvasCard({
   onOpen,
   onDuration,
 }: Props) {
+  useLocale();
   const failed = failedImage(card);
   const cost = estimateCost(card);
+  const label = displayCardLabel(card.label);
   return (
     <article
       data-id={card.id}
@@ -66,12 +81,12 @@ export const CanvasCard = memo(function CanvasCard({
         <span>
           <Icon name={card.kind === 'video' ? 'film' : 'image'} />
           {failed
-            ? card.label
+            ? label
             : pending(card)
-              ? '视频任务'
+              ? t('视频任务')
               : card.missingMedia
-                ? '素材需重新导入'
-                : (card.label ?? (card.kind === 'video' ? '本地视频' : '画面'))}
+                ? t('素材需重新导入')
+                : (label ?? (card.kind === 'video' ? t('本地视频') : t('画面')))}
         </span>
         <span>
           {pending(card)
@@ -79,10 +94,10 @@ export const CanvasCard = memo(function CanvasCard({
             : card.kind === 'video'
               ? card.duration
                 ? `${Math.round(card.duration * 100) / 100} SEC`
-                : '视频'
+                : t('视频')
               : (card.size ?? card.ratio ?? '16:9')}
           {cost !== null && (
-            <b className="fo-card-cost" title="按火山方舟价目表估算，以控制台账单为准">
+            <b className="fo-card-cost" title={t('按火山方舟价目表估算，以控制台账单为准')}>
               {' · ≈'}
               {formatYuan(cost)}
             </b>
@@ -92,14 +107,14 @@ export const CanvasCard = memo(function CanvasCard({
       <button
         type="button"
         className={`fo-media tone-${card.tone ?? 'normal'}`}
-        aria-label={`选择素材：${card.name}`}
+        aria-label={msg(`选择素材：${card.name}`, `Select asset: ${card.name}`)}
         onClick={() => onSelect(card.id)}
         onDoubleClick={() => onOpen(card.id)}
       >
         {failed ? (
           <span className="fo-failed-media">
             <strong>{videoStatus(card)}</strong>
-            {card.job.error && <span>{card.job.error}</span>}
+            {card.job.error && <span>{displayProviderError(card.job.error)}</span>}
           </span>
         ) : (
           <>
@@ -114,7 +129,12 @@ export const CanvasCard = memo(function CanvasCard({
         {pending(card) && !failed && <span className="fo-job-status">{videoStatus(card)}</span>}
         {reference && (
           <span className="fo-reference-badge">
-            {card.role ? `参考 · ${REFERENCE_ROLES[card.role].label}` : '参考'}
+            {card.role
+              ? msg(
+                  `参考 · ${REFERENCE_ROLES[card.role].label}`,
+                  `Reference · ${REFERENCE_ROLES[card.role].label}`,
+                )
+              : t('参考')}
           </span>
         )}
       </button>

@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import type { Card, GenerationMode } from '../../types';
 import { failedImage } from './failed-image';
 
@@ -24,15 +25,35 @@ export function regeneration(card: Card, cards: Card[]): Regeneration | null {
       mode,
       reason:
         card.job.status === 'paused'
-          ? '这条任务可能还在供应商执行，先继续查询，避免重复付费'
-          : '这条视频还在生成，等它结束再来',
+          ? msg(
+              '这条任务可能还在供应商执行，先继续查询，避免重复付费',
+              'This task may still be running. Check its status to avoid another charge.',
+            )
+          : msg(
+              '这条视频还在生成，等它结束再来',
+              'This video is still generating. Wait for it to finish first.',
+            ),
     };
   // Older cards did not record whether a first frame was used.
   if (card.sourceId === undefined)
-    return { ok: false, mode, reason: '这条视频没有记下用的首帧，无法原样再来' };
+    return {
+      ok: false,
+      mode,
+      reason: msg(
+        '这条视频没有记下用的首帧，无法原样再来',
+        'The original first frame was not recorded. This video cannot be recreated with the same inputs.',
+      ),
+    };
   if (!card.sourceId) return { ok: true, prompt, mode };
   const source = cards.find(item => item.id === card.sourceId);
   if (!source || source.missingMedia || source.kind !== 'image' || source.job)
-    return { ok: false, mode, reason: '用作首帧的图片已删除或不可用' };
+    return {
+      ok: false,
+      mode,
+      reason: msg(
+        '用作首帧的图片已删除或不可用',
+        'The first-frame image was removed or is unavailable.',
+      ),
+    };
   return { ok: true, prompt, mode, source };
 }

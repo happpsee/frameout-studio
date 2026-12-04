@@ -1,3 +1,5 @@
+import { msg } from '../../i18n';
+import { type EditorMessage, editorText as t } from '../editor-text';
 import { useHotkeys } from 'react-hotkeys-hook';
 import type { Card } from '../../types';
 import type { MultiSelection } from './useMultiSelection';
@@ -20,7 +22,7 @@ interface MultiSelectionBarProps {
   onArrange: (ids: string[], mode: ArrangeMode) => void;
 }
 
-const ARRANGE: { mode: ArrangeMode; label: string; icon: string }[] = [
+const ARRANGE: { mode: ArrangeMode; label: EditorMessage; icon: string }[] = [
   { mode: 'grid', label: '宫格排列', icon: 'grid' },
   { mode: 'row', label: '横向排列', icon: 'arrow-right' },
   { mode: 'column', label: '纵向排列', icon: 'arrow-down' },
@@ -40,7 +42,7 @@ export default function MultiSelectionBar({
   const chosen = cards.filter(card => selection.ids.includes(card.id));
   const ready = visualOrder(chosen).filter(card => !card.missingMedia && !pending(card));
   const remove = () => {
-    if (busy) toast('先停止本页等待，再删除素材');
+    if (busy) toast(t('先停止本页等待，再删除素材'));
     else selection.remove();
   };
   useHotkeys(['delete', 'backspace'], remove, {
@@ -51,25 +53,29 @@ export default function MultiSelectionBar({
 
   if (count < 2) return null;
   return (
-    <div className="fo-selection-actions fo-multi-selection" role="toolbar" aria-label="多选操作">
-      <span className="fo-selected-name">已选 {count} 个</span>
+    <div
+      className="fo-selection-actions fo-multi-selection"
+      role="toolbar"
+      aria-label={t('多选操作')}
+    >
+      <span className="fo-selected-name">{msg(`已选 ${count} 个`, `${count} selected`)}</span>
       <button
         type="button"
         className="fo-small-button fo-add-shot"
         disabled={!ready.length}
-        title={ready.length ? undefined : '选中的素材还没有完成'}
+        title={ready.length ? undefined : t('选中的素材还没有完成')}
         onClick={() => onAddShots(ready.map(card => card.id))}
       >
         <Icon name="plus" />
-        <span>加入成片</span>
+        <span>{t('加入成片')}</span>
       </button>
       {ARRANGE.map(({ mode, label, icon }) => (
         <button
           key={mode}
           type="button"
           className="fo-icon-button"
-          aria-label={label}
-          title={label}
+          aria-label={t(label)}
+          title={t(label)}
           onClick={() => onArrange(selection.ids, mode)}
         >
           <Icon name={icon} />
@@ -77,11 +83,11 @@ export default function MultiSelectionBar({
       ))}
       <button type="button" className="fo-small-button" disabled={busy} onClick={remove}>
         <Icon name="trash" />
-        <span>删除</span>
+        <span>{t('删除')}</span>
       </button>
       <button type="button" className="fo-small-button" onClick={selection.clear}>
         <Icon name="x" />
-        <span>取消选择</span>
+        <span>{t('取消选择')}</span>
       </button>
     </div>
   );
