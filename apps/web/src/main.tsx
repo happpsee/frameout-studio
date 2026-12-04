@@ -1,3 +1,4 @@
+import { initializeLocale, msg } from './i18n';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
@@ -23,23 +24,31 @@ const desktop = desktopBridge();
 if (desktop?.platform === 'darwin') document.documentElement.dataset.desktopPlatform = 'darwin';
 
 const root = ReactDOM.createRoot(document.getElementById('root')!);
-const render = () =>
+const render = () => {
+  initializeLocale();
   root.render(
     <React.StrictMode>
       <App />
     </React.StrictMode>,
   );
+};
 
 if (desktop) {
   // An agent (the frameout plugin for Claude Code) drives the open project through this.
   connectAgentBridge();
   void Promise.all([loadDesktopStorage(), loadRememberedKeys()]).then(render, () => {
+    initializeLocale();
     root.render(
       <main style={{ padding: 32 }}>
-        <h1>项目读取失败</h1>
-        <p>请检查应用数据目录是否可读，再重试。</p>
+        <h1>{msg('项目读取失败', 'Could not load projects')}</h1>
+        <p>
+          {msg(
+            '请检查应用数据目录是否可读，再重试。',
+            'Check that the app can read its data folder, then try again.',
+          )}
+        </p>
         <button type="button" onClick={() => location.reload()}>
-          重试
+          {msg('重试', 'Retry')}
         </button>
       </main>,
     );

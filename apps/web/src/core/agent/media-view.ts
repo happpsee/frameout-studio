@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import type { Card } from '../../types';
 
 /** Longest side of an image an agent looks at; enough to judge it, small enough to send. */
@@ -24,7 +25,7 @@ export async function loadVideo(src: string) {
   video.src = src;
   await new Promise<void>((resolve, reject) => {
     video.onloadeddata = () => resolve();
-    video.onerror = () => reject(new Error('视频无法读取'));
+    video.onerror = () => reject(new Error(msg('视频无法读取', 'Could not read the video.')));
   });
   return video;
 }
@@ -44,7 +45,10 @@ export type ViewOptions = { from?: number; to?: number; frames?: number };
  * frames evenly spread over the chosen span, left to right, top to bottom.
  */
 export async function viewCard(card: Card, options: ViewOptions = {}) {
-  if (card.missingMedia) throw new Error('这张卡片的素材缺失，需要重新导入');
+  if (card.missingMedia)
+    throw new Error(
+      msg('这张卡片的素材缺失，需要重新导入', 'This card’s media is missing. Import it again.'),
+    );
   if (card.kind === 'image') {
     const image = new Image();
     image.src = card.src;
@@ -52,7 +56,13 @@ export async function viewCard(card: Card, options: ViewOptions = {}) {
     const scale = Math.min(1, VIEW_EDGE / Math.max(image.naturalWidth, image.naturalHeight));
     const canvas = canvasOf(image.naturalWidth * scale, image.naturalHeight * scale);
     canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return { data: jpeg(canvas), note: `图片 ${image.naturalWidth}×${image.naturalHeight}` };
+    return {
+      data: jpeg(canvas),
+      note: msg(
+        `图片 ${image.naturalWidth}×${image.naturalHeight}`,
+        `Image ${image.naturalWidth} × ${image.naturalHeight}`,
+      ),
+    };
   }
   const video = await loadVideo(card.src);
   try {
@@ -82,7 +92,10 @@ export async function viewCard(card: Card, options: ViewOptions = {}) {
     }
     return {
       data: jpeg(sheet),
-      note: `视频 ${video.videoWidth}×${video.videoHeight}，${Math.round(video.duration * 100) / 100} 秒；${count} 帧依次取自 ${times.join('、')} 秒`,
+      note: msg(
+        `视频 ${video.videoWidth}×${video.videoHeight}，${Math.round(video.duration * 100) / 100} 秒；${count} 帧依次取自 ${times.join('、')} 秒`,
+        `Video ${video.videoWidth} × ${video.videoHeight}, ${Math.round(video.duration * 100) / 100} s. ${count} frames at ${times.join(', ')} s.`,
+      ),
     };
   } finally {
     video.removeAttribute('src');
@@ -92,16 +105,19 @@ export async function viewCard(card: Card, options: ViewOptions = {}) {
 
 /** One frame of a video card, full size, as a PNG file named after the card and the second. */
 export async function frameFile(card: Card, seconds: number) {
-  if (card.kind !== 'video') throw new Error('只能从视频卡片取帧');
+  if (card.kind !== 'video')
+    throw new Error(msg('只能从视频卡片取帧', 'Select a video card to extract a frame.'));
   const video = await loadVideo(card.src);
   try {
     await seek(video, seconds);
     const canvas = canvasOf(video.videoWidth, video.videoHeight);
     canvas.getContext('2d')!.drawImage(video, 0, 0);
     const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
-    if (!blob) throw new Error('取帧失败');
+    if (!blob) throw new Error(msg('取帧失败', 'Could not extract the frame.'));
     const at = Math.round(Math.min(seconds, video.duration) * 100) / 100;
-    return new File([blob], `${card.name} · ${at}秒.png`, { type: 'image/png' });
+    return new File([blob], msg(`${card.name} · ${at}秒.png`, `${card.name} · ${at}s.png`), {
+      type: 'image/png',
+    });
   } finally {
     video.removeAttribute('src');
     video.load();

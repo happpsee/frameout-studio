@@ -1,3 +1,4 @@
+import { editorText as t } from '../editor-text';
 import type { Card, Note, ProjectState } from '../../types';
 import { visualOrder } from './canvas-selection';
 
@@ -45,7 +46,7 @@ export function shotSections(project: Pick<ProjectState, 'cards' | 'notes'>): Sh
   const scriptIds = new Set(scripts.map(note => note.id));
   const sections: ShotSection[] = scripts.map(note => ({
     id: note.id,
-    title: note.title || '未命名脚本',
+    title: note.title || t('未命名脚本'),
     note,
     rows: rows(
       project.cards.filter(card => card.noteId === note.id),
@@ -56,7 +57,7 @@ export function shotSections(project: Pick<ProjectState, 'cards' | 'notes'>): Sh
   if (loose.length || !sections.length)
     sections.push({
       id: 'loose',
-      title: sections.length ? '其他素材' : '全部素材',
+      title: sections.length ? t('其他素材') : t('全部素材'),
       rows: rows(loose, project.cards),
     });
   return sections;

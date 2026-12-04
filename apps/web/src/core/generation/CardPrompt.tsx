@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import { useState } from 'react';
 import type { Card, Note } from '../../types';
 import Icon from '../../ui/Icon';
@@ -37,7 +38,10 @@ export default function CardPrompt(props: Props) {
   const mentions = useMentions(text, setText, names, props.references.cards);
   const run = (action: PromptAction) => {
     if (action.kind === 'redo' && action.unavailable) props.toast(action.unavailable);
-    else if (!text.trim() && !props.texts.length) props.toast('先写下描述，或从文本拉线连到这里');
+    else if (!text.trim() && !props.texts.length)
+      props.toast(
+        msg('先写下描述，或从文本拉线连到这里', 'Add a description or connect a text card first.'),
+      );
     else props.onRun(action, text.trim());
   };
   const primary = plan.actions[0];
@@ -47,7 +51,7 @@ export default function CardPrompt(props: Props) {
     <form
       // Typing and selecting text here must not drag the card or pan the canvas.
       className="fo-card-prompt nodrag nopan nowheel"
-      aria-label={`${card.name} 的提示词`}
+      aria-label={msg(`${card.name} 的提示词`, `Prompt for ${card.name}`)}
       onSubmit={event => {
         event.preventDefault();
         if (!busy) run(primary);
@@ -64,11 +68,11 @@ export default function CardPrompt(props: Props) {
         />
       )}
       {props.texts.length > 0 && (
-        <ul className="fo-card-prompt-texts" aria-label="连进来的文本">
+        <ul className="fo-card-prompt-texts" aria-label={msg('连进来的文本', 'Linked text')}>
           {props.texts.map(note => (
             <li key={note.id} title={note.text}>
-              <b>{note.title || '文本'}</b>
-              {note.text.trim().slice(0, 40) || '（空）'}
+              <b>{note.title || msg('文本', 'Text')}</b>
+              {note.text.trim().slice(0, 40) || msg('（空）', '(Empty)')}
             </li>
           ))}
         </ul>
@@ -79,10 +83,13 @@ export default function CardPrompt(props: Props) {
           value={text}
           rows={2}
           maxLength={4000}
-          aria-label="这张素材的提示词"
+          aria-label={msg('这张素材的提示词', 'Prompt for this asset')}
           placeholder={
             props.references.cards.length
-              ? `${plan.placeholder}；输入 @ 引用参考图`
+              ? msg(
+                  `${plan.placeholder}；输入 @ 引用参考图`,
+                  `${plan.placeholder}. Type @ to mention a reference image.`,
+                )
               : plan.placeholder
           }
           onChange={event => {
@@ -101,8 +108,15 @@ export default function CardPrompt(props: Props) {
         {mentions.menu}
       </div>
       <div className="fo-card-prompt-actions">
-        <span title="按火山方舟价目表估算，以控制台账单为准">
-          {busy ? '正在生成…' : '每次生成计费一次'}
+        <span
+          title={msg(
+            '按火山方舟价目表估算，以控制台账单为准',
+            'Estimate based on Volcengine Ark rates. Check your provider for the final charge.',
+          )}
+        >
+          {busy
+            ? msg('正在生成…', 'Generating…')
+            : msg('每次生成计费一次', 'Each generation is billed separately')}
         </span>
         {plan.actions.map((action, index) => (
           <button
@@ -115,7 +129,10 @@ export default function CardPrompt(props: Props) {
               action.kind === 'redo' && action.unavailable
                 ? action.unavailable
                 : price(action) !== null
-                  ? `预计约 ${formatYuan(price(action)!)}，以控制台账单为准`
+                  ? msg(
+                      `预计约 ${formatYuan(price(action)!)}，以控制台账单为准`,
+                      `Estimated ${formatYuan(price(action)!)}. Check the provider for the final charge.`,
+                    )
                   : undefined
             }
             onClick={index === 0 ? undefined : () => run(action)}
@@ -131,7 +148,7 @@ export default function CardPrompt(props: Props) {
         <button
           type="button"
           className="fo-card-prompt-close"
-          aria-label="收起输入框"
+          aria-label={msg('收起输入框', 'Collapse prompt')}
           onClick={props.onClose}
         >
           <Icon name="x" />

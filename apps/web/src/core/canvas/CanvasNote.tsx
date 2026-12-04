@@ -1,17 +1,19 @@
+import { msg } from '../../i18n';
+import { editorText as t } from '../editor-text';
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import type { Note, StepStatus, Workflow } from '../../types';
+import type { Note, Workflow } from '../../types';
 import { SCRIPT_SHOT_MAX, scriptProgress, scriptShots } from './notes';
 import Icon from '../../ui/Icon';
 import './CanvasNote.css';
 
-const shotStatus: Record<StepStatus, string> = {
+const shotStatus = {
   queued: '等待',
   running: '生成中',
   paused: '待处理',
   failed: '失败',
   succeeded: '完成',
   cancelled: '已取消',
-};
+} as const;
 
 type Props = {
   note: Note;
@@ -104,36 +106,51 @@ export function CanvasNote(props: Props) {
         <Icon name={script ? 'list' : 'text'} />
         <input
           value={note.title}
-          aria-label={script ? '脚本名称' : '文本名称'}
+          aria-label={script ? t('脚本名称') : t('文本名称')}
           maxLength={40}
           // Only as wide as the name, so the rest of the header stays free for dragging.
           style={{ width: `calc(${Math.max(3, note.title.length)}em + 12px)` }}
           onFocus={() => (typed.current = false)}
           onChange={event => type({ title: event.target.value })}
         />
-        <span>{script ? `${shots.length} 个镜头` : '文本'}</span>
+        <span>
+          {script
+            ? msg(
+                `${shots.length} 个镜头`,
+                `${shots.length} ${shots.length === 1 ? 'shot' : 'shots'}`,
+              )
+            : t('文本')}
+        </span>
       </header>
       <textarea
         value={note.text}
-        aria-label={script ? '脚本内容，每行一个镜头' : '文本内容'}
+        aria-label={script ? t('脚本内容，每行一个镜头') : t('文本内容')}
         rows={Math.min(14, Math.max(4, note.text.split('\n').length + 1))}
         placeholder={
           script
-            ? '每一行，描述一个镜头\n清晨，森林里一位探险者走向光线\n镜头拉近，树叶上的露水缓缓滑落'
-            : '写下剧本、文案或备忘'
+            ? t(
+                '每一行，描述一个镜头\n清晨，森林里一位探险者走向光线\n镜头拉近，树叶上的露水缓缓滑落',
+              )
+            : t('写下剧本、文案或备忘')
         }
         disabled={running}
         onFocus={() => (typed.current = false)}
         onChange={event => type({ text: event.target.value })}
       />
       {progress && (
-        <ol className="fo-note-shots" aria-label="镜头进度">
+        <ol className="fo-note-shots" aria-label={t('镜头进度')}>
           {progress.map((shot, index) => (
             <li key={index} data-status={shot.status}>
               <button
                 type="button"
-                title={`镜头 ${index + 1} · ${shotStatus[shot.status]}`}
-                aria-label={`镜头 ${index + 1}，${shotStatus[shot.status]}`}
+                title={msg(
+                  `镜头 ${index + 1} · ${t(shotStatus[shot.status])}`,
+                  `Shot ${index + 1} · ${t(shotStatus[shot.status])}`,
+                )}
+                aria-label={msg(
+                  `镜头 ${index + 1}，${t(shotStatus[shot.status])}`,
+                  `Shot ${index + 1}, ${t(shotStatus[shot.status])}`,
+                )}
                 disabled={!shot.cardId}
                 onClick={() => shot.cardId && props.onSelectCard(shot.cardId)}
               >
@@ -156,10 +173,20 @@ export function CanvasNote(props: Props) {
         />
       )}
       {selected && script && shots.length > SCRIPT_SHOT_MAX && (
-        <p className="fo-note-hint">一次最多编排 {SCRIPT_SHOT_MAX} 个镜头，请拆成两份脚本。</p>
+        <p className="fo-note-hint">
+          {msg(
+            `一次最多编排 ${SCRIPT_SHOT_MAX} 个镜头，请拆成两份脚本。`,
+            `Split this script into two. A script supports up to ${SCRIPT_SHOT_MAX} shots.`,
+          )}
+        </p>
       )}
       {selected && script && !planned && props.results > 0 && (
-        <p className="fo-note-hint">画布上有 {props.results} 个素材来自这份脚本，已高亮。</p>
+        <p className="fo-note-hint">
+          {msg(
+            `画布上有 ${props.results} 个素材来自这份脚本，已高亮。`,
+            `Highlighted assets from this script: ${props.results}`,
+          )}
+        </p>
       )}
     </article>
   );
@@ -177,11 +204,11 @@ function NoteActions(
       {script ? (
         running ? (
           <button type="button" className="fo-note-primary" onClick={props.onPause}>
-            暂停
+            {t('暂停')}
           </button>
         ) : planned && workflow?.status !== 'completed' ? (
           <button type="button" className="fo-note-primary" disabled={busy} onClick={props.onStart}>
-            开始生成
+            {t('开始生成')}
           </button>
         ) : (
           <>
@@ -191,7 +218,7 @@ function NoteActions(
               disabled={busy || !shots || shots > SCRIPT_SHOT_MAX}
               onClick={() => props.onPlan(note.id, withVideo)}
             >
-              {props.replan ? '重新编排' : '编排分镜'}
+              {props.replan ? t('重新编排') : t('编排分镜')}
             </button>
             <label>
               <input
@@ -199,7 +226,7 @@ function NoteActions(
                 checked={withVideo}
                 onChange={event => setWithVideo(event.target.checked)}
               />
-              接着生成视频
+              {t('接着生成视频')}
             </label>
           </>
         )
@@ -211,23 +238,23 @@ function NoteActions(
             disabled={!note.text.trim()}
             onClick={() => props.onUsePrompt(note.text.trim())}
           >
-            用作提示词
+            {t('用作提示词')}
           </button>
           <button
             type="button"
             disabled={!note.text.trim()}
-            title="每一行变成一个镜头"
+            title={t('每一行变成一个镜头')}
             onClick={() => props.onChange(note.id, { kind: 'script' })}
           >
-            转成脚本
+            {t('转成脚本')}
           </button>
         </>
       )}
       <button
         type="button"
         className="fo-note-remove"
-        aria-label={script ? '删除脚本' : '删除文本'}
-        title="删除"
+        aria-label={script ? t('删除脚本') : t('删除文本')}
+        title={t('删除')}
         onClick={() => props.onRemove(note.id)}
       >
         <Icon name="trash" />

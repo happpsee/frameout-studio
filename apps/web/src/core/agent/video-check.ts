@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import FFT from 'fft.js';
 import type { Card } from '../../types';
 import { canvasOf, jpeg, loadVideo, seek } from './media-view';
@@ -169,7 +170,8 @@ async function sound(card: Card) {
 
 /** check_video: where the picture stands still, and how the sound runs. */
 export async function checkVideo(card: Card) {
-  if (card.kind !== 'video' || card.missingMedia) throw new Error('只能检查已生成好的视频卡片');
+  if (card.kind !== 'video' || card.missingMedia)
+    throw new Error(msg('只能检查已生成好的视频卡片', 'Select a finished video card to analyze.'));
   const picture = await motion(card);
   const audio = await sound(card);
   return {

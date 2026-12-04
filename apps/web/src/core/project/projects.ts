@@ -1,3 +1,4 @@
+import { editorText as t } from '../editor-text';
 import type { Card, ProjectState } from '../../types';
 import {
   CHECKPOINTS_STORAGE_KEY,
@@ -371,7 +372,7 @@ export async function prepareProject(id: string): Promise<void> {
       saved = null;
     }
     if (saved?.version !== 1 || !Array.isArray(saved.cards) || !Array.isArray(saved.sequence))
-      throw new Error('项目文件格式无法读取');
+      throw new Error(t('项目文件格式无法读取'));
   });
 }
 

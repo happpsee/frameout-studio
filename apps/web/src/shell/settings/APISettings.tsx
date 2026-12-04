@@ -1,3 +1,5 @@
+import { displayProviderError } from '../../core/generation/provider-error-text';
+import { msg } from '../../i18n';
 import { useEffect, useRef } from 'react';
 import Icon from '../../ui/Icon';
 import ModelSection from './APIModelSection';
@@ -33,12 +35,18 @@ export default function APISettings(props: APISettingsProps) {
       <form className="fo-api-form" onSubmit={event => void save(event)}>
         <header className="fo-api-head">
           <div>
-            <span className="fo-eyebrow">模型由你挑选</span>
-            <h2 id="fo-api-heading">连接你的生成服务</h2>
+            <span className="fo-eyebrow">{msg('模型由你挑选', 'Model settings')}</span>
+            <h2 id="fo-api-heading">{msg('连接你的生成服务', 'Connect your provider')}</h2>
             <p>
               {keychain
-                ? '勾选下方选项可在本机加密保存密钥。取消勾选后，密钥仅在本次运行中使用。'
-                : '密钥仅保留在本页内存，刷新后需要重新填写。'}
+                ? msg(
+                    '勾选下方选项可在本机加密保存密钥。取消勾选后，密钥仅在本次运行中使用。',
+                    'Select the checkbox to store your key securely on this device. Leave it unchecked to use the key for this session only.',
+                  )
+                : msg(
+                    '密钥仅保留在本页内存，刷新后需要重新填写。',
+                    'The key stays in memory for this session. Enter it again after reloading.',
+                  )}
             </p>
             {notice && (
               <p className="fo-api-notice" role="status">
@@ -49,7 +57,7 @@ export default function APISettings(props: APISettingsProps) {
           <button
             type="button"
             className="fo-icon-button fo-api-close"
-            aria-label="关闭 API 设置"
+            aria-label={msg('关闭 API 设置', 'Close API settings')}
             onClick={onClose}
           >
             <Icon name="x" />
@@ -65,20 +73,27 @@ export default function APISettings(props: APISettingsProps) {
               disabled={testing || !draft.key}
               onClick={() => void test()}
             >
-              {testing ? '正在连接…' : '测试连接'}
+              {testing ? msg('正在连接…', 'Connecting…') : msg('测试连接', 'Test connection')}
             </button>
-            <span>只检查连接与鉴权，不发起生成。</span>
+            <span>
+              {msg(
+                '只检查连接与鉴权，不发起生成。',
+                'Checks the connection and credentials without generating media.',
+              )}
+            </span>
           </div>
           <p className="fo-api-status" role="status" data-state={status.kind}>
-            {status.text}
+            {status.kind === 'error' ? displayProviderError(status.text) : status.text}
           </p>
         </div>
         <footer className="fo-api-footer">
           <button type="button" className="fo-api-clear" onClick={clearKeys}>
-            {keychain ? '清除所有密钥' : '清除本页所有密钥'}
+            {keychain
+              ? msg('清除所有密钥', 'Clear all keys')
+              : msg('清除本页所有密钥', 'Clear all keys for this session')}
           </button>
           <button type="submit" className="fo-primary-button" disabled={saving}>
-            保存配置 <span>↗</span>
+            {msg('保存配置', 'Save settings')} <span>↗</span>
           </button>
         </footer>
       </form>

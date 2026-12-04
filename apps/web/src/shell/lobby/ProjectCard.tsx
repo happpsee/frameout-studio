@@ -1,3 +1,5 @@
+import { displayProjectTitle } from '../../core/project/project';
+import { msg } from '../../i18n';
 import { type CSSProperties, useEffect, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { getMedia } from '../../core/project/media-store';
@@ -6,11 +8,11 @@ import Icon from '../../ui/Icon';
 import type { StudioExample } from '../misc/examples';
 import { type ProjectStage, projectStage, projectStatus, timeAgo } from './format';
 
-const STAGE_BADGE: Record<ProjectStage, string | null> = {
-  film: '成片',
-  material: '素材',
+const stageBadges = (): Record<ProjectStage, string | null> => ({
+  film: msg('成片', 'Sequence'),
+  material: msg('素材', 'Assets'),
   blank: null,
-};
+});
 
 /** A fixed hue per project, so each blank cover keeps its own colour. */
 function hueOf(id: string): number {
@@ -53,7 +55,7 @@ function ProjectCover({ project }: { project: ProjectSummary }) {
   const url = useCoverUrl(project);
   const [failed, setFailed] = useState<string>();
   const showMedia = url && failed !== url;
-  const badge = STAGE_BADGE[projectStage(project)];
+  const badge = stageBadges()[projectStage(project)];
   return (
     <div
       className={`fo-lobby-cover${showMedia ? '' : ' is-blank'}`}
@@ -68,7 +70,7 @@ function ProjectCover({ project }: { project: ProjectSummary }) {
           <img src={url} alt="" loading="lazy" onError={() => setFailed(url)} />
         )
       ) : (
-        <span>{project.title}</span>
+        <span>{displayProjectTitle(project.title)}</span>
       )}
     </div>
   );
@@ -85,14 +87,17 @@ function CardMenu({ title, onRename, onDelete }: CardMenuProps) {
   return (
     <div className="fo-lobby-card-menu">
       <DropdownMenu.Root>
-        <DropdownMenu.Trigger className="fo-lobby-icon-button" aria-label={`「${title}」更多操作`}>
+        <DropdownMenu.Trigger
+          className="fo-lobby-icon-button"
+          aria-label={msg(`「${title}」更多操作`, `More actions for “${title}”`)}
+        >
           <Icon name="more" />
         </DropdownMenu.Trigger>
         {/* No portal: the menu stays inside the card, where the lobby's styles reach it. */}
         <DropdownMenu.Content align="end" sideOffset={6}>
-          <DropdownMenu.Item onSelect={onRename}>重命名</DropdownMenu.Item>
+          <DropdownMenu.Item onSelect={onRename}>{msg('重命名', 'Rename')}</DropdownMenu.Item>
           <DropdownMenu.Item className="is-danger" onSelect={onDelete}>
-            删除
+            {msg('删除', 'Delete')}
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Root>
@@ -133,7 +138,7 @@ export default function ProjectCard({
       <div className="fo-lobby-card-body">
         <h3>
           <button type="button" className="fo-lobby-card-open" onClick={onOpen}>
-            {project.title}
+            {displayProjectTitle(project.title)}
           </button>
         </h3>
         <p className="fo-lobby-meta">
@@ -141,7 +146,11 @@ export default function ProjectCard({
           <span>{timeAgo(project.updatedAt, now)}</span>
         </p>
       </div>
-      <CardMenu title={project.title} onRename={onRename} onDelete={onDelete} />
+      <CardMenu
+        title={displayProjectTitle(project.title)}
+        onRename={onRename}
+        onDelete={onDelete}
+      />
     </li>
   );
 }
@@ -158,10 +167,10 @@ export function NewProjectCard({ onCreate }: { onCreate: () => void }) {
       <div className="fo-lobby-card-body">
         <h3>
           <button type="button" className="fo-lobby-card-open" onClick={onCreate}>
-            新建项目
+            {msg('新建项目', 'New project')}
           </button>
         </h3>
-        <p className="fo-lobby-meta">从一块空画布开始</p>
+        <p className="fo-lobby-meta">{msg('从一块空画布开始', 'Start with a blank canvas')}</p>
       </div>
     </li>
   );
@@ -172,7 +181,7 @@ export function ExampleCard({ example, onOpen }: { example: StudioExample; onOpe
   return (
     <li className="fo-lobby-card">
       <div className="fo-lobby-cover" aria-hidden="true">
-        <span className="fo-lobby-badge">示例</span>
+        <span className="fo-lobby-badge">{msg('示例', 'Example')}</span>
         <img src={`/assets/${example.images[0].file}`} alt="" loading="lazy" />
       </div>
       <div className="fo-lobby-card-body">

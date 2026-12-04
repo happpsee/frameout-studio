@@ -1,3 +1,4 @@
+import { editorText as t } from '../editor-text';
 import type { Note, ProjectState, StepStatus, Workflow } from '../../types';
 import { uid } from '../project/project';
 
@@ -36,7 +37,7 @@ export function createNote(
     id: uid(),
     ...position,
     kind,
-    title: `${kind === 'script' ? '脚本' : '文本'} ${count}`,
+    title: `${kind === 'script' ? t('脚本') : t('文本')} ${count}`,
     text: '',
   };
 }

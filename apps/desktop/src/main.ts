@@ -6,16 +6,21 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
-  Menu,
   safeStorage,
   shell,
   utilityProcess,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
-  type MenuItemConstructorOptions,
   type UtilityProcess,
 } from 'electron';
-import { DESKTOP_CHANNELS as CHANNELS, PROVIDER_KEY_PAGES } from '@frameout/shared';
+import {
+  DESKTOP_CHANNELS as CHANNELS,
+  LOCALE_KEY,
+  PROVIDER_KEY_PAGES,
+  type AppLocale,
+} from '@frameout/shared';
+import { installMenu } from './menu.ts';
+import { loadNativeLocale, nativeText, updateNativeLocale } from './language.ts';
 import { createSecrets } from './secrets.ts';
 import { createStorage } from './storage.ts';
 import type { ServerMessage } from './server-process.ts';
@@ -47,6 +52,7 @@ interface PendingClose {
   finish: (saved: boolean) => void;
 }
 
+let systemLanguage: AppLocale = 'en';
 let mainWindow: BrowserWindow | undefined;
 let backend: UtilityProcess | undefined;
 let origin: string | undefined;
@@ -64,7 +70,12 @@ function localOrigin(value: string): string {
     url.search ||
     url.hash
   ) {
-    throw new Error('帧外服务必须使用本机回环地址');
+    throw new Error(
+      nativeText(
+        '帧外服务必须使用本机回环地址',
+        'The FRAMEOUT service must use a local loopback address',
+      ),
+    );
   }
   return url.origin;
 }
@@ -90,7 +101,8 @@ function startBackend(): Promise<string> {
   const frontend = app.isPackaged
     ? path.join(process.resourcesPath, 'frontend')
     : path.resolve(__dirname, '..', '..', 'web', 'dist');
-  if (!fs.existsSync(path.join(frontend, 'index.html'))) throw new Error('缺少已构建的前端文件');
+  if (!fs.existsSync(path.join(frontend, 'index.html')))
+    throw new Error(nativeText('缺少已构建的前端文件', 'The packaged web interface is missing.'));
 
   return new Promise((resolve, reject) => {
     const child = utilityProcess.fork(path.join(__dirname, 'server.cjs'), [], {
@@ -102,7 +114,7 @@ function startBackend(): Promise<string> {
         FRAMEOUT_TASKS_DIR: path.join(userData, 'tasks'),
         FRAMEOUT_AGENT_TOKEN: agentToken,
       },
-      serviceName: '帧外服务',
+      serviceName: nativeText('帧外服务', 'FRAMEOUT service'),
       stdio: ['ignore', 'inherit', 'pipe'],
     });
     backend = child;
@@ -110,7 +122,18 @@ function startBackend(): Promise<string> {
     let failed = false;
     let exited = false;
     let errors = '';
-    const timeout = setTimeout(() => fail(new Error('等待帧外服务启动超时')), STARTUP_TIMEOUT);
+    const timeout = setTimeout(
+      () =>
+        fail(
+          new Error(
+            nativeText(
+              '等待帧外服务启动超时',
+              'Timed out waiting for the FRAMEOUT service to start.',
+            ),
+          ),
+        ),
+      STARTUP_TIMEOUT,
+    );
     function fail(error: unknown) {
       if (ready || failed) return;
       failed = true;
@@ -127,10 +150,20 @@ function startBackend(): Promise<string> {
       exited = true;
       if (backend === child) backend = undefined;
       if (!ready) {
-        fail(new Error(`帧外服务启动失败（${code}）`));
+        fail(
+          new Error(
+            nativeText(
+              `帧外服务启动失败（${code}）`,
+              `FRAMEOUT service failed to start (${code}).`,
+            ),
+          ),
+        );
       } else if (!quitApproved) {
         if (errors) console.error(errors.trim());
-        dialog.showErrorBox('帧外服务已停止', '请关闭并重新打开帧外。');
+        dialog.showErrorBox(
+          nativeText('帧外服务已停止', 'FRAMEOUT service stopped'),
+          nativeText('请关闭并重新打开帧外。', 'Close and reopen FRAMEOUT.'),
+        );
       }
     });
     child.on('message', (message: ServerMessage | undefined) => {
@@ -176,9 +209,12 @@ async function requestClose(window: BrowserWindow, quitting: boolean): Promise<v
   if (!saved && !window.isDestroyed()) {
     const result = await dialog.showMessageBox(window, {
       type: 'warning',
-      title: '项目还未保存',
-      message: '帧外未能保存最新更改。',
-      buttons: ['返回帧外', '仍然关闭'],
+      title: nativeText('项目还未保存', 'Unsaved changes'),
+      message: nativeText('帧外未能保存最新更改。', 'FRAMEOUT could not save your latest changes.'),
+      buttons: [
+        nativeText('返回帧外', 'Return to FRAMEOUT'),
+        nativeText('仍然关闭', 'Close anyway'),
+      ],
       defaultId: 0,
       cancelId: 0,
     });
@@ -203,7 +239,7 @@ function createWindow(): void {
     height: 920,
     minWidth: 980,
     minHeight: 640,
-    title: '帧外 FRAMEOUT',
+    title: nativeText('帧外 FRAMEOUT', 'FRAMEOUT'),
     backgroundColor: '#151613',
     show: false,
     ...(process.platform === 'darwin'
@@ -214,6 +250,7 @@ function createWindow(): void {
       : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
+      additionalArguments: [`--frameout-system-locale=${systemLanguage}`],
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
@@ -239,45 +276,9 @@ function createWindow(): void {
   window.loadURL(`${origin}/`).catch((error: Error) => {
     if (window.isDestroyed()) return;
     quitApproved = true;
-    dialog.showErrorBox('无法打开帧外', error.message);
+    dialog.showErrorBox(nativeText('无法打开帧外', 'Could not open FRAMEOUT'), error.message);
     app.quit();
   });
-}
-
-function installMenu(): void {
-  const openData: MenuItemConstructorOptions = {
-    label: '打开数据文件夹',
-    async click() {
-      const error = await shell.openPath(userData);
-      if (error) dialog.showErrorBox('无法打开数据文件夹', error);
-    },
-  };
-  const appMenu: MenuItemConstructorOptions =
-    process.platform === 'darwin'
-      ? {
-          label: app.name,
-          submenu: [
-            { role: 'about' },
-            openData,
-            { type: 'separator' },
-            { role: 'services' },
-            { type: 'separator' },
-            { role: 'hide' },
-            { role: 'hideOthers' },
-            { role: 'unhide' },
-            { type: 'separator' },
-            { role: 'quit' },
-          ],
-        }
-      : { label: '文件', submenu: [openData, { type: 'separator' }, { role: 'quit' }] };
-  Menu.setApplicationMenu(
-    Menu.buildFromTemplate([
-      appMenu,
-      { role: 'editMenu' },
-      { role: 'viewMenu' },
-      { role: 'windowMenu' },
-    ]),
-  );
 }
 
 function trusted<A extends unknown[], R>(message: string, handler: (...args: A) => R) {
@@ -304,7 +305,11 @@ if (!app.requestSingleInstanceLock()) {
   );
   ipcMain.handle(
     CHANNELS.storageWrite,
-    trusted('Untrusted storage request', (key: unknown, data: unknown) => storage.write(key, data)),
+    trusted('Untrusted storage request', async (key: unknown, data: unknown) => {
+      await storage.write(key, data);
+      if (key === LOCALE_KEY && data instanceof ArrayBuffer && updateNativeLocale(data))
+        installMenu(userData);
+    }),
   );
   ipcMain.handle(
     CHANNELS.secretsAvailable,
@@ -363,7 +368,8 @@ if (!app.requestSingleInstanceLock()) {
   app
     .whenReady()
     .then(async () => {
-      installMenu();
+      systemLanguage = await loadNativeLocale(app.getPreferredSystemLanguages(), storage);
+      installMenu(userData);
       origin =
         !app.isPackaged && process.env.FRAMEOUT_DEV_URL
           ? localOrigin(process.env.FRAMEOUT_DEV_URL)
@@ -372,7 +378,7 @@ if (!app.requestSingleInstanceLock()) {
     })
     .catch((error: Error) => {
       quitApproved = true;
-      dialog.showErrorBox('无法启动帧外', error.message);
+      dialog.showErrorBox(nativeText('无法启动帧外', 'Could not start FRAMEOUT'), error.message);
       app.quit();
     });
 }

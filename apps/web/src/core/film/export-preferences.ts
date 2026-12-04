@@ -1,3 +1,5 @@
+import { msg } from '../../i18n';
+import { editorText as t } from '../editor-text';
 import {
   EXPORT_PREFERENCES_KEY,
   readStoredValue,
@@ -56,7 +58,7 @@ export function exportFileName(title: string, date = new Date()): string {
       // eslint-disable-next-line no-control-regex -- control characters are illegal in file names
       .replace(/[\u0000-\u001f\\/:*?"<>|]+/g, '-')
       .replace(/^[\s.]+|[\s.]+$/g, '')
-      .slice(0, 80) || '帧外';
+      .slice(0, 80) || t('帧外');
   const stamp = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}`;
-  return `${name}-成片-${stamp}.mp4`;
+  return msg(`${name}-成片-${stamp}.mp4`, `${name}-film-${stamp}.mp4`);
 }

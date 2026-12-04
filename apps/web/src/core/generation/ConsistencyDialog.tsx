@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import type { Card, Provider } from '../../types';
 import { MAX_NOTES, MAX_REFERENCES, supportsReferences } from './consistency';
@@ -5,9 +6,19 @@ import Icon from '../../ui/Icon';
 
 function referenceNote(provider: Provider) {
   if (provider === 'openai')
-    return 'OpenAI 通过图片编辑接口参照这些图；gpt-image-1.5 会尽量保留人物面部特征。';
-  if (provider === 'ark') return '火山方舟 Seedream 会把这些图作为多图参考。';
-  return '当前服务不支持参考图，生成时只附加统一设定。';
+    return msg(
+      'OpenAI 通过图片编辑接口参照这些图；gpt-image-1.5 会尽量保留人物面部特征。',
+      'OpenAI uses these references when editing images. GPT Image 1.5 aims to preserve facial features.',
+    );
+  if (provider === 'ark')
+    return msg(
+      '火山方舟 Seedream 会把这些图作为多图参考。',
+      'Volcengine Ark Seedream uses these as reference images.',
+    );
+  return msg(
+    '当前服务不支持参考图，生成时只附加统一设定。',
+    'This service supports text instructions only. Shared notes will still apply.',
+  );
 }
 
 /** Composer entry: what every new shot will share. */
@@ -21,8 +32,8 @@ export function ConsistencyBar({
   onOpen: () => void;
 }) {
   const summary = [
-    notes ? '已设定' : '未设定',
-    references.length ? `参考 ${references.length}` : '',
+    notes ? msg('已设定', 'Configured') : msg('未设定', 'Not set'),
+    references.length ? msg(`参考 ${references.length}`, `References: ${references.length}`) : '',
   ]
     .filter(Boolean)
     .join(' · ');
@@ -30,11 +41,11 @@ export function ConsistencyBar({
     <button
       type="button"
       className={`fo-consistency-bar${notes || references.length ? ' is-set' : ''}`}
-      aria-label={`镜头一致性：${summary}`}
+      aria-label={msg(`镜头一致性：${summary}`, `Shot consistency: ${summary}`)}
       onClick={onOpen}
     >
       <Icon name="copy" />
-      <span>一致性</span>
+      <span>{msg('一致性', 'Consistency')}</span>
       <span className="fo-consistency-state">{summary}</span>
       {references.map(card => (
         <img key={card.id} src={card.src} alt="" draggable={false} />
@@ -80,23 +91,26 @@ export default function ConsistencyDialog({
     >
       <div className="fo-export-head">
         <div>
-          <span className="fo-eyebrow">前后一致</span>
-          <h2 id="fo-consistency-heading">镜头一致性</h2>
+          <span className="fo-eyebrow">{msg('前后一致', 'Continuity')}</span>
+          <h2 id="fo-consistency-heading">{msg('镜头一致性', 'Shot consistency')}</h2>
         </div>
         <button
           type="button"
           className="fo-icon-button"
-          aria-label="关闭镜头一致性"
+          aria-label={msg('关闭镜头一致性', 'Close shot consistency')}
           onClick={close}
         >
           <Icon name="x" />
         </button>
       </div>
       <p className="fo-consistency-intro">
-        让同一个角色、服装和画风，在每个镜头里保持一致。对之后的生成和镜头计划生效。
+        {msg(
+          '让同一个角色、服装和画风，在每个镜头里保持一致。对之后的生成和镜头计划生效。',
+          'Keep characters, costumes and style consistent across shots. These settings apply to future generations and shot plans.',
+        )}
       </p>
       <label className="fo-consistency-label" htmlFor="fo-consistency-notes">
-        统一设定
+        {msg('统一设定', 'Shared notes')}
       </label>
       <textarea
         id="fo-consistency-notes"
@@ -105,13 +119,19 @@ export default function ConsistencyDialog({
         maxLength={MAX_NOTES}
         value={draft}
         onChange={event => setDraft(event.target.value)}
-        placeholder="例如：女主角，二十岁，黑色短发，红色雨衣；雨夜城市，霓虹冷色，35mm 胶片颗粒"
+        placeholder={msg(
+          '例如：女主角，二十岁，黑色短发，红色雨衣；雨夜城市，霓虹冷色，35mm 胶片颗粒',
+          'For example: A woman with short black hair in a red raincoat. Cool neon lighting, rainy city streets, 35 mm film grain.',
+        )}
       />
       <small className="fo-consistency-hint">
-        附加在每次生成的提示词末尾，图片和视频都会带上。
+        {msg(
+          '附加在每次生成的提示词末尾，图片和视频都会带上。',
+          'Included in the prompt for every image and video.',
+        )}
       </small>
       <div className="fo-consistency-label">
-        参考图{' '}
+        {msg('参考图', 'Reference images')}{' '}
         <span>
           {references.length} / {MAX_REFERENCES}
         </span>
@@ -125,7 +145,7 @@ export default function ConsistencyDialog({
               <button
                 type="button"
                 className="fo-tiny-button"
-                aria-label={`移除参考图：${card.name}`}
+                aria-label={msg(`移除参考图：${card.name}`, `Remove reference image: ${card.name}`)}
                 onClick={() => onRemove(card.id)}
               >
                 <Icon name="x" />
@@ -134,15 +154,24 @@ export default function ConsistencyDialog({
           ))}
         </ul>
       ) : (
-        <p className="fo-reference-empty">在画布上选中一张图片，点「设为参考」。</p>
+        <p className="fo-reference-empty">
+          {msg(
+            '在画布上选中一张图片，点「设为参考」。',
+            'Select an image on the canvas and choose “Set as reference”.',
+          )}
+        </p>
       )}
       <p className={`fo-export-note${supportsReferences(provider) ? '' : ' is-warning'}`}>
-        {referenceNote(provider)}参考图用于生成图片；生成视频时以所选图片为首帧。
+        {referenceNote(provider)}
+        {msg(
+          '参考图用于生成图片；生成视频时以所选图片为首帧。',
+          ' Reference images guide image generation. For video, the selected image becomes the first frame.',
+        )}
       </p>
       <div className="fo-export-actions">
         <span />
         <button type="button" className="fo-primary-button" onClick={close}>
-          完成
+          {msg('完成', 'Done')}
           <Icon name="check" />
         </button>
       </div>

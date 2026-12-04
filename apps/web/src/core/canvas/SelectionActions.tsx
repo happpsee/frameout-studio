@@ -1,3 +1,5 @@
+import { msg } from '../../i18n';
+import { editorText as t } from '../editor-text';
 import type { CSSProperties, RefObject } from 'react';
 import type { Card } from '../../types';
 import { REFERENCE_ROLES, usableReference } from '../generation/consistency';
@@ -73,7 +75,7 @@ export default function SelectionActions({
           onClick={onGenerateVideo}
         >
           <Icon name="film" />
-          <span>图生视频</span>
+          <span>{t('图生视频')}</span>
         </button>
       )}
       {regeneration && (
@@ -82,7 +84,7 @@ export default function SelectionActions({
       {waiting && !jobEnded(card) && !engineImage(card) && !card.job?.engine && (
         <button type="button" className="fo-small-button" disabled={busy} onClick={onResume}>
           <Icon name="clock" />
-          <span>继续查询</span>
+          <span>{t('继续查询')}</span>
         </button>
       )}
       {card.kind === 'image' && !failed && (
@@ -94,17 +96,24 @@ export default function SelectionActions({
           onClick={onToggleReference}
         >
           <Icon name="copy" />
-          <span>{isReference ? '取消参考' : '设为参考'}</span>
+          <span>{isReference ? t('取消参考') : t('设为参考')}</span>
         </button>
       )}
       {isReference && onCycleRole && (
         <button
           type="button"
           className="fo-small-button"
-          title="告诉模型这张参考图是什么：角色、场景、道具或风格。再点切换"
+          title={t('告诉模型这张参考图是什么：角色、场景、道具或风格。再点切换')}
           onClick={onCycleRole}
         >
-          <span>{card.role ? `用途：${REFERENCE_ROLES[card.role].label}` : '标注用途'}</span>
+          <span>
+            {card.role
+              ? msg(
+                  `用途：${REFERENCE_ROLES[card.role].label}`,
+                  `Role: ${REFERENCE_ROLES[card.role].label}`,
+                )
+              : t('标注用途')}
+          </span>
         </button>
       )}
       {!failed && (
@@ -115,7 +124,7 @@ export default function SelectionActions({
           onClick={onAddShot}
         >
           <Icon name="plus" />
-          <span>加入成片</span>
+          <span>{t('加入成片')}</span>
         </button>
       )}
       {card.kind === 'video' && !failed && (
@@ -123,18 +132,18 @@ export default function SelectionActions({
           type="button"
           className="fo-small-button"
           disabled={unavailable}
-          title="把这段视频的声音放到成片的音频轨上"
+          title={t('把这段视频的声音放到成片的音频轨上')}
           onClick={onAddSound}
         >
           <Icon name="volume" />
-          <span>取声音</span>
+          <span>{t('取声音')}</span>
         </button>
       )}
       {card.provider && !failed && (
         <button
           type="button"
           className="fo-icon-button"
-          aria-label="下载生成素材"
+          aria-label={t('下载生成素材')}
           disabled={unavailable}
           onClick={onDownload}
         >
@@ -144,7 +153,7 @@ export default function SelectionActions({
       <button
         type="button"
         className="fo-icon-button"
-        aria-label="删除选中素材"
+        aria-label={t('删除选中素材')}
         disabled={busy}
         onClick={onRemove}
       >
@@ -164,12 +173,15 @@ function RegenerateButton({
   busy: boolean;
   onClick: () => void;
 }) {
-  const label = regeneration.mode === 'video' ? '再来一条' : '再来一张';
+  const label = regeneration.mode === 'video' ? t('再来一条') : t('再来一张');
   const hint = !regeneration.ok
     ? regeneration.reason
     : regeneration.replaces
-      ? '用同样的提示词重新生成，结果替换这张失败的卡片，会再计费一次'
-      : `用同样的提示词${regeneration.source ? '和首帧' : ''}重新生成，会再计费一次`;
+      ? t('用同样的提示词重新生成，结果替换这张失败的卡片，会再计费一次')
+      : msg(
+          `用同样的提示词${regeneration.source ? '和首帧' : ''}重新生成，会再计费一次`,
+          `Generate again with the same prompt${regeneration.source ? ' and first frame' : ''}. This incurs another charge.`,
+        );
   return (
     <button
       type="button"

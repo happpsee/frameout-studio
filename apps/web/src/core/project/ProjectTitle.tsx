@@ -1,5 +1,7 @@
+import { msg } from '../../i18n';
+import { editorText as t } from '../editor-text';
 import { useRef, useState } from 'react';
-import { PROJECT_TITLE_MAX } from './project';
+import { displayProjectTitle, PROJECT_TITLE_MAX } from './project';
 import '../../styles/project-title.css';
 
 interface ProjectTitleProps {
@@ -10,15 +12,16 @@ interface ProjectTitleProps {
 
 /** The project name in the header. Click to edit; Enter or leaving the field saves, Esc cancels. */
 export default function ProjectTitle({ title, onRename }: ProjectTitleProps) {
+  const name = displayProjectTitle(title);
   const [draft, setDraft] = useState<string | null>(null);
   // Esc and Enter end editing before blur fires; blur must not save again or undo the cancel.
   const finished = useRef(false);
   const button = useRef<HTMLButtonElement>(null);
-  if (!onRename) return <span className="fo-project-title">{title}</span>;
+  if (!onRename) return <span className="fo-project-title">{name}</span>;
   const finish = (save: boolean, refocus = false) => {
     if (finished.current || draft === null) return;
     finished.current = true;
-    if (save && draft.trim() !== title) onRename(draft);
+    if (save && draft.trim() !== name) onRename(draft);
     setDraft(null);
     // Keyboard users stay on the name; a click elsewhere keeps its own focus.
     if (refocus) requestAnimationFrame(() => button.current?.focus());
@@ -29,20 +32,20 @@ export default function ProjectTitle({ title, onRename }: ProjectTitleProps) {
         ref={button}
         type="button"
         className="fo-project-title fo-project-title-button"
-        title="点击改名"
-        aria-label={`项目名称：${title}，点击改名`}
+        title={t('点击改名')}
+        aria-label={msg(`项目名称：${name}，点击改名`, `Project name: ${name}. Click to rename`)}
         onClick={() => {
           finished.current = false;
-          setDraft(title);
+          setDraft(name);
         }}
       >
-        {title}
+        {name}
       </button>
     );
   return (
     <input
       className="fo-project-title fo-project-title-input"
-      aria-label="项目名称"
+      aria-label={t('项目名称')}
       value={draft}
       maxLength={PROJECT_TITLE_MAX}
       autoFocus

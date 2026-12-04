@@ -1,9 +1,11 @@
+import { msg } from '../../i18n';
 import type { RefObject } from 'react';
 import { PROVIDERS } from '@frameout/shared';
 import type { Provider } from '../../types';
 import { desktopBridge } from '../../platform';
 import Select from '../../ui/Select';
 import Icon from '../../ui/Icon';
+import { providerLabel } from './model-options';
 import { providerIds } from './preferences';
 import type useAPISettings from './useAPISettings';
 
@@ -31,14 +33,16 @@ export default function APIConnectionSection({
   const preset = PROVIDERS[draft.provider];
   return (
     <section className="fo-api-section">
-      <strong className="fo-api-section-title">01 / 供应商与连接</strong>
+      <strong className="fo-api-section-title">
+        {msg('01 / 供应商与连接', '/ Provider and connection')}
+      </strong>
       <div className="fo-api-field">
-        <label>供应商</label>
+        <label>{msg('供应商', 'Provider')}</label>
         <Select
-          label="供应商"
+          label={msg('供应商', 'Provider')}
           value={draft.provider}
           onChange={value => switchProvider(value as Provider)}
-          options={providerIds.map(id => ({ value: id, label: PROVIDERS[id].label }))}
+          options={providerIds.map(id => ({ value: id, label: providerLabel(id) }))}
         />
       </div>
       <div className="fo-api-field">
@@ -54,8 +58,14 @@ export default function APIConnectionSection({
         />
         <small>
           {draft.provider === 'compatible'
-            ? '自定义接口由浏览器直连，供应商需要允许跨域。'
-            : '通过帧外服务转发到供应商官方地址。'}
+            ? msg(
+                '自定义接口由浏览器直连，供应商需要允许跨域。',
+                'Your browser connects to this endpoint directly. The provider must allow cross-origin requests.',
+              )
+            : msg(
+                '通过帧外服务转发到供应商官方地址。',
+                'FRAMEOUT forwards requests to the provider’s official endpoint.',
+              )}
         </small>
       </div>
       <div className="fo-api-field">
@@ -64,9 +74,9 @@ export default function APIConnectionSection({
           <span className="fo-api-key-state">
             {draft.key
               ? remember && keychain
-                ? '已填写 · 本机加密保存'
-                : '已填写 · 仅本页'
-              : '未配置'}
+                ? msg('已填写 · 本机加密保存', 'Entered · Encrypted on this device')
+                : msg('已填写 · 仅本页', 'Entered · This session only')
+              : msg('未配置', 'Not configured')}
           </span>
         </div>
         <div className="fo-api-key-row">
@@ -78,16 +88,18 @@ export default function APIConnectionSection({
             spellCheck={false}
             value={draft.key}
             onChange={event => patch('key', event.target.value)}
-            placeholder="输入你的供应商密钥"
+            placeholder={msg('输入你的供应商密钥', 'Enter your provider’s API key')}
           />
           <button
             type="button"
             className="fo-api-reveal"
-            aria-label={reveal ? '隐藏 API Key' : '显示 API Key'}
+            aria-label={
+              reveal ? msg('隐藏 API Key', 'Hide API key') : msg('显示 API Key', 'Show API key')
+            }
             aria-pressed={reveal}
             onClick={() => setReveal(value => !value)}
           >
-            {reveal ? '隐藏' : '显示'}
+            {reveal ? msg('隐藏', 'Hide') : msg('显示', 'Show')}
           </button>
         </div>
         {keychain && (
@@ -97,12 +109,12 @@ export default function APIConnectionSection({
               checked={remember}
               onChange={event => setRemember(event.target.checked)}
             />
-            在本机加密保存此 Key
+            {msg('在本机加密保存此 Key', 'Save this key securely on this device')}
           </label>
         )}
         {preset.keyUrl && (
           <small>
-            还没有 Key？
+            {msg('还没有 Key？', 'Need a key? ')}
             <a
               href={preset.keyUrl}
               target="_blank"
@@ -115,10 +127,13 @@ export default function APIConnectionSection({
                 }
               }}
             >
-              到{preset.label}控制台创建
+              {msg(
+                `到${providerLabel(draft.provider)}控制台创建`,
+                `Create one in the ${providerLabel(draft.provider)} console`,
+              )}
               <Icon name="arrow-up-right" />
             </a>
-            生成费用由供应商按次收取。
+            {msg('生成费用由供应商按次收取。', ' Your provider charges for each generation.')}
           </small>
         )}
       </div>

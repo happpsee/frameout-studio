@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import { useEffect, useRef } from 'react';
 import { listProjects } from '../project/projects';
 import { AgentCommandError, projectReady, setAppHandler } from './agent-bridge';
@@ -22,7 +23,10 @@ export function useAppCommands(openProject: (id: string) => void) {
         if (!listProjects().some(project => project.id === id))
           throw new AgentCommandError(
             'NO_PROJECT',
-            `没有这个项目：${id}，先用 list_projects 查 id`,
+            msg(
+              `没有这个项目：${id}，先用 list_projects 查 id`,
+              `Project ${id} was not found. Use list_projects to get its ID.`,
+            ),
           );
         open.current(id);
         await projectReady(id);

@@ -1,3 +1,4 @@
+import { LOCALE_KEY } from '@frameout/shared';
 import { desktopBridge, isDesktop } from '../../platform';
 
 /** The single workspace from before projects; kept as a read-only backup after migration. */
@@ -22,6 +23,7 @@ const settings = [
   DESKTOP_INTRO_KEY,
   EXPORT_PREFERENCES_KEY,
   THEME_KEY,
+  LOCALE_KEY,
 ];
 const desktopValues = new Map<string, string>();
 const loadedKeys = new Set<string>();

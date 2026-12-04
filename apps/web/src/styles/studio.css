@@ -2400,3 +2400,69 @@ body[data-studio='true'] {
   position: fixed;
   z-index: 100;
 }
+
+/* Compact web toolbar. Keep the same controls and their accessible names in both languages. */
+@media (max-width: 1100px) {
+  .fo-studio:not(.is-desktop) .fo-header-actions {
+    gap: 7px;
+  }
+  .fo-studio:not(.is-desktop)
+    .fo-header-actions
+    :is(.fo-api-button, .fo-export-button, .fo-export-video-button) {
+    width: 32px;
+    min-width: 32px;
+  }
+  .fo-studio:not(.is-desktop)
+    .fo-header-actions
+    :is(.fo-api-button, .fo-export-button, .fo-export-video-button)
+    > span:not([data-icon]) {
+    display: none;
+  }
+}
+
+@media (max-width: 740px) {
+  .fo-studio:not(.is-desktop) .fo-header {
+    padding-inline: 8px;
+    gap: 4px;
+  }
+  .fo-studio:not(.is-desktop) .fo-back-projects {
+    padding: 8px;
+  }
+  .fo-studio:not(.is-desktop)
+    :is(.fo-back-projects, .fo-header-actions .fo-primary-button)
+    > span:not([data-icon]) {
+    display: none;
+  }
+  .fo-studio:not(.is-desktop) .fo-header-actions {
+    gap: 4px;
+    margin-left: auto;
+  }
+}
+
+/* Project titles come from the user and can take any length up to the project limit. */
+.fo-header .fo-project,
+.fo-header .fo-project > div {
+  min-width: 0;
+}
+.fo-header .fo-project-title-button {
+  max-width: min(18em, 100%);
+}
+.fo-header .fo-save-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 360px) {
+  .fo-studio:not(.is-desktop) .fo-header {
+    padding-inline: 4px;
+    gap: 2px;
+  }
+  .fo-studio:not(.is-desktop) .fo-header-actions {
+    gap: 1px;
+  }
+  .fo-header .fo-language-switch {
+    padding-inline: 2px;
+  }
+  .fo-studio:not(.is-desktop) .fo-back-projects {
+    padding-inline: 4px;
+  }
+}

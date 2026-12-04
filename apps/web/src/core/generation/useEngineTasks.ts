@@ -1,3 +1,5 @@
+import { displayProviderError } from './provider-error-text';
+import { msg } from '../../i18n';
 import { useEffect, useRef } from 'react';
 import { PROVIDERS } from '@frameout/shared';
 import type { AIConfig, Card, ProjectState, UpdateProject } from '../../types';
@@ -143,7 +145,7 @@ function videoPlaceholder(request: EngineVideoRequest, cardId: string, taskId: s
   return {
     id: cardId,
     ...request.at,
-    name: request.text.slice(0, 18) + ' · 视频',
+    name: request.text.slice(0, 18) + msg(' · 视频', ' · Video'),
     prompt: request.text,
     sourceId: request.source?.id ?? '',
     ...(request.referenceIds?.length ? { referenceIds: request.referenceIds } : {}),
@@ -188,14 +190,20 @@ export function useEngineTasks({ projectId, update }: Options) {
             task.status === 'cancelled'
               ? '已取消，没有发出请求'
               : (task.error?.message ?? '生成失败');
-          outcome = { ok: false, message };
+          outcome = { ok: false, message: displayProviderError(message) };
           placeFailure(task, message, update);
         }
         await acknowledgeTask(task.id);
       } catch {
         // Left in the engine: the next snapshot (a reconnect or the next launch) tries again.
         settling.current.delete(task.id);
-        outcome = { ok: false, message: '结果已经生成，但没能放上画布；重新打开这个项目会再试' };
+        outcome = {
+          ok: false,
+          message: msg(
+            '结果已经生成，但没能放上画布；重新打开这个项目会再试',
+            'The result is ready but could not be added to the canvas. Reopen the project to try again.',
+          ),
+        };
       }
       waiters.current.get(task.id)?.(outcome);
     };
@@ -238,7 +246,10 @@ export function useEngineTasks({ projectId, update }: Options) {
     // A running one finishes anyway, and its result still replaces the placeholder.
     const stop = () => {
       void cancelTask(taskId).catch(() => {});
-      waiters.current.get(taskId)?.({ ok: false, message: '已停止本页等待' });
+      waiters.current.get(taskId)?.({
+        ok: false,
+        message: msg('已停止本页等待', 'Stopped waiting locally'),
+      });
     };
     signal.addEventListener('abort', stop, { once: true });
     try {

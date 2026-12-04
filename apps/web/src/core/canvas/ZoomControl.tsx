@@ -1,3 +1,4 @@
+import { editorText as t } from '../editor-text';
 import { useEffect, useRef, useState } from 'react';
 import { clamp } from './canvas-camera';
 import Icon from '../../ui/Icon';
@@ -58,11 +59,11 @@ export default function ZoomControl({
   }
 
   return (
-    <div ref={container} className="fo-camera-tools" aria-label="缩放控制">
+    <div ref={container} className="fo-camera-tools" aria-label={t('缩放控制')}>
       <button
         type="button"
         className="fo-icon-button"
-        aria-label="缩小"
+        aria-label={t('缩小')}
         onClick={() => onZoomBy(1 / ZOOM_STEP)}
       >
         <Icon name="minus" />
@@ -74,7 +75,7 @@ export default function ZoomControl({
         aria-expanded={open}
         aria-controls="fo-zoom-popover"
         aria-haspopup="dialog"
-        aria-label="缩放比例选项"
+        aria-label={t('缩放比例选项')}
         onClick={() => {
           setText(String(currentPercent));
           onOpenChange(!open);
@@ -85,13 +86,18 @@ export default function ZoomControl({
       <button
         type="button"
         className="fo-icon-button"
-        aria-label="放大"
+        aria-label={t('放大')}
         onClick={() => onZoomBy(ZOOM_STEP)}
       >
         <Icon name="plus" />
       </button>
       <span className="fo-tool-divider" />
-      <button type="button" className="fo-icon-button" aria-label="适应全部素材" onClick={onFit}>
+      <button
+        type="button"
+        className="fo-icon-button"
+        aria-label={t('适应全部素材')}
+        onClick={onFit}
+      >
         <Icon name="maximize" />
       </button>
       {open && (
@@ -99,7 +105,7 @@ export default function ZoomControl({
           className="fo-zoom-popover"
           id="fo-zoom-popover"
           role="dialog"
-          aria-label="画布缩放"
+          aria-label={t('画布缩放')}
           onKeyDown={event => {
             if (event.key === 'Escape') {
               event.stopPropagation();
@@ -114,20 +120,20 @@ export default function ZoomControl({
               apply(Number(text.trim().replace(/%$/, '')));
             }}
           >
-            <label htmlFor="fo-zoom-input">缩放比例</label>
+            <label htmlFor="fo-zoom-input">{t('缩放比例')}</label>
             <div>
               <input
                 autoFocus
                 className="fo-zoom-input"
                 id="fo-zoom-input"
                 inputMode="decimal"
-                aria-label="缩放比例"
+                aria-label={t('缩放比例')}
                 value={text}
                 onChange={event => setText(event.target.value)}
                 onFocus={event => event.target.select()}
               />
               <span>%</span>
-              <button type="submit">应用</button>
+              <button type="submit">{t('应用')}</button>
             </div>
           </form>
           <div className="fo-zoom-presets">
@@ -145,7 +151,8 @@ export default function ZoomControl({
               close();
             }}
           >
-            适应全部素材<span>⌘ / Ctrl 0</span>
+            {t('适应全部素材')}
+            <span>⌘ / Ctrl 0</span>
           </button>
         </div>
       )}

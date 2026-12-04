@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 // The window's end of the agent channel (docs/architecture/agent-plugin.md): commands from an
 // agent arrive over SSE, the open project carries them out, and the answer goes back.
 // Desktop only; the server turns the channel on there.
@@ -40,7 +41,11 @@ export function setAppHandler(handler: AgentHandler) {
 export async function projectReady(projectId: string, timeoutMs = 20_000) {
   const deadline = Date.now() + timeoutMs;
   while (current?.projectId !== projectId) {
-    if (Date.now() > deadline) throw new AgentCommandError('OPEN_TIMEOUT', '项目没能及时打开');
+    if (Date.now() > deadline)
+      throw new AgentCommandError(
+        'OPEN_TIMEOUT',
+        msg('项目没能及时打开', 'The project took too long to open.'),
+      );
     await new Promise(resolve => setTimeout(resolve, 150));
   }
 }
@@ -52,13 +57,19 @@ async function answer(id: string, name: string, args: unknown) {
       typeof args === 'object' && args !== null ? (args as Record<string, unknown>) : {};
     const handler = APP_COMMANDS.has(name) ? app : current?.handler;
     if (!handler)
-      throw new AgentCommandError('NO_PROJECT', '没有打开的项目，请先用 open_project 打开一个');
+      throw new AgentCommandError(
+        'NO_PROJECT',
+        msg(
+          '没有打开的项目，请先用 open_project 打开一个',
+          'Use open_project to open a project first.',
+        ),
+      );
     body = { result: await handler(name, input) };
   } catch (error) {
     body = {
       error: {
         code: error instanceof AgentCommandError ? error.code : 'FAILED',
-        message: error instanceof Error ? error.message : '操作失败',
+        message: error instanceof Error ? error.message : msg('操作失败', 'Operation failed'),
       },
     };
   }

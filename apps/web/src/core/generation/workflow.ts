@@ -1,13 +1,21 @@
+import { msg } from '../../i18n';
 import type { AIConfig, Workflow, WorkflowStep, WorkspaceSnapshot } from '../../types';
 import { scriptShots } from '../canvas/notes';
 import { preferenceOnly, uid } from '../project/project';
 
 export function createWorkflow(text: string, withVideo: boolean, config: AIConfig): Workflow {
   const prompts = scriptShots(text);
-  if (!prompts.length || prompts.length > 8) throw new Error('请输入 1 到 8 个镜头，每行一个');
+  if (!prompts.length || prompts.length > 8)
+    throw new Error(msg('请输入 1 到 8 个镜头，每行一个', 'Enter 1 to 8 shots, one per line.'));
   const steps: WorkflowStep[] = [];
   for (const prompt of prompts) {
-    if (prompt.length > 4000) throw new Error('每个镜头描述最多 4000 字');
+    if (prompt.length > 4000)
+      throw new Error(
+        msg(
+          '每个镜头描述最多 4000 字',
+          'Each shot description can contain up to 4,000 characters.',
+        ),
+      );
     const image: WorkflowStep = { id: uid(), prompt, mode: 'image', status: 'queued' };
     steps.push(image);
     if (withVideo)
@@ -78,7 +86,10 @@ export function restoreWorkflow(input: Workflow | undefined, recover = true): Wo
   for (const step of steps) {
     if (step.dependsOn && !seen.has(step.dependsOn)) {
       step.status = 'failed';
-      step.error = '依赖步骤不可用，请重新编排计划';
+      step.error = msg(
+        '依赖步骤不可用，请重新编排计划',
+        'A required step is unavailable. Create a new shot plan.',
+      );
     }
     seen.add(step.id);
   }

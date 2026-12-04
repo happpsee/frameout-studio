@@ -1,3 +1,4 @@
+import { editorText as t } from '../editor-text';
 import type { ReactNode } from 'react';
 import { isDesktop } from '../../platform';
 import Icon from '../../ui/Icon';
@@ -67,29 +68,29 @@ export default function CanvasTools(props: CanvasToolsProps) {
       <>
         <ToolButton
           icon="list"
-          label="列表视图"
-          title="列表视图：按脚本和镜头查看"
+          label={t('列表视图')}
+          title={t('列表视图：按脚本和镜头查看')}
           pressed={props.listView}
           onClick={props.onToggleList}
         />
         <ToolButton
           icon="grid"
-          label="项目素材"
-          title="项目素材"
+          label={t('项目素材')}
+          title={t('项目素材')}
           expanded={props.assetsOpen}
           onClick={props.onToggleAssets}
         />
         <ToolButton
           icon="film"
-          label="镜头计划"
-          title="镜头计划"
+          label={t('镜头计划')}
+          title={t('镜头计划')}
           expanded={panelTab === 'workflow'}
           onClick={() => onPanel('workflow')}
         />
         <ToolButton
           icon="clock"
-          label="版本记录"
-          title="版本记录"
+          label={t('版本记录')}
+          title={t('版本记录')}
           expanded={panelTab === 'versions'}
           onClick={() => onPanel('versions')}
         />
@@ -98,63 +99,63 @@ export default function CanvasTools(props: CanvasToolsProps) {
     );
   }
   return (
-    <aside className="fo-canvas-tools" aria-label="画布工具">
+    <aside className="fo-canvas-tools" aria-label={t('画布工具')}>
       <ToolButton
         icon="cursor"
-        label="选择工具"
-        title="选择素材 · V"
+        label={t('选择工具')}
+        title={t('选择素材 · V')}
         pressed={tool === 'select'}
         onClick={() => onTool('select')}
       />
       <ToolButton
         icon="hand"
-        label="移动画布工具"
-        title="移动画布 · H / 空格"
+        label={t('移动画布工具')}
+        title={t('移动画布 · H / 空格')}
         pressed={tool === 'hand'}
         onClick={() => onTool('hand')}
       />
       <Divider />
       <ToolButton
         icon="upload"
-        label="添加本地素材"
-        title="添加本地图片或视频"
+        label={t('添加本地素材')}
+        title={t('添加本地图片或视频')}
         onClick={props.onUpload}
       />
       <ToolButton
         icon="text"
-        label="添加文本"
-        title="添加文本：剧本、文案、备忘"
+        label={t('添加文本')}
+        title={t('添加文本：剧本、文案、备忘')}
         onClick={() => props.onAddNote('text')}
       />
       <ToolButton
         icon="list"
-        label="添加脚本"
-        title="添加脚本：每行一个镜头，可整组生成"
+        label={t('添加脚本')}
+        title={t('添加脚本：每行一个镜头，可整组生成')}
         onClick={() => props.onAddNote('script')}
       />
       <ToolButton
         icon="tidy"
-        label="整理画布"
-        title="整理画布：脚本和它的结果排在一起 · ⌥ ⇧ F"
+        label={t('整理画布')}
+        title={t('整理画布：脚本和它的结果排在一起 · ⌥ ⇧ F')}
         onClick={props.onTidy}
       />
       {desktopPanels}
       <ToolButton
         icon="undo"
-        label="撤销"
-        title="撤销 · ⌘ / Ctrl Z"
+        label={t('撤销')}
+        title={t('撤销 · ⌘ / Ctrl Z')}
         disabled={!props.canUndo || busy}
         onClick={props.onUndo}
       />
       <ToolButton
         icon="redo"
-        label="重做"
-        title="重做 · ⇧ ⌘ Z"
+        label={t('重做')}
+        title={t('重做 · ⇧ ⌘ Z')}
         disabled={!props.canRedo || busy}
         onClick={props.onRedo}
       />
       <Divider />
-      <ToolButton icon="help" label="打开使用指南" onClick={props.onHelp} />
+      <ToolButton icon="help" label={t('打开使用指南')} onClick={props.onHelp} />
     </aside>
   );
 }

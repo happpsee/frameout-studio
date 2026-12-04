@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import { useEffect, useRef } from 'react';
 import type { Camera, ProjectState, UpdateProject } from '../../types';
 import { CARD_CENTER, CARD_HEIGHT, CARD_WIDTH } from '../../core/canvas/canvas-camera';
@@ -57,8 +58,14 @@ export function useExampleImport(options: ExampleImportOptions) {
     }
     toast(
       added.length
-        ? `已添加示例素材「${example.name}」· 选中后点「图生视频」让它动起来`
-        : `示例素材「${example.name}」已在画布上`,
+        ? msg(
+            `已添加示例素材「${example.name}」· 选中后点「图生视频」让它动起来`,
+            `Added “${example.name}”. Select it and choose Image to video to animate it.`,
+          )
+        : msg(
+            `示例素材「${example.name}」已在画布上`,
+            `“${example.name}” is already on the canvas.`,
+          ),
     );
   }, [active]);
 }

@@ -1,3 +1,4 @@
+import { useLocale } from './i18n';
 import { useEffect } from 'react';
 import { HashRouter, MemoryRouter, Navigate, Route, Routes } from 'react-router';
 import Landing from './shell/landing/Landing';
@@ -14,9 +15,16 @@ import {
 } from './shell/useProjectRoute';
 
 const TITLES = {
-  intro: '帧外 FRAMEOUT — 让灵感，发生。',
-  lobby: '项目 — 帧外 FRAMEOUT',
-  studio: '创作画布 — 帧外 FRAMEOUT',
+  'zh-CN': {
+    intro: '帧外 FRAMEOUT — 让灵感，发生。',
+    lobby: '项目 — 帧外 FRAMEOUT',
+    studio: '创作画布 — 帧外 FRAMEOUT',
+  },
+  en: {
+    intro: 'FRAMEOUT — Make a Scene',
+    lobby: 'Projects — FRAMEOUT',
+    studio: 'Canvas — FRAMEOUT',
+  },
 };
 
 /** An old address that names no project opens the last one used. */
@@ -25,6 +33,7 @@ function LastProject() {
 }
 
 function Pages() {
+  const locale = useLocale();
   const {
     view,
     startsWithIntro,
@@ -47,11 +56,17 @@ function Pages() {
   useEffect(() => {
     if (view === 'studio') document.body.dataset.studio = 'true';
     else delete document.body.dataset.studio;
-    document.title = TITLES[view];
+    document.title = TITLES[locale][view];
+    const description = document.querySelector<HTMLMetaElement>('meta[name="description"]');
+    if (description)
+      description.content =
+        locale === 'en'
+          ? 'Generate images and video on an infinite canvas with your own API keys, arrange shots, and export a film locally.'
+          : '帧外 FRAMEOUT：在自由画布上生成图片和视频，自己挑画面、排镜头，连成一条成片。需要自备火山方舟或 OpenAI 的 API Key。';
     return () => {
       delete document.body.dataset.studio;
     };
-  }, [view]);
+  }, [view, locale]);
 
   const landing = <Landing onOpenStudio={leaveIntro} />;
   const lobby = <Lobby onOpenProject={openProject} onShowIntro={() => showIntro()} />;

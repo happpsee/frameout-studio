@@ -1,6 +1,7 @@
+import { msg } from '../../i18n';
 import type { AIConfig } from '../../types';
 import { PROVIDERS } from '@frameout/shared';
-import { hasModelList, parameterOptions } from '../../shell/settings/model-options';
+import { hasModelList, parameterOptions, providerLabel } from '../../shell/settings/model-options';
 import Icon from '../../ui/Icon';
 import ModelField from '../../shell/settings/ModelField';
 import Select from '../../ui/Select';
@@ -24,7 +25,7 @@ export default function DesktopGenerationSettings({
     onChange({ ...config, [key]: value });
   const model = {
     id: 'fo-quick-model',
-    label: '生成模型',
+    label: msg('生成模型', 'Generation model'),
     provider: config.provider,
     kind: video ? ('video' as const) : ('image' as const),
     value: video ? config.videoModel : config.imageModel,
@@ -36,37 +37,37 @@ export default function DesktopGenerationSettings({
       <button
         type="button"
         className="fo-service-connection"
-        aria-label="API 设置"
+        aria-label={msg('API 设置', 'API settings')}
         onClick={onSettings}
       >
         <span>
           <i className={config.key ? 'is-connected' : undefined} />
-          {preset.label}
+          {providerLabel(config.provider)}
         </span>
         <span>
-          {config.key ? '已配置' : '连接服务'}
+          {config.key ? msg('已配置', 'Configured') : msg('连接服务', 'Connect provider')}
           <Icon name="settings" />
         </span>
       </button>
       <fieldset className="fo-generation-parameters" disabled={disabled}>
-        <legend>生成参数</legend>
+        <legend>{msg('生成参数', 'Generation settings')}</legend>
         {hasModelList(config.provider) ? (
           <label>
-            模型
+            {msg('模型', 'Model')}
             <ModelField {...model} />
           </label>
         ) : (
           <>
-            <label htmlFor="fo-quick-model">模型</label>
+            <label htmlFor="fo-quick-model">{msg('模型', 'Model')}</label>
             <ModelField {...model} />
           </>
         )}
         {video ? (
           <>
             <label>
-              时长
+              {msg('时长', 'Duration')}
               <Select
-                label="生成视频时长"
+                label={msg('生成视频时长', 'Video duration')}
                 value={String(config.duration)}
                 options={durations}
                 onChange={value => patch('duration', Number(value))}
@@ -75,9 +76,9 @@ export default function DesktopGenerationSettings({
             </label>
             <div className="fo-parameter-row">
               <label>
-                画幅
+                {msg('画幅', 'Aspect ratio')}
                 <Select
-                  label="生成视频画幅"
+                  label={msg('生成视频画幅', 'Video aspect ratio')}
                   value={config.videoRatio}
                   options={ratios}
                   onChange={value => patch('videoRatio', value)}
@@ -85,9 +86,9 @@ export default function DesktopGenerationSettings({
                 />
               </label>
               <label>
-                分辨率
+                {msg('分辨率', 'Resolution')}
                 <Select
-                  label="生成视频分辨率"
+                  label={msg('生成视频分辨率', 'Video resolution')}
                   value={config.resolution}
                   options={resolutions}
                   onChange={value => patch('resolution', value)}
@@ -96,14 +97,19 @@ export default function DesktopGenerationSettings({
               </label>
             </div>
             {!preset.canVideo && (
-              <p className="fo-work-note">当前服务仅支持图片。请在 API 设置中连接视频服务。</p>
+              <p className="fo-work-note">
+                {msg(
+                  '当前服务仅支持图片。请在 API 设置中连接视频服务。',
+                  'This service only supports images. Connect a video provider in API settings.',
+                )}
+              </p>
             )}
           </>
         ) : (
           <label>
-            图片尺寸
+            {msg('图片尺寸', 'Image size')}
             <Select
-              label="生成图片尺寸"
+              label={msg('生成图片尺寸', 'Image size')}
               value={config.imageSize}
               options={sizes}
               onChange={value => patch('imageSize', value)}

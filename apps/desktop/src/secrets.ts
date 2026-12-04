@@ -1,5 +1,6 @@
 import type { SafeStorage } from 'electron';
 import { isProviderId, PROVIDER_IDS, queue, type ProviderId } from '@frameout/shared';
+import { nativeText } from './language.ts';
 import { createStorage } from './storage.ts';
 
 const FILE = 'api-keys';
@@ -52,7 +53,10 @@ export function createSecrets(directory: string, safeStorage: KeyStore): Secrets
       if (!isProviderId(provider)) throw new TypeError('Unknown provider');
       if (key !== null && (typeof key !== 'string' || !validKey(key)))
         throw new TypeError('Invalid API key');
-      if (!safeStorage.isEncryptionAvailable()) throw new Error('本机加密存储不可用');
+      if (!safeStorage.isEncryptionAvailable())
+        throw new Error(
+          nativeText('本机加密存储不可用', 'Encrypted storage is unavailable on this device.'),
+        );
       // Serialize read-modify-write so two providers saved together do not drop one another.
       return queue(directory, async () => {
         const keys = await read();

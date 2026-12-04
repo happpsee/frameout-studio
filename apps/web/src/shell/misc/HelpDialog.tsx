@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import { Fragment, useEffect, useRef } from 'react';
 import { closeOnBackdropClick } from '../../ui/dialog';
 import { isDesktop } from '../../platform';
@@ -5,38 +6,88 @@ import Icon from '../../ui/Icon';
 import '../../styles/help-steps.css';
 
 /** Each line of a shortcut description is rendered on its own row. */
-const SHORTCUTS: { action: string; keys: string[] }[] = [
-  { action: '平移画布', keys: ['滚轮 / 触控板滚动 · 拖动空白处', '空格 + 拖动，或鼠标中键'] },
-  { action: '缩放画布', keys: ['触控板捏合 · ⌘ / Ctrl + 滚轮', '⌘ / Ctrl ＋ / −，或点击比例'] },
-  { action: '触屏操作', keys: ['单指拖动 · 双指平移与缩放'] },
-  { action: '查看素材', keys: ['单击选择，双击预览'] },
+const shortcuts = (): { action: string; keys: string[] }[] => [
   {
-    action: '选择多个',
-    keys: ['⇧ Shift + 单击 · ⇧ Shift + 拖动空白处框选', '选中后可一起拖动、删除'],
+    action: msg('平移画布', 'Pan the canvas'),
+    keys: [
+      msg(
+        '滚轮 / 触控板滚动 · 拖动空白处',
+        'Scroll with a wheel or trackpad, or drag the background',
+      ),
+      msg('空格 + 拖动，或鼠标中键', 'Hold Space and drag, or drag with the middle button'),
+    ],
   },
   {
-    action: '文本和脚本',
-    keys: ['左侧工具栏添加，拖标题条移动', '脚本每行一个镜头，可整组生成'],
+    action: msg('缩放画布', 'Zoom'),
+    keys: [
+      msg('触控板捏合 · ⌘ / Ctrl + 滚轮', 'Pinch the trackpad or ⌘ / Ctrl + scroll'),
+      msg('⌘ / Ctrl ＋ / −，或点击比例', '⌘ / Ctrl + or −, or click the zoom level'),
+    ],
   },
-  { action: '撤销 / 重做', keys: ['⌘ / Ctrl Z · ⇧ ⌘ / Ctrl Z'] },
-  { action: '删除素材', keys: ['选中后按 Delete / Backspace'] },
-  { action: '适应画布', keys: ['按 0，或点击适应按钮'] },
+  {
+    action: msg('触屏操作', 'Touch gestures'),
+    keys: [msg('单指拖动 · 双指平移与缩放', 'Drag with one finger; pan and zoom with two')],
+  },
+  {
+    action: msg('查看素材', 'View an asset'),
+    keys: [msg('单击选择，双击预览', 'Click to select, double-click to preview')],
+  },
+  {
+    action: msg('选择多个', 'Select multiple assets'),
+    keys: [
+      msg(
+        '⇧ Shift + 单击 · ⇧ Shift + 拖动空白处框选',
+        'Shift-click or Shift-drag the background to select an area',
+      ),
+      msg('选中后可一起拖动、删除', 'Drag or delete the selection together'),
+    ],
+  },
+  {
+    action: msg('文本和脚本', 'Text and scripts'),
+    keys: [
+      msg(
+        '左侧工具栏添加，拖标题条移动',
+        'Add a card from the left toolbar and drag its title to move it',
+      ),
+      msg(
+        '脚本每行一个镜头，可整组生成',
+        'Write one shot per line in a script to generate them as a batch',
+      ),
+    ],
+  },
+  { action: msg('撤销 / 重做', 'Undo / redo'), keys: ['⌘ / Ctrl Z · ⇧ ⌘ / Ctrl Z'] },
+  {
+    action: msg('删除素材', 'Delete an asset'),
+    keys: [msg('选中后按 Delete / Backspace', 'Select it and press Delete or Backspace')],
+  },
+  {
+    action: msg('适应画布', 'Fit to view'),
+    keys: [msg('按 0，或点击适应按钮', 'Press 0 or click Fit to view')],
+  },
 ];
 
 /** The shortest path from an empty canvas to an exported film. */
-const FIRST_FILM_STEPS: { title: string; detail: string }[] = [
+const firstFilmSteps = (): { title: string; detail: string }[] => [
   {
-    title: '连上火山方舟',
-    detail:
+    title: msg('连上火山方舟', 'Connect to Volcengine Ark'),
+    detail: msg(
       '点「API 设置」，选火山方舟，填入 API Key。Key 在火山方舟控制台的「API Key 管理」里创建，生成按次收费。',
+      'Open API settings, choose Volcengine Ark and enter a key from API Key Management in the Ark console. Your provider charges for each generation.',
+    ),
   },
   {
-    title: '先出画面，再让它动',
-    detail: '在输入框写一句描述，生成图片。选中满意的一张，点「图生视频」。',
+    title: msg('先出画面，再让它动', 'Create a still, then animate it'),
+    detail: msg(
+      '在输入框写一句描述，生成图片。选中满意的一张，点「图生视频」。',
+      'Describe a shot and generate an image. Select a take you like and choose Image to video.',
+    ),
   },
   {
-    title: '排成片，导出',
-    detail: '选中素材点「加入成片」，在成片区排好顺序，「预览成片」看一遍，再「导出成片」。',
+    title: msg('排成片，导出', 'Arrange and export'),
+    detail: msg(
+      '选中素材点「加入成片」，在成片区排好顺序，「预览成片」看一遍，再「导出成片」。',
+      'Select an asset and choose Add to film. Arrange the shots, preview the sequence and export your film.',
+    ),
   },
 ];
 
@@ -68,22 +119,29 @@ export default function HelpDialog({ open, onClose, onShowIntro }: HelpDialogPro
       <button
         type="button"
         className="fo-icon-button fo-help-close"
-        aria-label="关闭使用指南"
+        aria-label={msg('关闭使用指南', 'Close user guide')}
         onClick={onClose}
       >
         <Icon name="x" />
       </button>
-      <span className="fo-eyebrow">使用指南</span>
+      <span className="fo-eyebrow">{msg('使用指南', 'User guide')}</span>
       <h2 id="fo-help-heading">
-        把想法摊开，
+        {msg('把想法摊开，', 'Lay out the ideas.')}
         <br />
-        再把故事连起来。
+        {msg('再把故事连起来。', 'Cut them into a story.')}
       </h2>
-      <p>画布用来探索和比较。只有加入下方成片区的镜头，才会按顺序播放。</p>
+      <p>
+        {msg(
+          '画布用来探索和比较。只有加入下方成片区的镜头，才会按顺序播放。',
+          'Use the canvas to explore and compare. Add shots to the film strip below to play them in order.',
+        )}
+      </p>
       <section className="fo-help-steps" aria-labelledby="fo-help-steps-heading">
-        <h3 id="fo-help-steps-heading">三步做出第一条片</h3>
+        <h3 id="fo-help-steps-heading">
+          {msg('三步做出第一条片', 'Your first film in three steps')}
+        </h3>
         <ol>
-          {FIRST_FILM_STEPS.map(({ title, detail }) => (
+          {firstFilmSteps().map(({ title, detail }) => (
             <li key={title}>
               <strong>{title}</strong>
               <span>{detail}</span>
@@ -91,9 +149,9 @@ export default function HelpDialog({ open, onClose, onShowIntro }: HelpDialogPro
           ))}
         </ol>
       </section>
-      <h3 className="fo-help-subheading">画布操作</h3>
+      <h3 className="fo-help-subheading">{msg('画布操作', 'Canvas controls')}</h3>
       <dl>
-        {SHORTCUTS.map(({ action, keys }) => (
+        {shortcuts().map(({ action, keys }) => (
           <div key={action}>
             <dt>{action}</dt>
             <dd>
@@ -108,13 +166,27 @@ export default function HelpDialog({ open, onClose, onShowIntro }: HelpDialogPro
         ))}
       </dl>
       <div className="fo-help-note">
-        <strong>从参考图到镜头，再到你的故事。</strong>
+        <strong>
+          {msg('从参考图到镜头，再到你的故事。', 'From reference to shot to finished film.')}
+        </strong>
         <span>
-          生成图片和视频前，请在 API 设置中填写供应商密钥。
+          {msg(
+            '生成图片和视频前，请在 API 设置中填写供应商密钥。',
+            'Enter your provider key in API settings before generating images or video. ',
+          )}
           {desktop
-            ? '项目和本地素材自动保存到本机。供应商临时链接请及时下载。'
-            : '素材保存在本浏览器或供应商临时链接，请及时下载。'}
-          成片区支持顺序预览，也可以导出为 MP4，保留视频片段自带的声音。
+            ? msg(
+                '项目和本地素材自动保存到本机。供应商临时链接请及时下载。',
+                'Projects and imported media are saved on this computer. Download files from temporary provider links before they expire. ',
+              )
+            : msg(
+                '素材保存在本浏览器或供应商临时链接，请及时下载。',
+                'Media stays in this browser or at temporary provider links. Download important files before the links expire. ',
+              )}
+          {msg(
+            '成片区支持顺序预览，也可以导出为 MP4，保留视频片段自带的声音。',
+            'Preview the sequence in order or export an MP4 with the original clip audio.',
+          )}
         </span>
       </div>
       {desktop && (
@@ -126,11 +198,11 @@ export default function HelpDialog({ open, onClose, onShowIntro }: HelpDialogPro
             onShowIntro();
           }}
         >
-          查看产品介绍 <Icon name="arrow-up-right" />
+          {msg('查看产品介绍', 'View product tour')} <Icon name="arrow-up-right" />
         </button>
       )}
       <button type="button" className="fo-primary-button" onClick={onClose}>
-        开始探索 <Icon name="arrow-up-right" />
+        {msg('开始探索', 'Start exploring')} <Icon name="arrow-up-right" />
       </button>
     </dialog>
   );

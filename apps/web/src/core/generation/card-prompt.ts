@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import type { Card } from '../../types';
 import { failedImage } from './failed-image';
 import { regeneration } from './regenerate';
@@ -23,40 +24,57 @@ export function cardPrompt(card: Card, cards: Card[]): CardPromptPlan | null {
   if (card.label === DRAFT_LABEL)
     return {
       text,
-      placeholder: '描述要生成的画面，连进来的卡片会作为参考',
+      placeholder: msg(
+        '描述要生成的画面，连进来的卡片会作为参考',
+        'Describe the image. Linked cards will be used as references.',
+      ),
       actions: [
-        { kind: 'image', label: '生成图片', replace: true },
-        { kind: 'video', label: '生成视频' },
+        { kind: 'image', label: msg('生成图片', 'Generate image'), replace: true },
+        { kind: 'video', label: msg('生成视频', 'Generate video') },
       ],
     };
   if (failedImage(card))
     return {
       text,
-      placeholder: '改一改描述，再试一次',
-      actions: [{ kind: 'image', label: '重新生成', replace: true }],
+      placeholder: msg('改一改描述，再试一次', 'Edit the description and try again'),
+      actions: [{ kind: 'image', label: msg('重新生成', 'Regenerate'), replace: true }],
     };
   if (card.missingMedia) return null;
   if (card.kind === 'image') {
     if (card.job) return null;
-    const video: PromptAction = { kind: 'video', label: '图生视频' };
+    const video: PromptAction = { kind: 'video', label: msg('图生视频', 'Image to video') };
     // Words linked in from a note count as a description too.
     return text || card.textIds?.length
       ? {
           text,
-          placeholder: '描述画面，或写下运镜和动作',
-          actions: [{ kind: 'image', label: '生成图片' }, video],
+          placeholder: msg(
+            '描述画面，或写下运镜和动作',
+            'Describe the image, camera movement or action',
+          ),
+          actions: [{ kind: 'image', label: msg('生成图片', 'Generate image') }, video],
         }
-      : { text, placeholder: '写下运镜或动作，让这张图动起来', actions: [video] };
+      : {
+          text,
+          placeholder: msg(
+            '写下运镜或动作，让这张图动起来',
+            'Describe how the camera or subject should move',
+          ),
+          actions: [video],
+        };
   }
   const plan = regeneration(card, cards);
   if (!plan || !text || (card.job && card.job.status !== 'succeeded')) return null;
   return {
     text,
-    placeholder: '描述镜头里的运动',
+    placeholder: msg('描述镜头里的运动', 'Describe the movement in the shot'),
     actions: [
       plan.ok
-        ? { kind: 'redo', label: '再来一条', source: plan.source }
-        : { kind: 'redo', label: '再来一条', unavailable: plan.reason },
+        ? { kind: 'redo', label: msg('再来一条', 'Generate another take'), source: plan.source }
+        : {
+            kind: 'redo',
+            label: msg('再来一条', 'Generate another take'),
+            unavailable: plan.reason,
+          },
     ],
   };
 }

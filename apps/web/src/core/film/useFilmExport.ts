@@ -1,3 +1,5 @@
+import { msg } from '../../i18n';
+import { editorText as t } from '../editor-text';
 import { useEffect, useRef, useState } from 'react';
 import type { Card, SoundClip } from '../../types';
 import type { ExportAudio, ExportShot } from './export-video';
@@ -25,9 +27,14 @@ export type ExportPhase =
 
 /** What the finished message says about sound; empty when there is nothing to point out. */
 export function soundNote(audio: ExportAudio, hasVideo: boolean): string {
-  if (audio.kind === 'unsupported') return '这个浏览器不能处理声音，成片没有声音。';
-  if (audio.kind === 'none') return hasVideo ? '视频片段都不带声音，成片没有声音。' : '';
-  return audio.silent.length ? `${audio.silent.join('、')} 的声音读不出来，这几段没有声音。` : '';
+  if (audio.kind === 'unsupported') return t('这个浏览器不能处理声音，成片没有声音。');
+  if (audio.kind === 'none') return hasVideo ? t('视频片段都不带声音，成片没有声音。') : '';
+  return audio.silent.length
+    ? msg(
+        `${audio.silent.join('、')} 的声音读不出来，这几段没有声音。`,
+        `Could not read audio from ${audio.silent.join(', ')}. These clips will be silent.`,
+      )
+    : '';
 }
 
 export function downloadFile(href: string, fileName: string) {
@@ -89,7 +96,7 @@ export function useFilmExport({ shots, sounds = [], title }: FilmExportInput) {
         current.signal.aborted ||
         (error instanceof DOMException && error.name === 'AbortError')
       ) {
-        setPhase({ kind: 'idle', message: '已取消导出' });
+        setPhase({ kind: 'idle', message: t('已取消导出') });
         return;
       }
       setPhase({
@@ -97,7 +104,7 @@ export function useFilmExport({ shots, sounds = [], title }: FilmExportInput) {
         message:
           error instanceof Error && error.name === 'ExportError'
             ? error.message
-            : '导出失败，请换一个清晰度或稍后重试',
+            : t('导出失败，请换一个清晰度或稍后重试'),
       });
     } finally {
       if (controller.current === current) controller.current = null;

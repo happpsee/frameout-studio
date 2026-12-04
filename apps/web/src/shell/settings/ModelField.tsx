@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import type { Provider } from '../../types';
 import { hasModelList, modelOptions, type ModelKind } from './model-options';
 import Select from '../../ui/Select';
@@ -26,7 +27,7 @@ export default function ModelField({
         id={id}
         aria-label={label}
         value={value}
-        placeholder="填写服务商提供的模型名称"
+        placeholder={msg('填写服务商提供的模型名称', 'Enter the model name from your provider')}
         disabled={disabled}
         onChange={event => onChange(event.target.value)}
       />

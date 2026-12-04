@@ -1,3 +1,4 @@
+import { msg } from '../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useMatch, useNavigate } from 'react-router';
 import {
@@ -19,9 +20,18 @@ import {
 
 export type View = 'intro' | 'lobby' | 'studio';
 
-const MISSING_PROJECT_NOTICE = '没有找到这个项目，已回到项目列表';
-const DELETED_PROJECT_NOTICE = '这个项目已删除，可在「已删除项目」里恢复';
-const UNREADABLE_PROJECT_NOTICE = '项目读取失败，请检查应用数据目录后重试';
+const missingProjectNotice = () =>
+  msg('没有找到这个项目，已回到项目列表', 'Project not found. Back to your projects.');
+const deletedProjectNotice = () =>
+  msg(
+    '这个项目已删除，可在「已删除项目」里恢复',
+    'This project was deleted. You can restore it from Deleted projects.',
+  );
+const unreadableProjectNotice = () =>
+  msg(
+    '项目读取失败，请检查应用数据目录后重试',
+    'Couldn’t read the project. Check the app’s data folder and try again.',
+  );
 
 /** The page-change curtain: its blocks and timings are in styles/transition.css. */
 export type CurtainPhase = 'idle' | 'cover' | 'uncover';
@@ -126,7 +136,7 @@ export function useProjectRoute() {
     (id: string) => {
       const entry = findProject(id);
       if (!entry || entry.deletedAt !== undefined) {
-        setNotice(entry ? DELETED_PROJECT_NOTICE : MISSING_PROJECT_NOTICE);
+        setNotice(entry ? deletedProjectNotice() : missingProjectNotice());
         go('/projects');
         return;
       }
@@ -139,7 +149,7 @@ export function useProjectRoute() {
         },
         () => {
           if (attempt !== opening.current) return;
-          setNotice(UNREADABLE_PROJECT_NOTICE);
+          setNotice(unreadableProjectNotice());
           go('/projects');
         },
       );
@@ -175,7 +185,7 @@ export function useProjectRoute() {
       setKept(studioId);
       return;
     }
-    setNotice(findProject(studioId) ? DELETED_PROJECT_NOTICE : MISSING_PROJECT_NOTICE);
+    setNotice(findProject(studioId) ? deletedProjectNotice() : missingProjectNotice());
     navigate('/projects', { replace: true });
   }, [studioId, navigate, setNotice]);
 

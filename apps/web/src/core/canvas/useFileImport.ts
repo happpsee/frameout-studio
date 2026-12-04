@@ -1,3 +1,5 @@
+import { msg } from '../../i18n';
+import { editorText as t } from '../editor-text';
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import type { Card, ProjectState, UpdateProject } from '../../types';
 import { isDesktop } from '../../platform';
@@ -38,7 +40,7 @@ export function useFileImport({
     async (files: FileList | File[], point?: { x: number; y: number }): Promise<string[]> => {
       const valid = [...files].filter(file => /^(image|video)\//.test(file.type));
       if (!valid.length) {
-        toast('请选择图片或视频文件');
+        toast(t('请选择图片或视频文件'));
         return [];
       }
       const cards: Card[] = [];
@@ -78,12 +80,17 @@ export function useFileImport({
         } catch (error) {
           card.sessionOnly = true;
           if (error instanceof DesktopMediaTooLargeError)
-            toast(`${error.message}，请压缩后重新导入`);
+            toast(
+              msg(
+                `${error.message}，请压缩后重新导入`,
+                `${error.message}. Compress the file and import it again.`,
+              ),
+            );
           else
             toast(
               isDesktop()
-                ? '素材未能保存到本机，请保留原文件'
-                : '浏览器未能保存此文件，刷新前请保留原文件',
+                ? t('素材未能保存到本机，请保留原文件')
+                : t('浏览器未能保存此文件，刷新前请保留原文件'),
             );
         }
         cards.push(card);

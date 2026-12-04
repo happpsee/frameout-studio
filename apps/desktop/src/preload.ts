@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { DESKTOP_CHANNELS as CHANNELS, type DesktopBridge } from '@frameout/shared';
+import { DESKTOP_CHANNELS as CHANNELS, isAppLocale, type DesktopBridge } from '@frameout/shared';
 
 const closeHandlers = new Set<() => Promise<void>>();
 
@@ -14,7 +14,11 @@ ipcRenderer.on(CHANNELS.prepareClose, async (_event, token: string) => {
   );
 });
 
+const systemLanguage = process.argv
+  .find(value => value.startsWith('--frameout-system-locale='))
+  ?.split('=')[1];
 const bridge: DesktopBridge = {
+  systemLocale: isAppLocale(systemLanguage) ? systemLanguage : undefined,
   platform: process.platform,
   storage: {
     read: key => ipcRenderer.invoke(CHANNELS.storageRead, key),

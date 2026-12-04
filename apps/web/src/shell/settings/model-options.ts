@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 // Choices shown in the model dropdowns and the generation parameter pickers.
 // Model IDs here must match ones the adapters in packages/shared/src/ai-client.ts already handle.
 import { PROVIDERS } from '@frameout/shared';
@@ -5,13 +6,29 @@ import type { AIConfig, Provider } from '../../types';
 
 export type ModelKind = 'image' | 'video';
 type Option = { value: string; label: string };
+const PROVIDER_NAMES = {
+  openai: 'OpenAI',
+  ark: 'Volcengine Ark',
+  compatible: 'OpenAI-compatible service',
+};
+export function providerLabel(provider: Provider) {
+  return msg(PROVIDERS[provider].label, PROVIDER_NAMES[provider]);
+}
+
 type KnownModel = { id: string; name: string; note: string };
 
-const KNOWN_MODELS: Readonly<Record<Provider, Record<ModelKind, readonly KnownModel[]>>> = {
+const knownModels = (): Readonly<Record<Provider, Record<ModelKind, readonly KnownModel[]>>> => ({
   openai: {
     image: [
-      { id: 'gpt-image-1.5', name: 'GPT Image 1.5', note: '推荐，用参考图时更能保住人物长相' },
-      { id: 'gpt-image-2', name: 'GPT Image 2', note: '新一代图片模型' },
+      {
+        id: 'gpt-image-1.5',
+        name: 'GPT Image 1.5',
+        note: msg(
+          '推荐，用参考图时更能保住人物长相',
+          'Recommended for keeping faces consistent with reference images',
+        ),
+      },
+      { id: 'gpt-image-2', name: 'GPT Image 2', note: msg('新一代图片模型', 'Newer image model') },
     ],
     video: [],
   },
@@ -20,32 +37,38 @@ const KNOWN_MODELS: Readonly<Record<Provider, Record<ModelKind, readonly KnownMo
       {
         id: 'doubao-seedream-5-0-pro-260628',
         name: 'Seedream 5.0 Pro',
-        note: '推荐，画质好，可用参考图',
+        note: msg(
+          '推荐，画质好，可用参考图',
+          'Recommended for high-quality images and reference support',
+        ),
       },
     ],
     video: [
       {
         id: 'doubao-seedance-2-5-260628',
         name: 'Seedance 2.5',
-        note: '推荐，可从文字或首帧图生成视频',
+        note: msg(
+          '推荐，可从文字或首帧图生成视频',
+          'Recommended for text-to-video and first-frame video generation',
+        ),
       },
     ],
   },
   // The compatible endpoint takes any model name the service provides; it keeps a text field.
   compatible: { image: [], video: [] },
-};
+});
 
 /** Whether the provider's models are picked from a list rather than typed in. */
 export const hasModelList = (provider: Provider) => provider !== 'compatible';
 
 /** Dropdown options for a provider's models; a saved model not in the list stays selectable. */
 export function modelOptions(provider: Provider, kind: ModelKind, current: string): Option[] {
-  const options = KNOWN_MODELS[provider][kind].map(model => ({
+  const options = knownModels()[provider][kind].map(model => ({
     value: model.id,
     label: `${model.name} · ${model.note}`,
   }));
   if (current && !options.some(option => option.value === current))
-    options.push({ value: current, label: `当前：${current}` });
+    options.push({ value: current, label: msg(`当前：${current}`, `Current: ${current}`) });
   return options;
 }
 
@@ -56,15 +79,20 @@ function sizeLabel(value: string) {
   const match = /^(\d+)x(\d+)$/.exec(value);
   if (!match) return value;
   const [width, height] = [Number(match[1]), Number(match[2])];
-  const shape = width > height ? '横图' : width < height ? '竖图' : '方图';
+  const shape =
+    width > height
+      ? msg('横图', 'Landscape')
+      : width < height
+        ? msg('竖图', 'Portrait')
+        : msg('方图', 'Square');
   return `${width}×${height} ${shape}`;
 }
 
-const RATIO_LABELS: Record<string, string> = {
-  '16:9': '16:9 横屏',
-  '9:16': '9:16 竖屏',
-  '1:1': '1:1 方形',
-};
+const ratioLabels = (): Record<string, string> => ({
+  '16:9': msg('16:9 横屏', '16:9 Landscape'),
+  '9:16': msg('9:16 竖屏', '9:16 Portrait'),
+  '1:1': msg('1:1 方形', '1:1 Square'),
+});
 
 /** Picker options for image size, video duration, ratio and resolution. */
 export function parameterOptions(config: AIConfig) {
@@ -81,11 +109,11 @@ export function parameterOptions(config: AIConfig) {
     })),
     durations: withCurrent(durations, String(config.duration)).map(value => ({
       value,
-      label: `${value} 秒`,
+      label: msg(`${value} 秒`, `${value} s`),
     })),
     ratios: withCurrent(ratios, config.videoRatio).map(value => ({
       value,
-      label: RATIO_LABELS[value] || value,
+      label: ratioLabels()[value] || value,
     })),
     resolutions: withCurrent(resolutions, config.resolution).map(value => ({
       value,

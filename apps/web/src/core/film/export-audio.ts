@@ -1,3 +1,4 @@
+import { editorText as t } from '../editor-text';
 import {
   AudioBufferSink,
   AudioBufferSource,
@@ -68,7 +69,7 @@ export async function probeClipSound(
 }
 
 function aborted(signal?: AbortSignal) {
-  if (signal?.aborted) throw new DOMException('已取消导出', 'AbortError');
+  if (signal?.aborted) throw new DOMException(t('已取消导出'), 'AbortError');
 }
 
 /**

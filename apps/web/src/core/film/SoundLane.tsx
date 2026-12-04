@@ -1,3 +1,4 @@
+import { editorText as t } from '../editor-text';
 import { useRef, useState, type PointerEvent } from 'react';
 import type { ProjectState, SoundClip, UpdateProject } from '../../types';
 import Icon from '../../ui/Icon';
@@ -63,10 +64,10 @@ export default function SoundLane({
   return (
     <div className="fo-sound-lane">
       <div className="fo-sound-head">
-        <span>音频</span>
-        {!sounds.length && <small>选中视频卡片，点「取声音」把它的声音放到这里</small>}
+        <span>{t('音频')}</span>
+        {!sounds.length && <small>{t('选中视频卡片，点「取声音」把它的声音放到这里')}</small>}
       </div>
-      <div className="fo-sound-track" aria-label="音频轨" ref={track}>
+      <div className="fo-sound-track" aria-label={t('音频轨')} ref={track}>
         {project.sequence.map(shot => {
           edge += shot.duration;
           return <span key={shot.id} className="fo-sound-cut" style={{ left: percent(edge) }} />;
@@ -84,7 +85,7 @@ export default function SoundLane({
                 // Shorter clips sit on top, so one under a long clip can still be grabbed.
                 zIndex: Math.round(1000 - (clip.length / total) * 999),
               }}
-              title={`${card?.name ?? '声音'} · ${clip.mode === 'replace' ? '替换原声' : '叠加'}`}
+              title={`${card?.name ?? t('声音')} · ${clip.mode === 'replace' ? t('替换原声') : t('叠加')}`}
               onPointerDown={event => startDrag(event, clip)}
               onPointerMove={event => moveDrag(event, false)}
               onPointerUp={event => {
@@ -97,7 +98,7 @@ export default function SoundLane({
                 drag.current = null;
               }}
             >
-              {card?.name ?? '声音'}
+              {card?.name ?? t('声音')}
             </button>
           );
         })}
@@ -129,9 +130,9 @@ function SoundEditor({
   onRemove: () => void;
 }) {
   return (
-    <div className="fo-sound-editor" aria-label="声音设置">
+    <div className="fo-sound-editor" aria-label={t('声音设置')}>
       <label>
-        放在成片第
+        {t('放在成片第')}
         <input
           type="number"
           min={0}
@@ -139,10 +140,10 @@ function SoundEditor({
           value={round(clip.at)}
           onChange={event => onChange({ at: Number(event.target.value) })}
         />
-        秒
+        {t('秒')}
       </label>
       <label>
-        取素材第
+        {t('取素材第')}
         <input
           type="number"
           min={0}
@@ -150,10 +151,10 @@ function SoundEditor({
           value={round(clip.from)}
           onChange={event => onChange({ from: Number(event.target.value) })}
         />
-        秒起
+        {t('秒起')}
       </label>
       <label>
-        长
+        {t('长')}
         <input
           type="number"
           min={0.1}
@@ -161,9 +162,9 @@ function SoundEditor({
           value={round(clip.length)}
           onChange={event => onChange({ length: Number(event.target.value) })}
         />
-        秒
+        {t('秒')}
       </label>
-      <div className="fo-sound-mode" role="group" aria-label="和原声的关系">
+      <div className="fo-sound-mode" role="group" aria-label={t('和原声的关系')}>
         {(['replace', 'mix'] as const).map(mode => (
           <button
             key={mode}
@@ -171,12 +172,12 @@ function SoundEditor({
             aria-pressed={clip.mode === mode}
             onClick={() => onChange({ mode })}
           >
-            {mode === 'replace' ? '替换原声' : '叠加'}
+            {mode === 'replace' ? t('替换原声') : t('叠加')}
           </button>
         ))}
       </div>
       <label>
-        音量
+        {t('音量')}
         <input
           type="range"
           min={0}
@@ -190,8 +191,8 @@ function SoundEditor({
       <button
         type="button"
         className="fo-tiny-button"
-        aria-label="删除这段声音"
-        title="删除这段声音"
+        aria-label={t('删除这段声音')}
+        title={t('删除这段声音')}
         onClick={onRemove}
       >
         <Icon name="trash" />

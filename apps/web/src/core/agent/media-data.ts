@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import type { Card } from '../../types';
 
 /** A card's whole file as a data URL (a first frame is sent at full size). */
@@ -6,7 +7,8 @@ export async function cardDataUrl(card: Card): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error(`「${card.name}」读取失败`));
+    reader.onerror = () =>
+      reject(new Error(msg(`「${card.name}」读取失败`, `Could not read “${card.name}”.`)));
     reader.readAsDataURL(blob);
   });
 }
@@ -50,12 +52,15 @@ const RATE = 24_000;
  * seconds per clip; mono at 24 kHz keeps 30 seconds under 1.5 MB.
  */
 export async function soundDataUrl(card: Card, from: number, length: number): Promise<string> {
-  if (card.kind !== 'video') throw new Error('只能从视频卡片取声音');
+  if (card.kind !== 'video')
+    throw new Error(msg('只能从视频卡片取声音', 'Select a video card to extract audio.'));
   const seconds = Math.min(30, Math.max(2, length));
   const encoded = await (await fetch(card.src)).arrayBuffer();
   const decoder = new OfflineAudioContext(1, RATE, RATE);
   const decoded = await decoder.decodeAudioData(encoded).catch(() => {
-    throw new Error(`「${card.name}」没有可读取的声音`);
+    throw new Error(
+      msg(`「${card.name}」没有可读取的声音`, `“${card.name}” has no readable audio.`),
+    );
   });
   const context = new OfflineAudioContext(1, Math.round(seconds * RATE), RATE);
   const node = context.createBufferSource();

@@ -1,3 +1,4 @@
+import { editorText as t } from '../editor-text';
 /** Mute / unmute for the sequence preview; drawn like the other preview icon buttons. */
 export default function PreviewSoundButton({
   muted,
@@ -6,7 +7,7 @@ export default function PreviewSoundButton({
   muted: boolean;
   onToggle: () => void;
 }) {
-  const label = muted ? '打开声音' : '关闭声音';
+  const label = muted ? t('打开声音') : t('关闭声音');
   return (
     <button
       type="button"
