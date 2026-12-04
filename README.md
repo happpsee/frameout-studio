@@ -1,8 +1,8 @@
 # 帧外 FRAMEOUT
 
-[![check](https://github.com/happpsee/frameout-studio/actions/workflows/check.yml/badge.svg)](https://github.com/happpsee/frameout-studio/actions/workflows/check.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+中文 · [English](README.en.md)
 
-> An open-source, local-first AI video canvas: generate images and video shots with your own API keys, arrange them on an infinite canvas, and export the film as MP4. TypeScript monorepo (React + Express + Electron). Contributions welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
+[![check](https://github.com/happpsee/frameout-studio/actions/workflows/check.yml/badge.svg)](https://github.com/happpsee/frameout-studio/actions/workflows/check.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
 帧外是一个本地优先的 AI 视频创作画布。用你自己的 API Key 生成图片和视频镜头，在无限画布上摆开比较，排成一条片子，在本机导出 MP4。
 

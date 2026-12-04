@@ -1,145 +1,26 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { AIConfig, Provider } from '../../types';
-import { createClient, PROVIDERS, validateBaseUrl } from '@frameout/shared';
-import { loadProfiles, providerIds, redact, saveProfile, startingProfile } from './preferences';
-import { canRememberKeys, rememberKey, rememberedKey } from './secrets';
-import { desktopBridge } from '../../platform';
-import Select from '../../ui/Select';
+import { useEffect, useRef } from 'react';
 import Icon from '../../ui/Icon';
 import ModelSection from './APIModelSection';
+import APIConnectionSection from './APIConnectionSection';
+import useAPISettings, { type APISettingsProps } from './useAPISettings';
 import { closeOnBackdropClick } from '../../ui/dialog';
-/** After a passing test: Ark still needs each model switched on in its console. */
-function connectedText(provider: Provider) {
-  return provider === 'ark'
-    ? '连接成功。还需要在火山方舟控制台开通所选模型；开通视频模型要求账户余额不少于 200 元（以方舟规则为准）。'
-    : '连接成功。具体模型权限以实际生成为准。';
-}
-/** Remember is on by default; off only when a key in use was kept for this run alone. */
-const remembers = (provider: Provider, key: string) => !key || Boolean(rememberedKey(provider));
+
 /** notice explains why the dialog opened (for example, a generation without a key). */
-export default function APISettings({
-  open,
-  onClose,
-  config,
-  onChange,
-  notice = '',
-}: {
-  open: boolean;
-  onClose: () => void;
-  config: AIConfig;
-  onChange: (config: AIConfig) => void;
-  notice?: string;
-}) {
+export default function APISettings(props: APISettingsProps) {
+  const { open, onClose, config, notice = '' } = props;
+  const settings = useAPISettings(props);
+  const { draft, patch, keychain, test, testing, status, clearKeys, save, saving } = settings;
   const dialog = useRef<HTMLDialogElement>(null);
-  const request = useRef<AbortController | null>(null);
   const keyField = useRef<HTMLInputElement>(null);
-  const profiles = useRef(loadProfiles().profiles);
-  const previousOpen = useRef(false);
-  const [draft, setDraft] = useState(config);
-  const [reveal, setReveal] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [status, setStatus] = useState({ text: '', kind: '' });
-  const [saving, setSaving] = useState(false);
-  const keychain = canRememberKeys();
-  const [remember, setRemember] = useState(() => remembers(config.provider, config.key));
-  function abortTest() {
-    request.current?.abort();
-    request.current = null;
-    setTesting(false);
-  }
   useEffect(() => {
-    if (open && !previousOpen.current) {
-      profiles.current[config.provider] = { ...config };
-      setDraft({ ...config });
-      setRemember(remembers(config.provider, config.key));
-      setReveal(false);
-      setStatus({ text: '', kind: '' });
-    }
-    previousOpen.current = open;
     if (open && !dialog.current?.open) {
       dialog.current?.showModal();
       // When sent here to add a key, start in the key field rather than on the close button.
       if (notice && !config.key) keyField.current?.focus();
     }
-    if (!open) {
-      request.current?.abort();
-      request.current = null;
-      setTesting(false);
-      dialog.current?.close();
-    }
+    if (!open) dialog.current?.close();
   }, [open, config, notice]);
-  useEffect(
-    () => () => {
-      request.current?.abort();
-    },
-    [],
-  );
-  function patch<K extends keyof AIConfig>(name: K, value: AIConfig[K]) {
-    abortTest();
-    setDraft(current => ({ ...current, [name]: value }));
-    setStatus({ text: '', kind: '' });
-  }
-  function switchProvider(provider: Provider) {
-    abortTest();
-    profiles.current[draft.provider] = { ...draft };
-    const next = profiles.current[provider] || startingProfile(provider);
-    setDraft({ ...next });
-    setRemember(remembers(provider, next.key));
-    setStatus({ text: '', kind: '' });
-    setReveal(false);
-  }
-  async function test() {
-    const controller = new AbortController();
-    abortTest();
-    request.current = controller;
-    setTesting(true);
-    setStatus({ text: '正在验证连接与鉴权…', kind: '' });
-    try {
-      await createClient(draft).testConnection({ signal: controller.signal });
-      if (!controller.signal.aborted)
-        setStatus({ text: connectedText(draft.provider), kind: 'success' });
-    } catch (error) {
-      if (!controller.signal.aborted)
-        setStatus({
-          text: redact(error instanceof Error ? error.message : error, draft.key),
-          kind: 'error',
-        });
-    } finally {
-      if (request.current === controller) {
-        request.current = null;
-        setTesting(false);
-      }
-    }
-  }
-  async function save(event: FormEvent) {
-    event.preventDefault();
-    if (saving) return;
-    try {
-      validateBaseUrl(draft.baseUrl);
-      if (/\s/.test(draft.key)) throw new Error('API Key 不能包含空白字符');
-      if (keychain) {
-        setSaving(true);
-        // The checkbox reflects what is stored: checked saves this key, unchecked forgets it.
-        if (remember && draft.key) {
-          if (rememberedKey(draft.provider) !== draft.key)
-            await rememberKey(draft.provider, draft.key);
-        } else if (rememberedKey(draft.provider)) await rememberKey(draft.provider, null);
-      }
-      profiles.current[draft.provider] = { ...draft };
-      for (const value of Object.values(profiles.current)) if (value) saveProfile(value);
-      saveProfile(draft);
-      onChange(draft);
-      onClose();
-    } catch (error) {
-      setStatus({
-        text: redact(error instanceof Error ? error.message : error, draft.key),
-        kind: 'error',
-      });
-    } finally {
-      setSaving(false);
-    }
-  }
-  const preset = PROVIDERS[draft.provider];
+
   return (
     <dialog
       ref={dialog}
@@ -175,99 +56,7 @@ export default function APISettings({
           </button>
         </header>
         <div className="fo-api-body">
-          <section className="fo-api-section">
-            <strong className="fo-api-section-title">01 / 供应商与连接</strong>
-            <div className="fo-api-field">
-              <label>供应商</label>
-              <Select
-                label="供应商"
-                value={draft.provider}
-                onChange={value => switchProvider(value as Provider)}
-                options={providerIds.map(id => ({ value: id, label: PROVIDERS[id].label }))}
-              />
-            </div>
-            <div className="fo-api-field">
-              <label htmlFor="api-base">Base URL</label>
-              <input
-                id="api-base"
-                type="url"
-                required
-                readOnly={draft.provider !== 'compatible'}
-                value={draft.baseUrl}
-                onChange={event => patch('baseUrl', event.target.value)}
-                placeholder="https://api.example.com/v1"
-              />
-              <small>
-                {draft.provider === 'compatible'
-                  ? '自定义接口由浏览器直连，供应商需要允许跨域。'
-                  : '通过帧外服务转发到供应商官方地址。'}
-              </small>
-            </div>
-            <div className="fo-api-field">
-              <div className="fo-api-label-row">
-                <label htmlFor="api-key">API Key</label>
-                <span className="fo-api-key-state">
-                  {draft.key
-                    ? remember && keychain
-                      ? '已填写 · 本机钥匙串'
-                      : '已填写 · 仅本页'
-                    : '未配置'}
-                </span>
-              </div>
-              <div className="fo-api-key-row">
-                <input
-                  ref={keyField}
-                  id="api-key"
-                  type={reveal ? 'text' : 'password'}
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={draft.key}
-                  onChange={event => patch('key', event.target.value)}
-                  placeholder="输入你的供应商密钥"
-                />
-                <button
-                  type="button"
-                  className="fo-api-reveal"
-                  aria-label={reveal ? '隐藏 API Key' : '显示 API Key'}
-                  aria-pressed={reveal}
-                  onClick={() => setReveal(value => !value)}
-                >
-                  {reveal ? '隐藏' : '显示'}
-                </button>
-              </div>
-              {keychain && (
-                <label className="fo-api-remember">
-                  <input
-                    type="checkbox"
-                    checked={remember}
-                    onChange={event => setRemember(event.target.checked)}
-                  />
-                  在本机钥匙串中记住此 Key
-                </label>
-              )}
-              {preset.keyUrl && (
-                <small>
-                  还没有 Key？
-                  <a
-                    href={preset.keyUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={event => {
-                      const desktop = desktopBridge();
-                      if (desktop) {
-                        event.preventDefault();
-                        void desktop.openProviderConsole(preset.keyUrl).catch(() => {});
-                      }
-                    }}
-                  >
-                    到{preset.label}控制台创建
-                    <Icon name="arrow-up-right" />
-                  </a>
-                  生成费用由供应商按次收取。
-                </small>
-              )}
-            </div>
-          </section>
+          <APIConnectionSection settings={settings} keyField={keyField} />
           <ModelSection draft={draft} patch={patch} />
           <div className="fo-api-connection">
             <button
@@ -285,27 +74,7 @@ export default function APISettings({
           </p>
         </div>
         <footer className="fo-api-footer">
-          <button
-            type="button"
-            className="fo-api-clear"
-            onClick={() => {
-              abortTest();
-              profiles.current = Object.fromEntries(
-                Object.entries(profiles.current).map(([id, value]) => [id, { ...value, key: '' }]),
-              );
-              setDraft(value => ({ ...value, key: '' }));
-              onChange({ ...config, key: '' });
-              setRemember(false);
-              if (keychain)
-                void Promise.all(
-                  providerIds.filter(rememberedKey).map(id => rememberKey(id, null)),
-                ).then(
-                  () => setStatus({ text: '已清除所有密钥，包括本机记住的', kind: '' }),
-                  () => setStatus({ text: '本机记住的密钥未能清除，请重试', kind: 'error' }),
-                );
-              else setStatus({ text: '已清除本页所有密钥', kind: '' });
-            }}
-          >
+          <button type="button" className="fo-api-clear" onClick={clearKeys}>
             {keychain ? '清除所有密钥' : '清除本页所有密钥'}
           </button>
           <button type="submit" className="fo-primary-button" disabled={saving}>
