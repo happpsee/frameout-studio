@@ -16,16 +16,15 @@ const OVERSIZED_FILES = [
   'packages/shared/src/ai-client.ts',
   'apps/web/src/shell/landing/Landing.tsx',
   'apps/web/src/core/Studio.tsx',
-  'apps/web/src/core/canvas/useCanvas.ts',
   'apps/web/src/core/generation/useGeneration.ts',
 ];
 /** Components and hooks whose main function is over the limit. Same rule: split, then remove. */
 const OVERSIZED_FUNCTIONS = [
   ...OVERSIZED_FILES,
+  'apps/web/src/core/canvas/useCanvas.ts',
   'apps/web/src/shell/settings/APISettings.tsx',
   'apps/web/src/core/film/ExportDialog.tsx',
   'apps/web/src/core/film/PreviewDialog.tsx',
-  'apps/web/src/ui/Select.tsx',
   'apps/web/src/core/film/Sequence.tsx',
   'apps/web/src/core/generation/WorkflowPanel.tsx',
   'apps/web/src/shell/landing/useLandingMotion.ts',
