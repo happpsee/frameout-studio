@@ -28,8 +28,14 @@ interface SelectionActionsProps {
   /** Steps a reference through 角色 / 场景 / 道具 / 风格 / unset. */
   onCycleRole?: () => void;
   onAddShot: () => void;
-  /** Puts a video's sound on the film's sound track. */
+  /** Puts a video's or an audio card's sound on the film's sound track. */
   onAddSound: () => void;
+  /** Makes an audio card from a video's sound. */
+  onExtractAudio: () => void;
+  /** Lays an audio card's sound under the whole film. */
+  onUseAsMusic: () => void;
+  /** Opens the dialog that cuts a piece out of a video into a new card. */
+  onTrim: () => void;
   onDownload: () => void;
   onRemove: () => void;
 }
@@ -50,6 +56,9 @@ export default function SelectionActions({
   onCycleRole,
   onAddShot,
   onAddSound,
+  onExtractAudio,
+  onUseAsMusic,
+  onTrim,
   onDownload,
   onRemove,
 }: SelectionActionsProps) {
@@ -57,6 +66,7 @@ export default function SelectionActions({
   const unavailable = waiting || card.missingMedia;
   // A failed image can only be retried or deleted.
   const failed = failedImage(card);
+  const audio = card.kind === 'audio';
   return (
     <div
       ref={barRef}
@@ -67,7 +77,7 @@ export default function SelectionActions({
       <span className="fo-selected-name" title={card.prompt}>
         {card.name}
       </span>
-      {!failed && (
+      {!failed && !audio && (
         <button
           type="button"
           className="fo-small-button"
@@ -116,7 +126,7 @@ export default function SelectionActions({
           </span>
         </button>
       )}
-      {!failed && (
+      {!failed && !audio && (
         <button
           type="button"
           className="fo-small-button fo-add-shot"
@@ -127,17 +137,15 @@ export default function SelectionActions({
           <span>{t('加入成片')}</span>
         </button>
       )}
-      {card.kind === 'video' && !failed && (
-        <button
-          type="button"
-          className="fo-small-button"
-          disabled={unavailable}
-          title={t('把这段视频的声音放到成片的音频轨上')}
-          onClick={onAddSound}
-        >
-          <Icon name="volume" />
-          <span>{t('取声音')}</span>
-        </button>
+      {!failed && (
+        <MediaButtons
+          card={card}
+          unavailable={Boolean(unavailable)}
+          onAddSound={onAddSound}
+          onUseAsMusic={onUseAsMusic}
+          onTrim={onTrim}
+          onExtractAudio={onExtractAudio}
+        />
       )}
       {card.provider && !failed && (
         <button
@@ -160,6 +168,75 @@ export default function SelectionActions({
         <Icon name="trash" />
       </button>
     </div>
+  );
+}
+
+/** What can be done with a card's sound and length: take its sound, use it as music, cut it. */
+function MediaButtons({
+  card,
+  unavailable,
+  onAddSound,
+  onUseAsMusic,
+  onTrim,
+  onExtractAudio,
+}: Pick<
+  SelectionActionsProps,
+  'card' | 'onAddSound' | 'onUseAsMusic' | 'onTrim' | 'onExtractAudio'
+> & {
+  unavailable: boolean;
+}) {
+  const audio = card.kind === 'audio';
+  return (
+    <>
+      {card.kind !== 'image' && (
+        <button
+          type="button"
+          className="fo-small-button"
+          disabled={unavailable}
+          title="把这段声音放到成片的音频轨上"
+          onClick={onAddSound}
+        >
+          <Icon name="volume" />
+          <span>{msg('取声音', 'Extract audio')}</span>
+        </button>
+      )}
+      {audio && (
+        <button
+          type="button"
+          className="fo-small-button"
+          disabled={unavailable}
+          title="铺满整部成片，短了自动重复，长了在结尾淡出"
+          onClick={onUseAsMusic}
+        >
+          <Icon name="film" />
+          <span>{msg('设为背景音乐', 'Use as background music')}</span>
+        </button>
+      )}
+      {card.kind === 'video' && (
+        <button
+          type="button"
+          className="fo-small-button"
+          disabled={unavailable}
+          title="选一段剪出来，做成一张新卡片；原视频不变"
+          onClick={onTrim}
+        >
+          <Icon name="film" />
+          <span>剪一段</span>
+        </button>
+      )}
+      {card.kind === 'video' && (
+        <button
+          type="button"
+          className="fo-small-button"
+          disabled={unavailable}
+          title="把这段视频的声音单独做成一张音频卡片"
+          onClick={onExtractAudio}
+        >
+          <Icon name="copy" />
+          <span>提取音频</span>
+        </button>
+      )}
+    </>
   );
 }
 

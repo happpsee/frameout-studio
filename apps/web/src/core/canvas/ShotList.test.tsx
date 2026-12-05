@@ -29,6 +29,7 @@ describe('ShotList', () => {
     const onLocate = vi.fn();
     render(
       <ShotList
+        update={vi.fn()}
         project={project({
           notes: [{ id: 'n1', x: 0, y: 0, kind: 'script', title: '第一集', text: '一\n二' }],
           cards: [

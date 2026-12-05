@@ -5,10 +5,13 @@ import { useWorkspace } from '../project/useWorkspace';
 import { useGeneration } from './useGeneration';
 import { useWorkflow } from './useWorkflow';
 import { createClient } from '@frameout/shared';
+import * as consistency from './consistency';
+import { quote } from './pricing';
 import { defaults } from '../../shell/settings/preferences';
 import { getMedia } from '../project/media-store';
 import { initialState, serializeProject } from '../project/project';
 import { createWorkflow } from './workflow';
+import { captureTemplate } from './workflow-templates';
 import { projectDataKeys } from '../project/projects';
 const TEST_PROJECT = 'test';
 const STORAGE_KEY = projectDataKeys(TEST_PROJECT).project;
@@ -58,12 +61,183 @@ beforeEach(() => {
   Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true });
 });
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   localStorage.clear();
   vi.restoreAllMocks();
 });
 
 describe('persisted creative workflow', () => {
+  it('keeps the quoted inputs for every paid submission when shared references change during a capped run', async () => {
+    vi.spyOn(consistency, 'encodeReference').mockResolvedValue('fixture-image');
+    const hook = harness();
+    act(() => hook.result.current.generation.setConfig(config));
+    act(() =>
+      hook.result.current.workspace.update(draft => {
+        draft.cards = ['a', 'b', 'c'].map(id => ({
+          id,
+          kind: 'image',
+          src: '/still.webp',
+          x: 0,
+          y: 0,
+          name: id,
+        }));
+      }),
+    );
+    act(() => hook.result.current.workflow.plan('first\nsecond', false));
+    const budget = 2 * quote(config, 'image', 0)!;
+    act(() => hook.result.current.workflow.setBudget(budget));
+    let first: (value: unknown) => void = () => {};
+    client.generateImage.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          first = resolve;
+        }),
+    );
+    await act(() => hook.result.current.workflow.start());
+    await waitFor(() => expect(client.generateImage).toHaveBeenCalledTimes(1));
+    act(() =>
+      hook.result.current.workspace.update(draft => {
+        draft.consistency = { notes: '', references: ['a', 'b', 'c'] };
+      }),
+    );
+    await act(async () =>
+      first({ src: 'https://media.example/first.png', provider: 'ark', model: config.imageModel }),
+    );
+    await waitFor(() =>
+      expect(hook.result.current.workspace.project.workflow?.status).toBe('completed'),
+    );
+    const submitted = client.generateImage.mock.calls.map(([request]) => request.references.length);
+    expect(submitted).toEqual([0, 0]);
+    expect(submitted.reduce((sum, n) => sum + quote(config, 'image', n)!, 0)).toBe(budget);
+  });
+  it('enforces a saved batch estimate cap before any generator or checkpoint starts', async () => {
+    const hook = harness();
+    act(() => hook.result.current.generation.setConfig(config));
+    act(() => hook.result.current.workflow.plan('wide shot', false));
+    act(() => hook.result.current.workflow.setBudget(0));
+    await act(async () => hook.result.current.workflow.start());
+    expect(createClient).not.toHaveBeenCalled();
+    expect(hook.result.current.workspace.project.workflow?.status).toBe('draft');
+    expect(hook.result.current.workspace.project.workflow?.checkpointId).toBeUndefined();
+    act(() => hook.result.current.workflow.setBudget(undefined));
+    await act(async () => hook.result.current.workflow.start());
+    await waitFor(() =>
+      expect(hook.result.current.workspace.project.workflow?.status).toBe('completed'),
+    );
+    expect(client.generateImage).toHaveBeenCalledTimes(1);
+  });
+  it('runs a template with the new project’s first frame and the saved video settings', async () => {
+    vi.useFakeTimers();
+    const source = initialState();
+    const frame = {
+      id: 'frame',
+      name: '旧角色',
+      kind: 'image' as const,
+      x: 0,
+      y: 0,
+      src: 'https://media.example/old.png',
+    };
+    source.cards = [
+      frame,
+      {
+        ...frame,
+        id: 'video',
+        name: '开场',
+        kind: 'video',
+        sourceId: frame.id,
+        provider: 'ark',
+        job: {
+          id: 'old-paid-task',
+          provider: 'ark',
+          status: 'succeeded',
+          prompt: '回头',
+          config: { ...config, duration: 8 },
+        },
+      },
+    ];
+    const template = captureTemplate('开场模板', source, ['video'], config);
+    const hook = harness();
+    act(() => {
+      hook.result.current.generation.setConfig(config);
+      hook.result.current.workspace.update(draft => {
+        draft.cards.push({ ...frame, id: 'replacement', src: 'https://media.example/new.png' });
+      });
+    });
+    act(() =>
+      hook.result.current.workflow.prepareTemplate(
+        template,
+        { [template.slots[0].id]: 'replacement' },
+        {},
+      ),
+    );
+    expect(client.submitVideo).not.toHaveBeenCalled();
+    await act(async () => hook.result.current.workflow.start());
+    await act(() => vi.advanceTimersByTimeAsync(3500));
+    expect(hook.result.current.workspace.project.workflow?.status).toBe('completed');
+    expect(client.submitVideo).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ reference: 'https://media.example/new.png' }),
+    );
+    expect(createClient).toHaveBeenCalledWith(expect.objectContaining({ duration: 8 }));
+    expect(hook.result.current.workspace.project.cards[1].sourceId).toBe('replacement');
+  });
+  it('previews without charging, pauses at a different endpoint, and resumes only the remaining step with its own key', async () => {
+    const secondConfig = {
+      ...defaults('compatible'),
+      baseUrl: 'https://second.example/v1',
+      key: 'only-for-second',
+    };
+    const project = initialState();
+    project.cards = [config, secondConfig].map((profile, i) => ({
+      id: 'old-' + i,
+      name: '镜头 ' + i,
+      prompt: '拍摄 ' + i,
+      provider: profile.provider,
+      generationConfig: profile,
+      x: 0,
+      y: 0,
+      kind: 'image',
+      src: 'https://media.example/old.png',
+    }));
+    const template = captureTemplate(
+      '双服务',
+      project,
+      project.cards.map(card => card.id),
+      config,
+    );
+    const first = harness();
+    act(() => first.result.current.generation.setConfig(config));
+    act(() => first.result.current.workflow.prepareTemplate(template, {}, {}));
+    expect(createClient).not.toHaveBeenCalled();
+    await act(async () => first.result.current.workflow.start());
+    await waitFor(() =>
+      expect(first.result.current.workspace.project.workflow?.status).toBe('paused'),
+    );
+    expect(vi.mocked(createClient).mock.calls.map(([cfg]) => cfg?.key)).toEqual([config.key]);
+    expect(first.result.current.workspace.project.workflow?.steps.map(step => step.status)).toEqual(
+      ['succeeded', 'queued'],
+    );
+    await act(async () => first.result.current.workspace.flush());
+    first.unmount();
+    const resumed = harness();
+    act(() =>
+      resumed.result.current.generation.setConfig({
+        ...secondConfig,
+        baseUrl: 'https://wrong.example/v1',
+      }),
+    );
+    await act(async () => resumed.result.current.workflow.start());
+    expect(createClient).toHaveBeenCalledTimes(1);
+    act(() => resumed.result.current.generation.setConfig(secondConfig));
+    await act(async () => resumed.result.current.workflow.start());
+    await waitFor(() =>
+      expect(resumed.result.current.workspace.project.workflow?.status).toBe('completed'),
+    );
+    expect(vi.mocked(createClient).mock.calls.map(([cfg]) => [cfg?.baseUrl, cfg?.key])).toEqual([
+      [config.baseUrl, config.key],
+      [secondConfig.baseUrl, secondConfig.key],
+    ]);
+  });
   it('reconciles a completed image saved before its step acknowledgement without resubmitting', async () => {
     const project = initialState();
     project.cards = [
@@ -94,15 +268,15 @@ describe('persisted creative workflow', () => {
     expect(client.submitVideo).not.toHaveBeenCalled();
   });
   it('executes a confirmed image-to-video plan with the generated image as its reference', async () => {
+    // The video is polled 3 s after it is submitted: the clock is moved on instead of waited for.
+    vi.useFakeTimers();
     const hook = harness();
     act(() => hook.result.current.generation.setConfig(config));
     act(() => hook.result.current.workflow.plan('穿过森林', true));
     expect(client.generateImage).not.toHaveBeenCalled();
     await act(async () => hook.result.current.workflow.start());
-    await waitFor(
-      () => expect(hook.result.current.workspace.project.workflow?.status).toBe('completed'),
-      { timeout: 4500 },
-    );
+    await act(() => vi.advanceTimersByTimeAsync(3500));
+    expect(hook.result.current.workspace.project.workflow?.status).toBe('completed');
     expect(client.generateImage).toHaveBeenCalledTimes(1);
     expect(client.submitVideo).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -122,20 +296,20 @@ describe('persisted creative workflow', () => {
         submitted = done;
       }),
     );
+    vi.useFakeTimers();
     const hook = harness();
     act(() => hook.result.current.generation.setConfig(config));
     act(() => hook.result.current.workflow.plan('镜头一', true));
     await act(async () => hook.result.current.workflow.start());
-    await waitFor(() => expect(client.submitVideo).toHaveBeenCalledTimes(1));
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(client.submitVideo).toHaveBeenCalledTimes(1);
     act(() => hook.result.current.workflow.pause());
     await act(async () => {
       submitted({ id: 'late-paid-task', status: 'queued' });
     });
     // The first poll comes 3 seconds after submitting.
-    await waitFor(
-      () => expect(hook.result.current.workspace.project.cards[1].job?.status).toBe('succeeded'),
-      { timeout: 4500 },
-    );
+    await act(() => vi.advanceTimersByTimeAsync(3500));
+    expect(hook.result.current.workspace.project.cards[1].job?.status).toBe('succeeded');
     expect(hook.result.current.workspace.project.cards[1].job?.id).toBe('late-paid-task');
     expect(hook.result.current.workspace.project.workflow?.status).toBe('paused');
     expect(client.submitVideo).toHaveBeenCalledTimes(1);

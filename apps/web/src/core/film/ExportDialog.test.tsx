@@ -18,6 +18,10 @@ const shots = [
   {
     card: { id: 'a', x: 0, y: 0, name: '镜头', src: 'blob:shot', kind: 'image' as const },
     duration: 3,
+    from: 0,
+    volume: 1,
+    fadeIn: 0,
+    fadeOut: 0,
   },
 ];
 let downloads: string[] = [];

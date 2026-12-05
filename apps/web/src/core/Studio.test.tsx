@@ -90,17 +90,21 @@ describe('React studio integration', () => {
       useLocale();
       return <Studio projectId={TEST_PROJECT} onClose={() => {}} />;
     }
-    const { container } = render(<Workspace />);
+    render(<Workspace />);
     const card = screen.getByRole('button', { name: '选择素材：穿过森林' });
     fireEvent.click(card);
     fireEvent.click(screen.getByRole('button', { name: '加入成片' }));
+    const shot = screen.getByRole('button', { name: '镜头 1：穿过森林' });
     fireEvent.click(screen.getByRole('button', { name: 'Switch to English' }));
     expect(screen.getByRole('button', { name: 'Select asset: 穿过森林' })).toBe(card);
     const film = screen.getByRole('region', { name: 'Film' });
     expect(within(film).getByText('1 shot · 00:04')).toBeTruthy();
+    expect(within(film).getByRole('button', { name: 'Shot 1: 穿过森林' })).toBe(shot);
+    expect(screen.getByRole('button', { name: 'Back up project' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '切换到简体中文' }));
     expect(screen.getByRole('button', { name: '选择素材：穿过森林' })).toBe(card);
-    expect(container.querySelectorAll('[data-sequence-id]')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: '镜头 1：穿过森林' })).toBe(shot);
+    expect(screen.getByRole('button', { name: '备份项目' })).toBeTruthy();
   });
   it('opens an empty workspace with upload and real generation options, including after a saved demo preference', () => {
     localStorage.setItem('frameout-generation-mode', 'demo');
@@ -131,17 +135,21 @@ describe('React studio integration', () => {
     fireEvent.click(screen.getByRole('button', { name: '加入成片' }));
     fireEvent.click(screen.getByRole('button', { name: '选择素材：光落下的地方' }));
     fireEvent.click(screen.getByRole('button', { name: '加入成片' }));
-    fireEvent.click(screen.getAllByRole('button', { name: '镜头前移' })[1]);
-    expect(container.querySelector('.fo-seq-item .fo-seq-detail > span')?.textContent).toBe(
-      '光落下的地方',
-    );
-    fireEvent.click(screen.getAllByRole('button', { name: '从成片移除' })[0]);
-    expect(container.querySelectorAll('.fo-seq-item')).toHaveLength(1);
+    const shots = () =>
+      screen
+        .getAllByRole('button', { name: /^镜头 \d：/ })
+        .map(item => item.getAttribute('aria-label'));
+    expect(shots()).toEqual(['镜头 1：穿过森林', '镜头 2：光落下的地方']);
+    // Pick the second shot and move it forward from the timeline's settings.
+    fireEvent.pointerDown(screen.getByRole('button', { name: '镜头 2：光落下的地方' }));
+    fireEvent.pointerUp(window);
+    fireEvent.click(screen.getByRole('button', { name: '镜头前移' }));
+    expect(shots()).toEqual(['镜头 1：光落下的地方', '镜头 2：穿过森林']);
+    fireEvent.click(screen.getByRole('button', { name: '从成片移除' }));
+    expect(shots()).toEqual(['镜头 1：穿过森林']);
     fireEvent.click(screen.getByRole('button', { name: '撤销' }));
-    expect(container.querySelectorAll('.fo-seq-item')).toHaveLength(2);
-    expect(container.querySelector('.fo-seq-item .fo-seq-detail > span')?.textContent).toBe(
-      '光落下的地方',
-    );
+    expect(shots()).toEqual(['镜头 1：光落下的地方', '镜头 2：穿过森林']);
+    expect(container.querySelector('.fo-film-timeline')).toBeTruthy();
   });
   it('sends a first generation without a key to the API settings and keeps the prompt', () => {
     render(<Studio projectId="test" onClose={vi.fn()} />);

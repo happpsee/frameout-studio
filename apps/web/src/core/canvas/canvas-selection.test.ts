@@ -31,4 +31,23 @@ describe('canvas selection helpers', () => {
     expect(draft.consistency?.references).toEqual(['c']);
     expect(draft.selected).toBeNull();
   });
+
+  it('keeps what a deleted generated card cost on the books', () => {
+    const paid: Card = { ...card('v', 0, 0), kind: 'video', provider: 'ark', duration: 6 };
+    paid.job = {
+      id: 'j',
+      provider: 'ark',
+      status: 'succeeded',
+      prompt: '',
+      config: {},
+    } as Card['job'];
+    const draft = {
+      cards: [paid, card('own', 0, 0)],
+      sequence: [],
+      selected: null,
+    } as unknown as ProjectState;
+    removeCards(draft, ['v', 'own']);
+    // 6 s at 720p; the imported card cost nothing.
+    expect(draft.discardedCost).toBe(9.06);
+  });
 });

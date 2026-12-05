@@ -635,9 +635,6 @@ html[data-desktop-platform='darwin']
 .is-desktop .fo-timeline-track {
   min-height: 80px;
 }
-.is-desktop .fo-seq-item {
-  height: 80px;
-}
 .is-desktop .fo-sequence-empty {
   min-height: 80px;
 }

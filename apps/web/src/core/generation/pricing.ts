@@ -1,6 +1,5 @@
 import { PROVIDERS } from '@frameout/shared';
-import type { AIConfig, Card } from '../../types';
-import { failedImage } from './failed-image';
+import type { AIConfig, Card, ProjectState } from '../../types';
 
 // Prices in yuan, from Volcano Ark's billing page (docs.volcengine.com/docs/82379/1544106),
 // updated there on 2026-11-17. Only what this app generates with by default is listed; any
@@ -82,7 +81,7 @@ export function quote(config: AIConfig, kind: 'image' | 'video', references = 0)
  * is still running, or was made with a model whose price is not listed.
  */
 export function estimateCost(card: Card): number | null {
-  if (card.provider !== 'ark' || failedImage(card) || card.missingMedia) return null;
+  if (card.provider !== 'ark' || card.missingMedia) return null;
   if (card.kind === 'video') {
     if (card.job?.status !== 'succeeded' || !card.duration) return null;
     return videoPrice({
@@ -109,5 +108,9 @@ export function projectCost(cards: Card[]) {
   for (const card of cards) total += estimateCost(card) ?? 0;
   return round(total);
 }
+
+/** Everything spent on the project: the cards on the canvas and the generated cards deleted since. */
+export const totalCost = (project: Pick<ProjectState, 'cards' | 'discardedCost'>) =>
+  round(projectCost(project.cards) + (project.discardedCost ?? 0));
 
 export const formatYuan = (yuan: number) => `¥${yuan.toFixed(2)}`;

@@ -2,6 +2,7 @@ import { msg } from '../../i18n';
 import { useEffect, useRef, type RefObject } from 'react';
 import type { AIConfig, ProjectState, UpdateProject } from '../../types';
 import { STEP_X } from '../canvas/canvas-layout';
+import { extractAudioCard, filmToCard, trimVideoCard } from '../canvas/derived-cards';
 import { AgentCommandError, setAgentHandler } from './agent-bridge';
 import { frameFile, viewCard } from './media-view';
 import { checkVideo } from './video-check';
@@ -63,10 +64,7 @@ export function useAgentCommands(options: Options) {
         case 'card_status':
           return cardStatus(projectRef.current, args.cardId);
         case 'get_project':
-          return {
-            version: projectVersion(projectRef.current),
-            ...projectSummary(projectRef.current),
-          };
+          return versionedSummary(projectRef.current);
         case 'edit_project': {
           const version = projectVersion(projectRef.current);
           if (args.version !== version)
@@ -85,6 +83,10 @@ export function useAgentCommands(options: Options) {
             target.sequence = draft.sequence;
             target.sounds = draft.sounds;
             target.consistency = draft.consistency;
+            // Optional parts are copied absent too: an edit may have taken them away.
+            target.music = draft.music;
+            target.subtitles = draft.subtitles;
+            target.discardedCost = draft.discardedCost;
           });
           toast(
             msg(
@@ -120,12 +122,42 @@ export function useAgentCommands(options: Options) {
             x !== undefined && y !== undefined ? { x, y } : undefined,
           );
           if (!ids.length)
-            throw new AgentCommandError(
-              'UNSUPPORTED_FILE',
-              msg('只能导入图片或视频', 'Only images and videos can be imported.'),
-            );
+            throw new AgentCommandError('UNSUPPORTED_FILE', '只能导入图片、视频或音频');
           toast(msg(`Claude 导入了「${file.name}」`, `Claude imported “${file.name}”.`));
           return { cardId: ids[0] };
+        }
+        case 'extract_audio': {
+          const source = card(args.cardId);
+          const id = await extractAudioCard(source, {
+            project: projectRef.current,
+            importFiles,
+            update,
+          }).catch(error => {
+            throw new AgentCommandError('FAILED', error instanceof Error ? error.message : '');
+          });
+          toast(`Claude 提取了「${source.name}」的音频`);
+          return { cardId: id };
+        }
+        case 'trim_video': {
+          const source = card(args.cardId);
+          const id = await trimVideoCard(
+            source,
+            { start: number(args.start) ?? 0, end: number(args.end) ?? source.duration ?? 0 },
+            { project: projectRef.current, importFiles, update },
+          ).catch(error => {
+            throw new AgentCommandError('FAILED', error instanceof Error ? error.message : '');
+          });
+          toast(`Claude 从「${source.name}」剪了一段`);
+          return { cardId: id };
+        }
+        case 'film_to_card': {
+          const id = await filmToCard({ project: projectRef.current, importFiles, update }).catch(
+            error => {
+              throw new AgentCommandError('FAILED', error instanceof Error ? error.message : '');
+            },
+          );
+          toast('Claude 把成片放回了画布');
+          return { cardId: id };
         }
         case 'extract_frame': {
           const source = card(args.cardId);
@@ -149,4 +181,8 @@ export function useAgentCommands(options: Options) {
       }
     }, options.projectId);
   }, [options.active, options.projectId]);
+}
+
+function versionedSummary(project: ProjectState) {
+  return { version: projectVersion(project), ...projectSummary(project) };
 }

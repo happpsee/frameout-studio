@@ -9,6 +9,8 @@ export const GENERATION_MODE_KEY = 'frameout-generation-mode';
 export const DESKTOP_INTRO_KEY = 'frameout-desktop-intro-v1';
 export const EXPORT_PREFERENCES_KEY = 'frameout-export-preferences-v1';
 export const THEME_KEY = 'frameout-theme';
+export const WORKFLOW_TEMPLATES_KEY = 'frameout-workflow-templates-v1';
+export const PRODUCTION_RULES_KEY = 'frameout-production-rules-v1';
 // Version snapshots change rarely, so they are stored apart from the frequently autosaved project.
 export const CHECKPOINTS_STORAGE_KEY = 'frameout-studio-checkpoints-v1';
 /** The project list (项目大厅). Each project's data lives under its own keys, see lib/projects.ts. */
@@ -24,6 +26,8 @@ const settings = [
   EXPORT_PREFERENCES_KEY,
   THEME_KEY,
   LOCALE_KEY,
+  WORKFLOW_TEMPLATES_KEY,
+  PRODUCTION_RULES_KEY,
 ];
 const desktopValues = new Map<string, string>();
 const loadedKeys = new Set<string>();

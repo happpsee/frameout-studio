@@ -23,20 +23,34 @@ import {
   type ExportAudio,
   type Overlay,
 } from './export-audio';
-import { soundsBetween } from './sound-clips';
+import { fadeGain, soundsBetween } from './sound-clips';
+import { drawSubtitles, subtitlesAt, type PlacedSubtitle } from './subtitle-style';
+import {
+  cutFrames,
+  frameOffsets,
+  fitRect,
+  objectPosition,
+  TONES,
+  type ExportSize,
+} from './export-geometry';
+
+export { fitRect, objectPosition, shotFrameTimes } from './export-geometry';
+import type { PlannedShot } from './film-plan';
 
 // Renders the sequence the way the preview shows it (same fit, crop and tone, videos
 // from their first frame, holding the last frame) and encodes it as an MP4 with WebCodecs.
 // Video shots keep their clip's own sound (see export-audio); image shots are silent.
 
-export type ExportShot = { card: Card; duration: number };
-export type ExportSize = { width: number; height: number };
+export type ExportShot = PlannedShot;
+export type { ExportSize };
 type ExportResult = { blob: Blob; audio: ExportAudio };
 export type { ExportAudio };
 type ExportOptions = ExportSize & {
   fps?: number;
   /** Sound placed on the film, each with the video it is taken from. */
   sounds?: { clip: SoundClip; card: Card }[];
+  /** Text burned into the picture, where it shows in the film. */
+  subtitles?: PlacedSubtitle[];
   signal?: AbortSignal;
   onProgress?: (fraction: number) => void;
 };
@@ -46,54 +60,6 @@ export class ExportError extends Error {
     super(message);
     this.name = 'ExportError';
   }
-}
-
-const TONES: Record<string, string> = {
-  cool: 'saturate(.65) hue-rotate(17deg) brightness(.91)',
-  warm: 'saturate(.85) sepia(.18) brightness(1.1)',
-};
-
-/** Frame start times (seconds, within the shot) for a shot of the given length. */
-export function shotFrameTimes(duration: number, fps: number): number[] {
-  return Array.from({ length: Math.max(1, Math.round(duration * fps)) }, (_, index) => index / fps);
-}
-
-/** Parses a CSS object-position such as "50% 20%" or "left top" into fractions. */
-export function objectPosition(value = ''): { x: number; y: number } {
-  const keywords: Record<string, number> = { left: 0, top: 0, center: 0.5, right: 1, bottom: 1 };
-  const parts = value.trim().split(/\s+/).filter(Boolean);
-  const parse = (part: string | undefined) => {
-    if (!part) return 0.5;
-    if (part in keywords) return keywords[part];
-    const percent = /^(-?\d+(?:\.\d+)?)%$/.exec(part);
-    if (percent) return Number(percent[1]) / 100;
-    return part === '0' ? 0 : 0.5;
-  };
-  // A single vertical keyword ("top") applies to y; anything else reads x first.
-  if (parts.length === 1 && (parts[0] === 'top' || parts[0] === 'bottom'))
-    return { x: 0.5, y: parse(parts[0]) };
-  return { x: parse(parts[0]), y: parse(parts[1]) };
-}
-
-/** Destination rectangle for CSS object-fit contain/cover with an object-position. */
-export function fitRect(
-  source: ExportSize,
-  target: ExportSize,
-  fit: 'contain' | 'cover',
-  position = { x: 0.5, y: 0.5 },
-) {
-  const scale =
-    fit === 'contain'
-      ? Math.min(target.width / source.width, target.height / source.height)
-      : Math.max(target.width / source.width, target.height / source.height);
-  const width = source.width * scale;
-  const height = source.height * scale;
-  return {
-    x: (target.width - width) * position.x,
-    y: (target.height - height) * position.y,
-    width,
-    height,
-  };
 }
 
 type Prepared =
@@ -200,6 +166,10 @@ function soundOverlays(
       length: part.length,
       mode: part.clip.mode,
       volume: part.clip.volume,
+      into: part.into,
+      clipLength: part.clip.length,
+      fadeIn: part.clip.fadeIn ?? 0,
+      fadeOut: part.clip.fadeOut ?? 0,
     };
   });
 }
@@ -261,9 +231,107 @@ function preparationError(unreadable: string[], undecodable: string[]): ExportEr
   return new ExportError(msg(reasons.join('；') + '。', reasons.join(' ')));
 }
 
+/**
+ * Draws each shot's frames onto the canvas and hands them to the encoder, fading toward black
+ * where the shot fades. `written` counts the frames so far, which the sound follows.
+ */
+function frameWriter({
+  shots,
+  subtitles,
+  canvas,
+  source,
+  fps,
+  signal,
+  onProgress,
+}: {
+  shots: ExportShot[];
+  subtitles: PlacedSubtitle[];
+  canvas: HTMLCanvasElement;
+  source: CanvasSource;
+  fps: number;
+  signal?: AbortSignal;
+  onProgress?: (fraction: number) => void;
+}) {
+  const { width, height } = canvas;
+  const context = canvas.getContext('2d')!;
+  const cuts = cutFrames(shots, fps);
+  const total = cuts.at(-1)?.end ?? 0;
+  let written = 0;
+
+  /** Draws a frame over black; `alpha` below 1 fades it toward black. */
+  const draw = (image: CanvasImageSource, size: ExportSize, card: Card, alpha = 1) => {
+    context.filter = 'none';
+    context.globalAlpha = 1;
+    context.fillStyle = '#000';
+    context.fillRect(0, 0, width, height);
+    context.filter = TONES[card.tone ?? ''] ?? 'none';
+    context.globalAlpha = alpha;
+    const rect = fitRect(
+      size,
+      { width, height },
+      card.provider ? 'contain' : 'cover',
+      objectPosition(card.crop),
+    );
+    context.drawImage(image, rect.x, rect.y, rect.width, rect.height);
+  };
+  const add = async () => {
+    if (signal?.aborted)
+      throw new DOMException(msg('已取消导出', 'Export cancelled'), 'AbortError');
+    drawSubtitles(context, subtitlesAt(subtitles, written / fps), width, height);
+    await source.add(written / fps, 1 / fps);
+    written++;
+    if (written % 10 === 0 || written === total) onProgress?.(written / total);
+  };
+
+  const frames = async (item: Prepared, cutIndex: number) => {
+    const cut = cuts[cutIndex];
+    const times = frameOffsets(cut.end - cut.start, fps);
+    const fade = { length: item.shot.duration, ...item.shot };
+    const alpha = (index: number) => fadeGain(fade, times[index]);
+    if (item.kind === 'image') {
+      for (let index = 0; index < times.length; index++) {
+        draw(item.bitmap, item.bitmap, item.shot.card, alpha(index));
+        await add();
+      }
+      return;
+    }
+    let index = 0;
+    // From where the shot starts in its clip; past the clip's end the last frame is held, as in the preview.
+    const clipTimes = times.map(time => Math.min(item.shot.from + time, item.last));
+    if (!item.track) {
+      for await (const video of elementFrames(item.blob, clipTimes)) {
+        draw(
+          video,
+          { width: video.videoWidth, height: video.videoHeight },
+          item.shot.card,
+          alpha(index++),
+        );
+        await add();
+      }
+      return;
+    }
+    const sink = new CanvasSink(item.track, { poolSize: 2 });
+    let previous: HTMLCanvasElement | OffscreenCanvas | null = null;
+    for await (const frame of sink.canvasesAtTimestamps(clipTimes)) {
+      const image: HTMLCanvasElement | OffscreenCanvas | null = frame?.canvas ?? previous;
+      if (image) {
+        draw(image, image, item.shot.card, alpha(index));
+        previous = image;
+      } else {
+        context.fillStyle = '#000';
+        context.fillRect(0, 0, width, height);
+      }
+      index++;
+      await add();
+    }
+  };
+
+  return { frames, written: () => written };
+}
+
 export async function exportSequence(
   shots: ExportShot[],
-  { width, height, fps = 30, signal, onProgress, sounds = [] }: ExportOptions,
+  { width, height, fps = 30, signal, onProgress, sounds = [], subtitles = [] }: ExportOptions,
 ): Promise<ExportResult> {
   if (!shots.length) throw new ExportError(t('成片里还没有可导出的镜头'));
   if (!exportSupported())
@@ -312,87 +380,42 @@ export async function exportSequence(
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const context = canvas.getContext('2d')!;
   const output = new Output({
     format: new Mp4OutputFormat({ fastStart: 'in-memory' }),
     target: new BufferTarget(),
   });
   const source = new CanvasSource(canvas, { codec, bitrate: QUALITY_HIGH, keyFrameInterval: 2 });
   output.addVideoTrack(source, { frameRate: fps });
-  const total = shots.reduce((sum, shot) => sum + shotFrameTimes(shot.duration, fps).length, 0);
-  let written = 0;
-
-  const draw = (image: CanvasImageSource, size: ExportSize, card: Card) => {
-    context.filter = 'none';
-    context.fillStyle = '#000';
-    context.fillRect(0, 0, width, height);
-    context.filter = TONES[card.tone ?? ''] ?? 'none';
-    const rect = fitRect(
-      size,
-      { width, height },
-      card.provider ? 'contain' : 'cover',
-      objectPosition(card.crop),
-    );
-    context.drawImage(image, rect.x, rect.y, rect.width, rect.height);
-  };
-  const add = async () => {
-    if (signal?.aborted) throw new DOMException(t('已取消导出'), 'AbortError');
-    await source.add(written / fps, 1 / fps);
-    written++;
-    if (written % 10 === 0 || written === total) onProgress?.(written / total);
-  };
-
-  const frames = async (item: Prepared) => {
-    const times = shotFrameTimes(item.shot.duration, fps);
-    if (item.kind === 'image') {
-      for (const _ of times) {
-        draw(item.bitmap, item.bitmap, item.shot.card);
-        await add();
-      }
-      return;
-    }
-    // Past the clip's end the last frame is held, as in the preview.
-    const clipTimes = times.map(time => Math.min(time, item.last));
-    if (!item.track) {
-      for await (const video of elementFrames(item.blob, clipTimes)) {
-        draw(video, { width: video.videoWidth, height: video.videoHeight }, item.shot.card);
-        await add();
-      }
-      return;
-    }
-    const sink = new CanvasSink(item.track, { poolSize: 2 });
-    let previous: HTMLCanvasElement | OffscreenCanvas | null = null;
-    for await (const frame of sink.canvasesAtTimestamps(clipTimes)) {
-      const image: HTMLCanvasElement | OffscreenCanvas | null = frame?.canvas ?? previous;
-      if (image) {
-        draw(image, image, item.shot.card);
-        previous = image;
-      } else {
-        context.fillStyle = '#000';
-        context.fillRect(0, 0, width, height);
-      }
-      await add();
-    }
-  };
-
+  const writer = frameWriter({ shots, subtitles, canvas, source, fps, signal, onProgress });
   try {
     const { audio, kind: audioKind } = await SequenceAudio.attach(output, [
       ...prepared.map(item => (item.kind === 'video' ? item.sound : 'none')),
       ...[...soundSources.values()].map(source => source.sound),
     ]);
     await output.start();
-    for (const item of prepared) {
-      const start = written / fps;
-      await frames(item);
+    for (const [index, item] of prepared.entries()) {
+      const start = writer.written() / fps;
+      await writer.frames(item, index);
       // The shot's sound follows its frames and spans exactly them.
       await audio?.write(
         item.kind === 'video'
-          ? { name: item.shot.card.name, track: item.audio, sound: item.sound }
+          ? {
+              name: item.shot.card.name,
+              track: item.audio,
+              sound: item.sound,
+              from: item.shot.from,
+              volume: item.shot.volume,
+              fade: {
+                length: item.shot.duration,
+                fadeIn: item.shot.fadeIn,
+                fadeOut: item.shot.fadeOut,
+              },
+            }
           : { name: item.shot.card.name, track: null, sound: 'none' },
         start,
-        written / fps,
+        writer.written() / fps,
         signal,
-        soundOverlays(sounds, soundSources, start, written / fps),
+        soundOverlays(sounds, soundSources, start, writer.written() / fps),
       );
     }
     await output.finalize();

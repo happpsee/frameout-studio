@@ -4,6 +4,7 @@ import type { RefObject } from 'react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import Icon from '../../ui/Icon';
 import ThemeToggle from '../misc/ThemeToggle';
+import RestoreProjectButton from './RestoreProjectButton';
 import { isApplePlatform } from './format';
 
 interface LobbyHeaderProps {
@@ -11,6 +12,7 @@ interface LobbyHeaderProps {
   onQueryChange: (query: string) => void;
   searchRef: RefObject<HTMLInputElement | null>;
   deletedCount: number;
+  onOpenProject: (id: string) => void;
   onShowIntro: () => void;
   onShowTrash: () => void;
 }
@@ -37,6 +39,7 @@ export default function LobbyHeader({
   onQueryChange,
   searchRef,
   deletedCount,
+  onOpenProject,
   onShowIntro,
   onShowTrash,
 }: LobbyHeaderProps) {
@@ -50,7 +53,8 @@ export default function LobbyHeader({
           F<span>↗</span>
         </span>
         <span className="fo-lobby-brand-word">
-          FRAMEOUT{locale === 'zh-CN' && <span className="fo-brand-zh">帧外</span>}
+          FRAMEOUT
+          {locale === 'zh-CN' && <span className="fo-brand-zh">{msg('帧外', 'FRAMEOUT')}</span>}
         </span>
       </div>
       <div className="fo-lobby-search" role="search">
@@ -76,6 +80,7 @@ export default function LobbyHeader({
         {!query && <kbd aria-hidden="true">{shortcut}</kbd>}
       </div>
       <nav className="fo-lobby-actions" aria-label={msg('大厅操作', 'Project actions')}>
+        <RestoreProjectButton onOpenProject={onOpenProject} />
         <button type="button" className="fo-text-button fo-lobby-intro" onClick={onShowIntro}>
           {msg('产品介绍', 'Product tour')}
         </button>

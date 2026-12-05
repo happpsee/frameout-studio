@@ -18,6 +18,8 @@ function displayCardLabel(label?: string) {
   return stock ? t(stock) : generationLabel(label);
 }
 
+const ICONS = { image: 'image', video: 'film', audio: 'volume' } as const;
+const KINDS = { image: '画面', video: '本地视频', audio: '音频' };
 export const pending = (card?: Card) => Boolean(card?.job && card.job.status !== 'succeeded');
 const statuses: Record<string, EditorMessage> = {
   submitting: '正在提交',
@@ -79,23 +81,29 @@ export const CanvasCard = memo(function CanvasCard({
     >
       <div className="fo-card-top">
         <span>
-          <Icon name={card.kind === 'video' ? 'film' : 'image'} />
+          <Icon name={ICONS[card.kind]} />
           {failed
             ? label
             : pending(card)
               ? t('视频任务')
               : card.missingMedia
-                ? t('素材需重新导入')
-                : (label ?? (card.kind === 'video' ? t('本地视频') : t('画面')))}
+                ? msg('素材需重新导入', 'Reimport required')
+                : (label ??
+                  msg(
+                    KINDS[card.kind],
+                    { image: 'Image', video: 'Local video', audio: 'Audio' }[card.kind],
+                  ))}
         </span>
         <span>
           {pending(card)
             ? videoStatus(card)
-            : card.kind === 'video'
-              ? card.duration
+            : card.kind === 'image'
+              ? (card.size ?? card.ratio ?? '16:9')
+              : card.duration
                 ? `${Math.round(card.duration * 100) / 100} SEC`
-                : t('视频')
-              : (card.size ?? card.ratio ?? '16:9')}
+                : card.kind === 'audio'
+                  ? msg('音频', 'Audio')
+                  : msg('视频', 'Video')}
           {cost !== null && (
             <b className="fo-card-cost" title={t('按火山方舟价目表估算，以控制台账单为准')}>
               {' · ≈'}
@@ -123,7 +131,7 @@ export const CanvasCard = memo(function CanvasCard({
               original={original}
               onDuration={duration => onDuration(card, duration)}
             />
-            <span className="fo-media-marker">{card.kind === 'video' ? '▶' : '+'}</span>
+            <span className="fo-media-marker">{card.kind === 'image' ? '+' : '▶'}</span>
           </>
         )}
         {pending(card) && !failed && <span className="fo-job-status">{videoStatus(card)}</span>}

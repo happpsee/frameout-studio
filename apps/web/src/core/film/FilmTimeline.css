@@ -1,0 +1,399 @@
+/* The film timeline under the canvas: tools, then lanes to scale, then the numbers. */
+.fo-timeline:has(.fo-film-timeline),
+.is-desktop .fo-timeline:has(.fo-film-timeline) {
+  height: auto;
+  min-height: 0;
+}
+.fo-film-timeline {
+  --fo-timeline-pick: #e8c547;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  outline: none;
+  font-size: var(--fo-t-xs);
+  color: var(--fo-text-4);
+}
+.fo-timeline-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.fo-timeline-tools button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--fo-line-2);
+  border-radius: var(--fo-radius-s);
+  background: transparent;
+  color: var(--fo-text-3);
+}
+.fo-timeline-tools button svg {
+  width: 12px;
+  height: 12px;
+}
+.fo-timeline-tools button[aria-pressed='true'] {
+  background: var(--fo-lime);
+  color: var(--fo-on-lime);
+}
+.fo-timeline-clock {
+  margin-left: 6px;
+  font-family: 'Courier New', monospace;
+  color: var(--fo-text-5);
+}
+.fo-timeline-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.fo-timeline-zoom input {
+  width: 90px;
+}
+.fo-timeline-body {
+  display: flex;
+  gap: 10px;
+  min-height: 0;
+}
+.fo-timeline-area {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.fo-timeline-content {
+  position: relative;
+  padding: 0 12px 4px;
+  cursor: text;
+}
+.fo-ruler {
+  position: relative;
+  height: 14px;
+  color: var(--fo-text-dim);
+}
+.fo-ruler span {
+  position: absolute;
+  top: 0;
+  padding-left: 3px;
+  border-left: 1px solid var(--fo-line-3);
+  line-height: 12px;
+  font-size: 10px;
+}
+.fo-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: #ff5a4f;
+  z-index: 200;
+  pointer-events: none;
+}
+.fo-lane-name {
+  position: sticky;
+  left: 0;
+  width: max-content;
+  margin-top: 3px;
+  font-size: 10px;
+  line-height: 12px;
+  color: var(--fo-text-dim);
+}
+.fo-lane {
+  position: relative;
+  height: 22px;
+  border-radius: var(--fo-radius-s);
+  background: var(--fo-pressed);
+}
+.fo-lane[aria-label='画面轨'] {
+  height: 36px;
+}
+.fo-lane-empty {
+  position: sticky;
+  left: 0;
+  padding: 0 8px;
+  line-height: 22px;
+  color: var(--fo-text-dim);
+}
+.fo-shot-clip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  overflow: hidden;
+  border-radius: 4px;
+  outline: 1px solid var(--fo-panel-deep);
+  outline-offset: -1px;
+  background-color: var(--fo-card);
+  background-repeat: repeat-x;
+  background-size: auto 100%;
+  cursor: grab;
+  touch-action: none;
+}
+.fo-shot-clip.is-picked {
+  outline: 2px solid var(--fo-timeline-pick);
+  z-index: 2;
+}
+.fo-shot-clip.is-lifted {
+  opacity: 0.75;
+  z-index: 3;
+  cursor: grabbing;
+}
+.fo-shot-label {
+  position: absolute;
+  z-index: 1;
+  left: 3px;
+  top: 3px;
+  min-width: 14px;
+  padding: 0 3px;
+  border: 0;
+  border-radius: 3px;
+  background: #000a;
+  color: #fff;
+  font-size: 10px;
+  line-height: 14px;
+}
+.fo-shot-frames {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+  pointer-events: none;
+}
+.fo-shot-still {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: repeating-linear-gradient(45deg, #e8c54777 0 3px, transparent 3px 7px);
+  pointer-events: none;
+}
+.fo-shot-hold {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  background: repeating-linear-gradient(90deg, #0008 0 2px, transparent 2px 6px);
+  pointer-events: none;
+}
+.fo-trim-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  background: var(--fo-timeline-pick);
+  cursor: ew-resize;
+}
+.fo-trim-handle.is-start {
+  left: 0;
+}
+.fo-trim-handle.is-end {
+  right: 0;
+}
+.fo-wave {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  overflow: hidden;
+  border-left: 1px solid var(--fo-panel-deep);
+  background: #22302b;
+  pointer-events: none;
+}
+.fo-wave svg {
+  width: 100%;
+  height: 100%;
+}
+.fo-wave path {
+  stroke: #6f9a88;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+.fo-wave span {
+  position: absolute;
+  left: 4px;
+  top: 3px;
+  color: var(--fo-text-3);
+  font-size: 10px;
+}
+.fo-sound-block {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  min-width: 4px;
+  padding: 0 6px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 4px;
+  background: #3b4f6e;
+  color: #dfe8f5;
+  font-size: 10px;
+  text-align: left;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: grab;
+  touch-action: none;
+}
+.fo-sound-block.is-replace {
+  background: #5a4a8a;
+}
+.fo-sound-block.is-music {
+  background: #2f4a63;
+  border-left: 1px solid #12202c;
+}
+.fo-fade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+.fo-fade.is-in {
+  left: 0;
+  background: linear-gradient(90deg, var(--fo-panel-deep), transparent);
+}
+.fo-fade.is-out {
+  right: 0;
+  background: linear-gradient(270deg, var(--fo-panel-deep), transparent);
+}
+.fo-sound-block.is-picked {
+  outline: 2px solid var(--fo-timeline-pick);
+}
+.fo-inspector {
+  width: 210px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  border: 1px solid var(--fo-line-2);
+  border-radius: var(--fo-radius-s);
+  background: var(--fo-panel-alt);
+}
+.fo-inspector.is-empty {
+  color: var(--fo-text-dim);
+  line-height: 1.6;
+}
+.fo-inspector strong {
+  overflow: hidden;
+  font-weight: 500;
+  color: var(--fo-text-1);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.fo-inspector-note {
+  color: var(--fo-text-dim);
+}
+.fo-shot-takes {
+  display: grid;
+  gap: 5px;
+  padding: 5px 0;
+  border-block: 1px solid var(--fo-line-2);
+}
+.fo-shot-takes select {
+  flex: 1;
+  min-width: 0;
+  max-width: 135px;
+  padding: 2px 4px;
+  background: var(--fo-field);
+  color: var(--fo-text-1);
+  border: 1px solid var(--fo-line-2);
+  border-radius: 4px;
+  font: inherit;
+}
+.fo-inspector-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.fo-inspector-field input[type='number'] {
+  width: 64px;
+  height: 22px;
+  padding: 0 4px;
+  border: 1px solid var(--fo-line-2);
+  border-radius: 4px;
+  background: var(--fo-field);
+  color: var(--fo-text-1);
+}
+.fo-inspector-field input[type='range'] {
+  width: 90px;
+}
+.fo-inspector-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.fo-inspector button,
+.fo-inspector-row button {
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--fo-line-2);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fo-text-3);
+}
+.fo-inspector button[aria-pressed='true'] {
+  background: var(--fo-lime);
+  color: var(--fo-on-lime);
+}
+.fo-inspector button svg {
+  width: 12px;
+  height: 12px;
+}
+.fo-inspector .fo-inspector-fix {
+  border-color: var(--fo-timeline-pick);
+  color: var(--fo-timeline-pick);
+}
+.fo-inspector-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fo-sound-block.is-subtitle {
+  background: #3d3d3d;
+  color: var(--fo-text-1);
+}
+.fo-subtitle-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.fo-subtitle-head button {
+  height: 16px;
+  padding: 0 6px;
+  border: 1px solid var(--fo-line-2);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fo-text-4);
+  font-size: 10px;
+}
+.fo-subtitle-text {
+  width: 100%;
+  resize: vertical;
+  padding: 4px 6px;
+  border: 1px solid var(--fo-line-2);
+  border-radius: 4px;
+  background: var(--fo-field);
+  color: var(--fo-text-1);
+  font: inherit;
+}
+
+/* Subtitles over the preview: the picture is a size container so they scale with it. */
+.fo-preview-screen {
+  container-type: size;
+}
+.fo-preview-subtitle {
+  position: absolute;
+  left: 7%;
+  right: 7%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-weight: 500;
+  line-height: 1.3;
+  color: #fff;
+  text-align: center;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 0.18em rgba(0, 0, 0, 0.85);
+  pointer-events: none;
+  z-index: 1;
+}

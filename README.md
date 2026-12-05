@@ -10,11 +10,11 @@ FRAMEOUT is a local-first AI video editor. Generate images and video clips with 
 
 ![Shot cards arranged on the FRAMEOUT canvas](.github/images/en/canvas.webp)
 
-*Compare shots side by side on the canvas.*
+_Compare shots side by side on the canvas._
 
 ![A shot in the film preview with a scrubber and playback controls](.github/images/en/film-preview.webp)
 
-*Play the sequence or scrub to a moment before exporting.*
+_Play the sequence or scrub to a moment before exporting._
 
 ## Run the web app
 
@@ -26,10 +26,10 @@ pnpm install --frozen-lockfile
 
 Start the Express backend in one terminal and the Vite frontend in another.
 
-| Terminal | Command | Local address |
-| --- | --- | --- |
-| Backend | `pnpm dev:server` | http://127.0.0.1:8000 |
-| Frontend | `pnpm dev:web` | http://127.0.0.1:5173 |
+| Terminal | Command           | Local address         |
+| -------- | ----------------- | --------------------- |
+| Backend  | `pnpm dev:server` | http://127.0.0.1:8000 |
+| Frontend | `pnpm dev:web`    | http://127.0.0.1:5173 |
 
 Open the frontend and choose **API settings** to enter your key. Use a current version of Chrome or Edge for MP4 export, which requires WebCodecs.
 
@@ -43,13 +43,22 @@ pnpm build:desktop
 
 On macOS, open the resulting `帧外.app`. On Windows x64, run `FRAMEOUT.exe` in `apps/desktop/release/帧外-win32-x64/`. Keep all files in that directory together. You can also download the `FRAMEOUT-windows-x64` artifact from a successful [Windows desktop build](https://github.com/happpsee/frameout-studio/actions/workflows/windows-desktop.yml) and extract it before running the app. Windows stores your projects in `%APPDATA%\FRAMEOUT\` and protects remembered keys with DPAPI.
 
+## Production and review
+
+- Open **Shot plan** to split a script into episodes and shots, edit lighting, camera direction and dialogue, compare drafts, or reuse a generation workflow. You can check inputs and set an estimated batch budget before submitting.
+- Open **Project assets** to reuse local assets, import from an Eagle library, sketch or mark up a frame, split a storyboard grid, and preview camera angles. Director chat can annotate selected images with a compatible vision model.
+- Use the timeline to compare takes, trim and mix audio, record narration, and exchange SRT subtitles. Desktop transcription uses a local Whisper model. The editing package includes a Shotcut project and source media.
+- After exporting an MP4, download the screening package to collect offline feedback by shot. Import the returned comments into the project, then resolve them from the timeline or the project list.
+- Back up the complete project as a `.frameout` file. The project list can restore the backup on another device and import supported Tapnow Studio and BeefTV interchange JSON files.
+- Desktop batch upscaling uses a local ComfyUI instance. Short H.264 clips also require FFmpeg and ffprobe. FFmpeg can repair a fixed region containing burned-in subtitles and keep the source clip available.
+
 ## Generation providers
 
-| Provider | Image generation | Video generation | Reference images |
-| --- | --- | --- | --- |
-| OpenAI | Yes | No | Yes |
-| Volcengine Ark (火山方舟) | Yes | Yes | Yes |
-| Custom compatible service (experimental) | Yes | Yes | No |
+| Provider                                 | Image generation | Video generation | Reference images |
+| ---------------------------------------- | ---------------- | ---------------- | ---------------- |
+| OpenAI                                   | Yes              | No               | Yes              |
+| Volcengine Ark (火山方舟)                | Yes              | Yes              | Yes              |
+| Custom compatible service (experimental) | Yes              | Yes              | No               |
 
 The backend forwards OpenAI and Ark requests to their official endpoints. For a custom service, the browser connects directly and the service must allow cross-origin requests. Available models depend on your provider account.
 

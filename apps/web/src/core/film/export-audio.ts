@@ -9,6 +9,7 @@ import {
   type Output,
 } from 'mediabunny';
 import { exportAudioSupported } from './export-support';
+import { fadeGain } from './sound-clips';
 
 // The exported sound track: each video shot keeps its clip's own sound from the clip's start,
 // cut to the shot's length; image shots, and the held last frame past a clip's end, are silent.
@@ -122,7 +123,49 @@ export type Overlay = {
   length: number;
   mode: 'replace' | 'mix';
   volume: number;
+  /** How far into its clip this part starts, the clip's length and fades, for the fades. */
+  into?: number;
+  clipLength?: number;
+  fadeIn?: number;
+  fadeOut?: number;
 };
+
+/** A sound clip's samples placed on a shot: `count` frames from frame `at`; null when unreadable. */
+type Laid = {
+  at: number;
+  count: number;
+  replace: boolean;
+  volume: number;
+  channels: Float32Array[] | null;
+  /** Fades over the whole clip: frame `i` here is `into + i / rate` seconds into it. */
+  fade?: { into: number; length: number; fadeIn: number; fadeOut: number; rate: number };
+};
+
+const channelsOf = (buffer: AudioBuffer) =>
+  Array.from({ length: buffer.numberOfChannels }, (_, channel) => buffer.getChannelData(channel));
+
+/**
+ * Lays sound clips over a shot's own sound, in place. A replacing clip silences the shot's own
+ * sound under it and nothing else: music mixed over the same stretch keeps playing.
+ */
+export function layOver(own: Float32Array[], clips: Laid[]) {
+  for (const clip of clips)
+    if (clip.replace) for (const channel of own) channel.fill(0, clip.at, clip.at + clip.count);
+  for (const clip of clips)
+    clip.channels?.forEach((source, channel) => {
+      const target = own[channel];
+      const fade = clip.fade;
+      for (let i = 0; i < clip.count; i++) {
+        const gain = fade
+          ? fadeGain(
+              { length: fade.length, fadeIn: fade.fadeIn, fadeOut: fade.fadeOut },
+              fade.into + i / fade.rate,
+            )
+          : 1;
+        target[clip.at + i] += source[i] * clip.volume * gain;
+      }
+    });
+}
 
 /** Writes the sound track shot by shot, in step with the video frames. */
 export class SequenceAudio {
@@ -156,7 +199,16 @@ export class SequenceAudio {
    * with the film's sound clips that fall there replacing or mixing over it.
    */
   async write(
-    shot: { name: string; track: InputAudioTrack | null; sound: ClipSound },
+    shot: {
+      name: string;
+      track: InputAudioTrack | null;
+      sound: ClipSound;
+      /** Where in its clip the shot starts, and how loud its own sound plays. */
+      from?: number;
+      volume?: number;
+      /** The shot's fades, which its own sound follows. */
+      fade?: { length: number; fadeIn: number; fadeOut: number };
+    },
     start: number,
     end: number,
     signal?: AbortSignal,
@@ -165,32 +217,49 @@ export class SequenceAudio {
     const frames = framesBetween(start, end);
     if (!frames) return;
     let buffer: AudioBuffer | null = null;
-    if (shot.track && shot.sound === 'ok') buffer = await this.render(shot.track, frames, signal);
+    if (shot.track && shot.sound === 'ok') {
+      buffer = await this.render(shot.track, frames, signal, shot.from);
+      const volume = shot.volume ?? 1;
+      const fade = shot.fade && (shot.fade.fadeIn || shot.fade.fadeOut) ? shot.fade : null;
+      if (buffer && (volume !== 1 || fade))
+        for (const channel of channelsOf(buffer))
+          for (let i = 0; i < channel.length; i++)
+            channel[i] *= volume * (fade ? fadeGain(fade, i / AUDIO_RATE) : 1);
+    }
     if (!buffer && shot.sound !== 'none') this.silent.push(shot.name);
     buffer ??= new AudioBuffer({
       length: frames,
       numberOfChannels: AUDIO_CHANNELS,
       sampleRate: AUDIO_RATE,
     });
+    const laid: Laid[] = [];
     for (const overlay of overlays) {
       const at = framesBetween(0, overlay.offset);
       const count = Math.min(framesBetween(0, overlay.length), frames - at);
       if (count <= 0) continue;
-      if (overlay.mode === 'replace')
-        for (let channel = 0; channel < AUDIO_CHANNELS; channel++)
-          buffer.getChannelData(channel).fill(0, at, at + count);
       const sound =
         overlay.track && (await this.render(overlay.track, count, signal, overlay.from));
-      if (!sound) {
-        if (!this.silent.includes(overlay.name)) this.silent.push(overlay.name);
-        continue;
-      }
-      for (let channel = 0; channel < AUDIO_CHANNELS; channel++) {
-        const target = buffer.getChannelData(channel);
-        const source = sound.getChannelData(channel);
-        for (let i = 0; i < count; i++) target[at + i] += source[i] * overlay.volume;
-      }
+      if (!sound && !this.silent.includes(overlay.name)) this.silent.push(overlay.name);
+      laid.push({
+        at,
+        count,
+        replace: overlay.mode === 'replace',
+        volume: overlay.volume,
+        channels: sound ? channelsOf(sound) : null,
+        ...(overlay.fadeIn || overlay.fadeOut
+          ? {
+              fade: {
+                into: overlay.into ?? 0,
+                length: overlay.clipLength ?? overlay.length,
+                fadeIn: overlay.fadeIn ?? 0,
+                fadeOut: overlay.fadeOut ?? 0,
+                rate: AUDIO_RATE,
+              },
+            }
+          : {}),
+      });
     }
+    layOver(channelsOf(buffer), laid);
     await this.source.add(buffer);
   }
 

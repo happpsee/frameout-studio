@@ -1,6 +1,7 @@
 import { msg } from '../../i18n';
 import { editorText as t } from '../editor-text';
 import { useEffect, useRef, useState } from 'react';
+import type { PlacedSubtitle } from './subtitle-style';
 import type { Card, SoundClip } from '../../types';
 import type { ExportAudio, ExportShot } from './export-video';
 import {
@@ -16,13 +17,14 @@ export interface FilmExportInput {
   shots: ExportShot[];
   /** Sound placed on the film, mixed into the export. */
   sounds?: { clip: SoundClip; card: Card }[];
+  subtitles?: PlacedSubtitle[];
   title: string;
 }
 
 export type ExportPhase =
   | { kind: 'idle'; message?: string }
   | { kind: 'running'; progress: number }
-  | { kind: 'done'; url: string; bytes: number; fileName: string; sound: string }
+  | { kind: 'done'; url: string; blob: Blob; bytes: number; fileName: string; sound: string }
   | { kind: 'error'; message: string };
 
 /** What the finished message says about sound; empty when there is nothing to point out. */
@@ -44,7 +46,7 @@ export function downloadFile(href: string, fileName: string) {
   link.click();
 }
 
-export function useFilmExport({ shots, sounds = [], title }: FilmExportInput) {
+export function useFilmExport({ shots, sounds = [], subtitles = [], title }: FilmExportInput) {
   const controller = useRef<AbortController | null>(null);
   const url = useRef('');
   const [{ ratio, quality }, setPreferences] = useState(loadExportPreferences);
@@ -76,6 +78,7 @@ export function useFilmExport({ shots, sounds = [], title }: FilmExportInput) {
       const { exportSequence } = await import('./export-video');
       const { blob, audio } = await exportSequence(shots, {
         sounds,
+        subtitles,
         ...SIZES[ratio][quality],
         signal: current.signal,
         onProgress: progress => setPhase({ kind: 'running', progress }),
@@ -86,6 +89,7 @@ export function useFilmExport({ shots, sounds = [], title }: FilmExportInput) {
       setPhase({
         kind: 'done',
         url: url.current,
+        blob,
         bytes: blob.size,
         fileName,
         sound: soundNote(audio, hasVideo),

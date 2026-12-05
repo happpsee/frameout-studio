@@ -1,0 +1,146 @@
+.fo-studio .fo-director-dialog {
+  width: min(640px, calc(100vw - 24px));
+  max-height: min(800px, calc(100dvh - 32px));
+  padding: 18px;
+  color: var(--fo-text-1);
+  background: var(--fo-panel);
+  overflow: auto;
+}
+.fo-director-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.fo-director-dialog > header,
+.fo-director-settings,
+.fo-director-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.fo-director-dialog > header {
+  justify-content: space-between;
+}
+.fo-director-dialog h2 {
+  margin: 0;
+  font-size: var(--fo-t-lg);
+}
+.fo-director-dialog :is(input:not([type='checkbox']), textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 9px;
+  background: var(--fo-field);
+  color: var(--fo-text-1);
+  border: 1px solid var(--fo-line-2);
+  border-radius: var(--fo-radius-s);
+}
+.fo-director-dialog textarea {
+  resize: vertical;
+}
+.fo-director-dialog button:not(.fo-primary-button) {
+  padding: 6px 10px;
+  color: var(--fo-text-2);
+  background: var(--fo-field);
+  border: 1px solid var(--fo-line-2);
+  border-radius: var(--fo-radius-s);
+  cursor: pointer;
+}
+.fo-director-dialog header svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+.fo-director-dialog button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.fo-director-settings {
+  align-items: flex-end;
+}
+.fo-director-settings > label,
+.fo-director-dialog form,
+.fo-director-context {
+  display: grid;
+  gap: 6px;
+}
+.fo-director-settings > label {
+  flex: 1;
+}
+.fo-director-dialog :is(small, summary, .fo-director-context) {
+  color: var(--fo-text-2);
+}
+.fo-director-turns {
+  min-height: min(140px, 22dvh);
+  overflow-y: auto;
+}
+.fo-director-turns:not(:has(article)) {
+  display: none;
+}
+.fo-director-turns article {
+  padding: 12px 0;
+  border-top: 1px solid var(--fo-line-2);
+}
+.fo-director-turns h3,
+.fo-director-turns p,
+.fo-director-context {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.fo-director-turns h3 {
+  margin: 0 0 5px;
+  font-size: var(--fo-t-md);
+}
+.fo-director-turns p {
+  margin: 7px 0 12px;
+  line-height: 1.6;
+}
+.fo-director-dialog form {
+  flex: none;
+}
+.fo-director-actions {
+  justify-content: flex-end;
+}
+.fo-director-dialog [role='status'] {
+  color: var(--fo-accent);
+  margin: 0;
+}
+.fo-region-notes {
+  margin: 10px 0;
+}
+.fo-region-notes h4 {
+  margin: 6px 0;
+}
+.fo-region-frame {
+  position: relative;
+  max-width: 460px;
+  isolation: isolate;
+}
+.fo-region-frame img {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: var(--fo-radius-s);
+}
+.fo-region-frame span {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid #b7fe39;
+  box-shadow: inset 0 0 0 1px #1d2417;
+  pointer-events: none;
+}
+.fo-region-frame b {
+  display: inline-block;
+  vertical-align: top;
+  background: #b7fe39;
+  color: #151915;
+  padding: 0 3px;
+  font-size: 11px;
+  line-height: 14px;
+}
+.fo-region-notes ol {
+  padding-inline-start: 1.4rem;
+}
+.fo-region-notes li + li {
+  margin-top: 10px;
+}

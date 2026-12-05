@@ -27,7 +27,7 @@ export function CardMedia({
   const thumbnail = useSyncExternalStore(thumbnails.subscribe, () => thumbnails.peek(card));
   useEffect(() => thumbnails.request(card), [card]);
   // A video shown by its first frame has no element to report its length; the thumbnail does.
-  const posterDuration = card.kind === 'video' ? thumbnail?.duration : undefined;
+  const posterDuration = card.kind === 'image' ? undefined : thumbnail?.duration;
   const report = useRef(onDuration);
   report.current = onDuration;
   useEffect(() => {
@@ -49,6 +49,9 @@ export function CardMedia({
     );
   const poster = card.poster ?? thumbnail?.src;
   const stillOnly = !original && Boolean(thumbnail);
+  // A sound is only ever shown as its waveform; until that is drawn the box stays empty.
+  if (card.kind === 'audio')
+    return thumbnail ? <img src={thumbnail.src} alt={card.name} draggable={false} /> : null;
   return card.kind === 'video' && !card.missingMedia && !stillOnly ? (
     <video
       src={card.src}

@@ -1,0 +1,38 @@
+.fo-studio .fo-archive-dialog {
+  width: min(430px, calc(100vw - 32px));
+  padding: 24px;
+  color: var(--fo-text-1);
+  background: var(--fo-panel);
+  border: 1px solid var(--fo-line-2);
+  border-radius: var(--fo-radius-m);
+  white-space: normal;
+  -webkit-app-region: no-drag;
+}
+.fo-archive-dialog header,
+.fo-archive-dialog footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.fo-archive-dialog header {
+  justify-content: space-between;
+}
+.fo-archive-dialog h2 {
+  margin: 0;
+  font-size: var(--fo-t-lg);
+}
+.fo-archive-dialog p {
+  margin: 14px 0;
+  color: var(--fo-text-4);
+  font-size: var(--fo-t-sm);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.fo-archive-dialog [role='alert'] {
+  color: var(--fo-danger);
+}
+.fo-archive-dialog footer {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-top: 22px;
+}

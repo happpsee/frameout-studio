@@ -17,6 +17,9 @@ const MEDIA_TYPES: Record<string, string> = {
   '.mp4': 'video/mp4',
   '.mov': 'video/quicktime',
   '.webm': 'video/webm',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.m4a': 'audio/mp4',
 };
 
 const text = (value: unknown) => ({
@@ -80,7 +83,7 @@ server.registerTool(
     title: '检查视频的画面和声音',
     description:
       '量出一段视频里看帧图看不出、也听不到的问题，生成的视频在汇报前都要过一遍：still 是画面变化很小超过 1 秒的时间段（定格、动作没演）；镜头本身在推拉摇移时整幅画面都在变，测不出角色僵住，那几秒要用 view_card 密集看帧；changePerQuarterSecond 是每 0.25 秒的画面变化量；sound 里有峰值、削波样本数、每 0.5 秒的响度，以及每 0.5 秒高频（5kHz 以上）占比，占比突然掉十几 dB 说明那段声音发闷。同时返回一张频谱图（横轴时间、纵轴 0–12kHz）：一片均匀的噪声是哈气、风雨这类声音，一条条横纹是人声或叫声，用来核对声音和画面里的动作是不是发生在同一时刻。台词内容看不出来，要请用户听。',
-    inputSchema: { cardId: z.string().describe('视频卡片 id') },
+    inputSchema: { cardId: z.string().describe('视频卡片 id；音频卡片也可以，只返回声音部分') },
     annotations: { readOnlyHint: true },
   },
   safely(async ({ cardId }: { cardId: string }) => {
@@ -101,9 +104,9 @@ server.registerTool(
 server.registerTool(
   'import_media',
   {
-    title: '导入本地图片或视频',
+    title: '导入本地图片、视频或音频',
     description:
-      '把本机的一张图片或一段视频导入当前项目，放到画布上（不经过文件选择框）。返回新卡片的 id。',
+      '把本机的一张图片、一段视频或一段音频（mp3、wav、m4a）导入当前项目，放到画布上（不经过文件选择框）。返回新卡片的 id。',
     inputSchema: {
       path: z.string().describe('文件的绝对路径'),
       name: z.string().optional().describe('卡片名字，默认用文件名'),
@@ -116,12 +119,51 @@ server.registerTool(
     if (!type)
       throw new AppError(
         'UNSUPPORTED_FILE',
-        '只能导入图片（png/jpg/webp/gif）或视频（mp4/mov/webm）',
+        '只能导入图片（png/jpg/webp/gif）、视频（mp4/mov/webm）或音频（mp3/wav/m4a）',
       );
     const fileId = await upload(await fs.readFile(args.path), type);
     const name = args.name ?? path.basename(args.path).replace(/\.[^.]+$/, '');
     return text(await call('import_media', { fileId, name, x: args.x, y: args.y }));
   }),
+);
+
+server.registerTool(
+  'extract_audio',
+  {
+    title: '从视频提取音频',
+    description:
+      '把视频卡片的声音单独做成一张音频卡片，放在它右边并连线。音频卡片可以用 edit_project 的 add_sound 放到成片的音频轨，不能当镜头或参考图。',
+    inputSchema: { cardId: z.string().describe('视频卡片 id') },
+  },
+  safely(async (args: { cardId: string }) => text(await call('extract_audio', args))),
+);
+
+server.registerTool(
+  'trim_video',
+  {
+    title: '剪出视频的一段',
+    description:
+      '把视频卡片第 start 到 end 秒剪成一张新的视频卡片，放在它右边并连一条「剪辑」线；原视频不变。切点精确到帧。适合把一段生成的视频里能用的部分单独拿出来，当参考、取帧或重复使用。',
+    inputSchema: {
+      cardId: z.string().describe('视频卡片 id'),
+      start: z.number().describe('从第几秒开始'),
+      end: z.number().describe('到第几秒结束'),
+    },
+  },
+  safely(async (args: { cardId: string; start: number; end: number }) =>
+    text(await call('trim_video', args)),
+  ),
+);
+
+server.registerTool(
+  'film_to_card',
+  {
+    title: '成片放回画布',
+    description:
+      '把现在的成片合成一段视频（按上次导出的画幅和清晰度），作为视频卡片放到成片卡片右边。之后可以对它取帧、剪一段，或作为下一段生成的素材。只想要文件就用 export_film。',
+    inputSchema: {},
+  },
+  safely(async () => text(await call('film_to_card', {}))),
 );
 
 server.registerTool(
@@ -171,12 +213,13 @@ server.registerTool(
   {
     title: '生成视频',
     description: `用 Seedance 生成视频，立刻返回新卡片 id（之后用 wait_card 等它完成，通常几分钟）。两种用法二选一：
-1. firstFrame：一张图片作为首帧；
+1. firstFrame：一张图片作为首帧，画面从它严格开始；可再加 lastFrame 把结尾也钉在一张图上（重拍中间某一段、又要和前后镜头接上时用）；
 2. 全模态参考（方舟 Seedance 2.5）：images 最多 30 张参考图，按顺序是提示词里的「@图像1、@图像2…」；sounds 最多 10 段从视频里截的声音（每段 2–30 秒，总共不超过 30 秒），按顺序是「@音频1…」。提示词里写清楚谁参考哪张、以哪张为首帧（如「以 @图像3 作为首帧，耄耋参考 @图像1」）。本地视频不能直接作为参考视频，需要的话取几帧当参考图、截声音当参考音频。
 ${SPEND}`,
     inputSchema: {
       prompt: z.string(),
       firstFrame: z.string().optional().describe('首帧图片的卡片 id'),
+      lastFrame: z.string().optional().describe('尾帧图片的卡片 id，只能和 firstFrame 一起用'),
       images: z.array(z.string()).optional().describe('参考图片的卡片 id'),
       sounds: z
         .array(z.object({ cardId: z.string(), from: z.number(), length: z.number() }))

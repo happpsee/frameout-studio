@@ -165,19 +165,24 @@ async function sound(card: Card) {
   node.start();
   const samples = (await context.startRendering()).getChannelData(0);
   const { data, trebleDb } = spectrum(samples);
-  return { ...loudness(samples, RATE), trebleDb, data };
+  return { ...loudness(samples, RATE), trebleDb, data, seconds: round(samples.length / RATE) };
 }
 
-/** check_video: where the picture stands still, and how the sound runs. */
+/** Stretches of a video card where the picture barely moves, in seconds of the card. */
+export const stillParts = async (card: Card) => (await motion(card)).still;
+
+/** check_video: where the picture stands still, and how the sound runs. An audio card has no picture. */
 export async function checkVideo(card: Card) {
-  if (card.kind !== 'video' || card.missingMedia)
-    throw new Error(msg('只能检查已生成好的视频卡片', 'Select a finished video card to analyze.'));
-  const picture = await motion(card);
+  if (card.kind === 'image' || card.missingMedia)
+    throw new Error(
+      msg('只能检查已生成好的视频或音频卡片', 'Select a finished video or audio card to analyze.'),
+    );
+  const picture = card.kind === 'video' ? await motion(card) : null;
   const audio = await sound(card);
   return {
-    seconds: picture.seconds,
-    still: picture.still,
-    changePerQuarterSecond: picture.changes,
+    seconds: picture?.seconds ?? audio?.seconds ?? 0,
+    still: picture?.still ?? [],
+    changePerQuarterSecond: picture?.changes ?? [],
     sound: audio
       ? {
           peakDb: audio.peakDb,

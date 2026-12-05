@@ -20,6 +20,28 @@ const systemLanguage = process.argv
 const bridge: DesktopBridge = {
   systemLocale: isAppLocale(systemLanguage) ? systemLanguage : undefined,
   platform: process.platform,
+  comfyUpscale: {
+    checkVideo: port => ipcRenderer.invoke(CHANNELS.comfyUpscaleVideoInfo, port),
+    runVideo: (p, m, id, input) =>
+      ipcRenderer.invoke(CHANNELS.comfyUpscaleVideoRun, p, m, id, input),
+    models: port => ipcRenderer.invoke(CHANNELS.comfyUpscaleModels, port),
+    run: (port, model, id, image) =>
+      ipcRenderer.invoke(CHANNELS.comfyUpscaleRun, port, model, id, image),
+    stop: id => ipcRenderer.invoke(CHANNELS.comfyUpscaleStop, id),
+  },
+  subtitleRepair: {
+    check: () => ipcRenderer.invoke(CHANNELS.subtitleRepairInfo),
+    render: (video, region) => ipcRenderer.invoke(CHANNELS.subtitleRepairRun, video, region),
+    cancel: () => ipcRenderer.invoke(CHANNELS.subtitleRepairCancel),
+  },
+  speech: {
+    capabilities: () => ipcRenderer.invoke(CHANNELS.speechInfo),
+    chooseModel: () => ipcRenderer.invoke(CHANNELS.speechModel),
+    synthesize: (text, voice, rate) =>
+      ipcRenderer.invoke(CHANNELS.speechNarrate, text, voice, rate),
+    transcribe: wav => ipcRenderer.invoke(CHANNELS.speechTranscribe, wav),
+    cancel: () => ipcRenderer.invoke(CHANNELS.speechCancel),
+  },
   storage: {
     read: key => ipcRenderer.invoke(CHANNELS.storageRead, key),
     write: (key, data) => ipcRenderer.invoke(CHANNELS.storageWrite, key, data),

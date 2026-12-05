@@ -94,6 +94,9 @@ try {
     ...(platform === 'darwin' && {
       appBundleId: 'studio.frameout.desktop',
       icon: [createMacIcon(work)],
+      extendInfo: {
+        NSMicrophoneUsageDescription: 'FRAMEOUT uses the microphone when you record narration.',
+      },
     }),
     extraResource: [path.join(work, 'frontend')],
     overwrite: true,
