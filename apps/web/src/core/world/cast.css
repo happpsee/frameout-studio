@@ -145,3 +145,53 @@
   padding-right: 8px;
   color: var(--fo-text-2);
 }
+/* 存入世界观, opened from the selected card's actions. */
+.fo-save-world {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 60;
+  width: min(360px, calc(100vw - 32px));
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  color: var(--fo-text-1);
+  background: var(--fo-raised);
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-l);
+  box-shadow: 0 20px 48px rgb(0 0 0 / 45%);
+}
+.fo-save-world header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.fo-save-world label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--fo-t-xs);
+  color: var(--fo-text-faint);
+}
+.fo-save-world select,
+.fo-save-world input {
+  padding: 8px 10px;
+  font: inherit;
+  font-size: var(--fo-t-sm);
+  color: var(--fo-text-1);
+  background: var(--fo-field);
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-m);
+}
+.fo-save-world .fo-save-world-confirm {
+  padding: 10px;
+  font-weight: 600;
+  color: var(--fo-on-lime);
+  background: var(--fo-lime);
+  border-radius: var(--fo-radius-m);
+}
+.fo-save-world .fo-save-world-confirm:disabled {
+  opacity: 0.4;
+}

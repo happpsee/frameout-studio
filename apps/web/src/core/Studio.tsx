@@ -1,4 +1,5 @@
 import CastStrip from './world/CastStrip';
+import SaveToWorld from './world/SaveToWorld';
 import { msg } from '../i18n';
 import { displayProjectTitle } from './project/project';
 import { editorText as t, assetCount } from './editor-text';
@@ -132,6 +133,8 @@ export default function Studio({
   const [zoomOpen, setZoomOpen] = useState(false);
   /** The video being cut into a new card, while its dialog is open. */
   const [trimming, setTrimming] = useState<Card | null>(null);
+  /** The card being kept in a world, while 存入世界观 is open. */
+  const [savingToWorld, setSavingToWorld] = useState<Card | null>(null);
   const [consistencyOpen, setConsistencyOpen] = useState(false);
   const [panelTab, setPanelTab] = useState<PanelTab | null>(null);
   const [assetsOpen, setAssetsOpen] = useState(false);
@@ -774,6 +777,7 @@ export default function Studio({
                   onRegenerate={() => void generation.regenerate(selected)}
                   onResume={() => void generation.resume(selected)}
                   onToggleReference={() => toggleReference(selected.id)}
+                  onSaveToWorld={() => setSavingToWorld(selected)}
                   onCycleRole={() =>
                     update(draft => {
                       const card = draft.cards.find(item => item.id === selected.id);
@@ -912,6 +916,15 @@ export default function Studio({
             return projectRef.current;
           }}
           onClose={() => setBackupOpen(false)}
+        />
+      )}
+      {isActive && savingToWorld && (
+        <SaveToWorld
+          card={savingToWorld}
+          project={project}
+          update={update}
+          toast={toast}
+          onClose={() => setSavingToWorld(null)}
         />
       )}
       {isActive && trimming && (
