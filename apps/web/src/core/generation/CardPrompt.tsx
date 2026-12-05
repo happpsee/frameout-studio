@@ -10,6 +10,9 @@ import { formatYuan, quote } from './pricing';
 import { mentionNames } from './mentions';
 import { useMentions } from './MentionMenu';
 import { usePromptOptimizer } from './PromptSuggestion';
+import { worldBrief } from '../director/director-brain';
+import { useWorldLibrary } from '../world/useWorldLibrary';
+import { failedImage } from './failed-image';
 import './CardPrompt.css';
 
 type Props = {
@@ -25,6 +28,8 @@ type Props = {
   texts: Note[];
   /** The generation settings: what a run would cost depends on them. */
   config: AIConfig;
+  /** The director's chat model, for 导演改写. */
+  directorModel: string;
   onReorder: (ids: string[]) => void;
   onUnlink: (id: string) => void;
   toast: (message: string) => void;
@@ -45,8 +50,10 @@ function useCardOptimizer(
     video?.kind === 'redo'
       ? Boolean(video.source)
       : card.kind === 'image' || props.references.cards.some(item => item.kind === 'image');
+  const library = useWorldLibrary();
   return usePromptOptimizer({
     config: props.config,
+    model: props.directorModel,
     targets: [
       ...new Set(plan.actions.map(action => (action.kind === 'image' ? 'image' : 'video'))),
     ],
@@ -65,6 +72,9 @@ function useCardOptimizer(
         .map(note => note.text.trim())
         .filter(Boolean)
         .join('\n'),
+      cast: worldBrief(props.world, library, text),
+      shot: card.storyboard,
+      failure: failedImage(card) ? card.job.error : undefined,
       ...(target === 'video'
         ? {
             firstFrame: hasFirstFrame,

@@ -18,6 +18,8 @@ import { useWorkflow } from './generation/useWorkflow';
 import { useExampleImport } from '../shell/misc/useExampleImport';
 import { useNotes } from './canvas/useNotes';
 import { useStoryboard } from './storyboard/useStoryboard';
+import { directorModel } from './director/director-brain';
+import { modelSeconds } from './production/BoardEditor';
 import { linkedIds } from './canvas/notes';
 import { nextRole } from './generation/consistency';
 import { thumbnails, wantsOriginal } from './canvas/thumbnails';
@@ -258,6 +260,7 @@ export default function Studio({
     busy: active,
     toast,
     needSettings: openSettings,
+    addToSequence,
   });
   const linked = linkedIds(project, project.selected, notes.selected);
   const original = wantsOriginal(canvas.camera.zoom, window.devicePixelRatio);
@@ -402,7 +405,9 @@ export default function Studio({
         draft.cards = draft.cards.filter(item => item.id !== card.id);
       });
       void generation.generate(first, { prompt, mode: 'video', position: card });
-    } else if (action.kind === 'video') void generation.generate(card, { prompt, mode: 'video' });
+    } else if (action.kind === 'video')
+      // A storyboard shot runs as long as the breakdown said.
+      void generation.generate(card, { prompt, mode: 'video', config: shotConfig(card) });
     else if (action.kind === 'redo')
       void generation.generate(action.source, { prompt, mode: 'video', near: card });
     else
@@ -416,6 +421,11 @@ export default function Studio({
         textIds,
       });
   };
+  const shotConfig = (card: Card) =>
+    card.storyboard && {
+      ...generation.config,
+      duration: modelSeconds(card.storyboard.seconds, generation.config.provider),
+    };
   const taskNote =
     selected?.job && pending(selected)
       ? jobNote(selected)
@@ -445,6 +455,7 @@ export default function Studio({
   const composer = (
     <Composer
       generation={generation}
+      directorModel={directorModel(generation.config, project)}
       busy={active}
       notes={project.consistency?.notes ?? ''}
       references={references}
@@ -680,6 +691,7 @@ export default function Studio({
                         {plan && (
                           <CardPrompt
                             key={card.id}
+                            directorModel={directorModel(generation.config, project)}
                             card={card}
                             plan={plan}
                             busy={active}

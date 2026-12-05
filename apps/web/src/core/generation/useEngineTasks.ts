@@ -1,6 +1,7 @@
 import type { CastEntry } from '../world/cast';
 import { displayProviderError } from './provider-error-text';
 import { msg } from '../../i18n';
+import { shotVideoName } from '../storyboard/shot-cards';
 import { useEffect, useRef } from 'react';
 import { PROVIDERS } from '@frameout/shared';
 import type { AIConfig, Card, ProjectState, UpdateProject } from '../../types';
@@ -161,7 +162,7 @@ function videoPlaceholder(request: EngineVideoRequest, cardId: string, taskId: s
   return {
     id: cardId,
     ...request.at,
-    name: request.text.slice(0, 18) + msg(' · 视频', ' · Video'),
+    name: shotVideoName(request.source, request.text),
     prompt: request.text,
     sourceId: request.source?.id ?? '',
     lastFrameId: request.lastFrameId,

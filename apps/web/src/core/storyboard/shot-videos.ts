@@ -1,0 +1,108 @@
+// 变成视频: once a storyboard's pictures are made, the director writes each shot's video in one
+// go (its camera move, what happens from the first frame, its line of dialogue, its length) and
+// the shot plan makes them in order, each from its picture.
+import { msg } from '../../i18n';
+import type { AIConfig, Card, Workflow, WorkflowStep } from '../../types';
+import { askDirector, replyJson, worldBrief } from '../director/director-brain';
+import { failedImage } from '../generation/failed-image';
+import { modelSeconds } from '../production/BoardEditor';
+import { preferenceOnly, uid } from '../project/project';
+import type { ProjectWorld } from '../world/cast';
+import type { WorldLibrary } from '../world/world-library';
+import rules from '../../../../../plugins/frameout/skills/frameout-prompt/rules.md?raw';
+import { DRAFT_LABEL } from '../canvas/card-links';
+
+/** Shot pictures that are made and have no video yet, in reading order. */
+export function shotsForVideo(cards: Card[]) {
+  const made = new Set(cards.map(card => card.sourceId).filter(Boolean));
+  return cards
+    .filter(
+      card =>
+        card.storyboard &&
+        card.kind === 'image' &&
+        card.label !== DRAFT_LABEL &&
+        !failedImage(card) &&
+        !card.missingMedia &&
+        (!card.job || card.job.status === 'succeeded') &&
+        !made.has(card.id),
+    )
+    .sort((a, b) => a.y - b.y || a.x - b.x);
+}
+
+function request(shots: Card[], brief: string) {
+  const lines = shots.map((card, index) => {
+    const shot = card.storyboard!;
+    const how = [shot.framing, shot.motion, `${shot.seconds} 秒`].filter(Boolean).join('，');
+    const said = shot.dialogue ? `；台词：${shot.dialogue}` : '';
+    return `${index + 1}.（${how}）首帧画面：${card.prompt ?? card.name}${said}`;
+  });
+  return [
+    '下面是同一部片子按顺序排好的镜头，每个镜头都已经有一张分镜图，作为视频的首帧。',
+    '为每个镜头写一条 Seedance 图生视频提示词，按规则里“有首帧”的写法：只写从首帧开始发生什么、运镜、声音；时长用括号里的秒数；有台词就按规则写进去；前后镜头的动作要接得上。',
+    '这次只输出一个 JSON 对象，格式以这里为准：{"videos":[{"n":1,"prompt":""}]}，n 是镜头序号。',
+    brief,
+    `镜头：\n${lines.join('\n')}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+/** Asks the director for every shot's video prompt; a shot it skipped gets a plain one. */
+export async function writeVideoPrompts(o: {
+  config: AIConfig;
+  model: string;
+  shots: Card[];
+  world: ProjectWorld | undefined;
+  library: WorldLibrary | null;
+  signal?: AbortSignal;
+}): Promise<string[]> {
+  const reply = await askDirector({
+    config: o.config,
+    model: o.model,
+    system: rules,
+    prompt: request(o.shots, worldBrief(o.world, o.library)),
+    signal: o.signal,
+  });
+  const videos = replyJson(reply)?.videos;
+  const byNumber = new Map<number, string>();
+  if (Array.isArray(videos))
+    for (const item of videos as { n?: unknown; prompt?: unknown }[])
+      if (typeof item?.prompt === 'string' && item.prompt.trim())
+        byNumber.set(Number(item.n), item.prompt.trim().slice(0, 4000));
+  if (!byNumber.size)
+    throw new Error(
+      msg('导演没写出视频提示词，请再试一次', 'The director wrote no videos. Try again.'),
+    );
+  return o.shots.map((card, index) => {
+    const shot = card.storyboard!;
+    return (
+      byNumber.get(index + 1) ??
+      [shot.motion && `${shot.motion}。`, '画面中的人物自然地动起来。', shot.dialogue]
+        .filter(Boolean)
+        .join('')
+    );
+  });
+}
+
+/** A shot plan that makes each shot's video from its picture, for as long as the shot runs. */
+export function videoPlan(shots: Card[], prompts: string[], config: AIConfig): Workflow {
+  const steps = shots.map((card, index): WorkflowStep => ({
+    id: uid(),
+    prompt: prompts[index],
+    mode: 'video',
+    status: 'queued',
+    inputs: [{ source: 'card', id: card.id, role: 'firstFrame' }],
+    config: preferenceOnly({
+      ...config,
+      duration: modelSeconds(card.storyboard!.seconds, config.provider),
+    }),
+  }));
+  return {
+    id: uid(),
+    createdAt: Date.now(),
+    status: 'draft',
+    steps,
+    events: [],
+    config: preferenceOnly(config),
+  };
+}

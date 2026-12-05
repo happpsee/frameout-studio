@@ -1,13 +1,11 @@
 // AI 拆分镜: a chat model reads a script and returns its shots, each with who is in it, and the
 // people, props and places of the story, matched to the world's assets where they are the same.
-import { createClient } from '@frameout/shared';
 import { msg } from '../../i18n';
-import type { AIConfig, ProjectState } from '../../types';
+import type { AIConfig } from '../../types';
+import { askDirector, replyJson } from '../director/director-brain';
 import type { ProjectWorld } from '../world/cast';
 import { ASSET_KINDS, type AssetKind, type WorldLibrary } from '../world/world-library';
 
-/** Ark's fast, cheap chat model; it must be enabled in the user's Ark account like the others. */
-export const STORYBOARD_MODEL = 'doubao-seed-2-1-lite-260915';
 const MAX_SHOTS = 40;
 
 /** How finely a script is cut: few long shots, one per beat, or a detailed storyboard. */
@@ -56,12 +54,6 @@ export interface AiPerson {
 export interface Breakdown {
   shots: AiShot[];
   people: AiPerson[];
-}
-
-/** The chat model this provider uses: Ark's own, or the one set for the AI director. */
-export function storyboardModel(config: AIConfig, project: ProjectState) {
-  if (config.provider === 'ark') return STORYBOARD_MODEL;
-  return project.director?.provider === config.provider ? project.director.model : '';
 }
 
 function request(
@@ -114,12 +106,7 @@ export function readBreakdown(
   world: ProjectWorld | undefined,
   library: WorldLibrary | null,
 ): Breakdown {
-  let raw: { shots?: unknown; people?: unknown } | null = null;
-  try {
-    raw = JSON.parse(content.slice(content.indexOf('{'), content.lastIndexOf('}') + 1));
-  } catch {
-    /* Said below. */
-  }
+  const raw = replyJson(content) as { shots?: unknown; people?: unknown } | null;
   const shots = (Array.isArray(raw?.shots) ? raw.shots : [])
     .slice(0, MAX_SHOTS)
     .flatMap((item: Record<string, unknown>) => {
@@ -178,19 +165,10 @@ export async function breakDownScript(o: {
   library: WorldLibrary | null;
   signal?: AbortSignal;
 }): Promise<Breakdown> {
-  if (!o.model)
-    throw new Error(
-      msg(
-        '先在「AI 导演」里填一个对话模型，拆分镜会用它',
-        'Set a chat model in the AI director first; the breakdown uses it.',
-      ),
-    );
-  const reply = await createClient(o.config).directorChat({
+  const reply = await askDirector({
+    config: o.config,
     model: o.model,
     prompt: request(o.script, o.density, o.world, o.library),
-    history: [],
-    images: [],
-    quick: true,
     signal: o.signal,
   });
   return readBreakdown(reply, o.world, o.library);

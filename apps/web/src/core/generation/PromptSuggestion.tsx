@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { AIConfig } from '@frameout/shared';
+import type { AIConfig } from '../../types';
 import Icon from '../../ui/Icon';
 import { optimizePrompt, type OptimizeInput, type Optimized } from './prompt-optimizer';
 import './PromptSuggestion.css';
@@ -33,6 +33,8 @@ export function highlight(prompt: string, added: string[]) {
 
 interface Options {
   config: AIConfig;
+  /** The director's chat model (see director-brain). */
+  model: string;
   /** What the prompt is for; the first is the default, a second can be switched to. */
   targets: Target[];
   /** The idea and its context, read when the user asks. */
@@ -46,7 +48,7 @@ interface Options {
  * "优化" for a prompt box: asks the chat model for a better prompt and shows it as a suggestion
  * under the box. Nothing the user typed changes until they choose "用这个".
  */
-export function usePromptOptimizer({ config, targets, input, facts, onUse }: Options) {
+export function usePromptOptimizer({ config, model, targets, input, facts, onUse }: Options) {
   const [state, setState] = useState<State>({ status: 'idle' });
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
@@ -54,16 +56,16 @@ export function usePromptOptimizer({ config, targets, input, facts, onUse }: Opt
   const run = (target: Target, previous?: string) => {
     const request = { ...input(target), ...(previous ? { previous } : {}) };
     if (!request.idea.trim())
-      return setState({ status: 'error', target, message: '先写一句想法，再优化' });
+      return setState({ status: 'error', target, message: '先写一句想法，再让导演改' });
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
     setState({ status: 'loading', target });
-    optimizePrompt(config, request, controller.signal).then(
+    optimizePrompt(config, model, request, controller.signal).then(
       result => setState({ status: 'ready', target, result }),
       (error: unknown) => {
         if (controller.signal.aborted) return;
-        const message = error instanceof Error ? error.message : '优化失败，请稍后再试';
+        const message = error instanceof Error ? error.message : '导演没有回复，请稍后再试';
         setState({ status: 'error', target, message });
       },
     );
@@ -79,11 +81,11 @@ export function usePromptOptimizer({ config, targets, input, facts, onUse }: Opt
       type="button"
       className="fo-optimize-button"
       disabled={loading}
-      title="用火山方舟的对话模型改写成更精确的提示词，按次计费（很便宜）"
+      title="导演按 Seedream / Seedance 的写法改写，认得世界观里的人物；按次计费，很便宜"
       onClick={() => run(state.status === 'idle' ? targets[0] : state.target)}
     >
       <Icon name="sparkles" />
-      {loading ? '优化中…' : '优化'}
+      {loading ? '导演在改…' : '导演改写'}
     </button>
   );
   if (state.status === 'idle') return { button, panel: null };
@@ -92,10 +94,10 @@ export function usePromptOptimizer({ config, targets, input, facts, onUse }: Opt
   const other = targets.find(item => item !== target);
   const fact = facts?.(target);
   const panel = (
-    <section className="fo-suggestion" aria-label="优化建议" aria-busy={loading}>
+    <section className="fo-suggestion" aria-label="导演建议" aria-busy={loading}>
       <header>
         <span>
-          <Icon name="sparkles" /> 优化建议 · {TARGET_LABEL[target]}
+          <Icon name="sparkles" /> 导演建议 · {TARGET_LABEL[target]}
         </span>
         {other && !loading && (
           <button type="button" className="fo-suggestion-link" onClick={() => run(other)}>

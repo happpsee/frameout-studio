@@ -11,6 +11,8 @@ import { ConsistencyBar } from './ConsistencyDialog';
 import DesktopGenerationSettings from './DesktopGenerationSettings';
 import { formatYuan, quote } from './pricing';
 import { usePromptOptimizer } from './PromptSuggestion';
+import { worldBrief } from '../director/director-brain';
+import { useWorldLibrary } from '../world/useWorldLibrary';
 import Icon from '../../ui/Icon';
 import Select from '../../ui/Select';
 
@@ -33,6 +35,37 @@ interface ComposerProps {
   promptRef: RefObject<HTMLTextAreaElement | null>;
   /** The project's world: the cast the prompt names is shown under it. */
   world?: ProjectWorld;
+  /** The director's chat model, for 导演改写. */
+  directorModel: string;
+}
+
+/** 导演改写 for the main box: the director knows the references, notes and the cast named. */
+function useComposerDirector(
+  generation: ReturnType<typeof useGeneration>,
+  references: Card[],
+  notes: string,
+  world: ProjectWorld | undefined,
+  model: string,
+) {
+  const { config, mode } = generation;
+  const library = useWorldLibrary();
+  return usePromptOptimizer({
+    config,
+    model,
+    targets: [mode === 'video' ? 'video' : 'image'],
+    input: target => ({
+      idea: generation.prompt,
+      target,
+      references: references.map(card => ({ about: `参考卡片“${card.name}”` })),
+      notes,
+      cast: worldBrief(world, library, generation.prompt),
+      ...(target === 'video'
+        ? { firstFrame: false, duration: config.duration, ratio: config.videoRatio }
+        : {}),
+    }),
+    facts: target => (target === 'video' ? `${config.duration} 秒` : ''),
+    onUse: generation.setPrompt,
+  });
 }
 
 export default function Composer({
@@ -46,6 +79,7 @@ export default function Composer({
   formRef,
   promptRef,
   world,
+  directorModel,
 }: ComposerProps) {
   const desktop = isDesktop();
   const { config, mode } = generation;
@@ -56,21 +90,7 @@ export default function Composer({
   const room = pictureRoom({ provider: config.provider, video, base });
   const cast = useCastPlan(generation.prompt, world, room);
   const price = quote(config, video ? 'video' : 'image', base + (cast?.plan.picked.length ?? 0));
-  const optimizer = usePromptOptimizer({
-    config,
-    targets: [mode === 'video' ? 'video' : 'image'],
-    input: target => ({
-      idea: generation.prompt,
-      target,
-      references: references.map(card => ({ about: `参考卡片“${card.name}”` })),
-      notes,
-      ...(target === 'video'
-        ? { firstFrame: false, duration: config.duration, ratio: config.videoRatio }
-        : {}),
-    }),
-    facts: target => (target === 'video' ? `${config.duration} 秒` : ''),
-    onUse: generation.setPrompt,
-  });
+  const optimizer = useComposerDirector(generation, references, notes, world, directorModel);
   return (
     <form
       ref={formRef}

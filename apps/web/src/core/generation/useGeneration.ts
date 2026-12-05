@@ -1,4 +1,5 @@
 import { isCastReference, pictureRoom, prepareCast, type CastEntry } from '../world/cast';
+import { shotVideoName, shotVideoSpot } from '../storyboard/shot-cards';
 import { displayProviderError } from './provider-error-text';
 import { msg } from '../../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -526,6 +527,10 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
         ? await reference(request.lastFrame, task.controller.signal)
         : undefined;
       const referenceImages = [...base, ...cast.cards];
+      // A storyboard shot's video goes under its picture; others where asked, or beside the source.
+      const videoSpot = source?.storyboard
+        ? shotVideoSpot(source, getProject().cards)
+        : (request?.position ?? position(request?.near ?? source));
       const soundClips = request?.sounds ?? [];
       const images = referenceImages.length
         ? await Promise.all(
@@ -568,7 +573,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
             source,
             takeGroupId,
             config: generationConfig,
-            at: request?.position ?? position(request?.near ?? source),
+            at: videoSpot,
             onCard: request?.onCard,
           },
           task.controller.signal,
@@ -585,8 +590,8 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       task.cardId = id;
       const card: Card = {
         id,
-        ...(request?.position ?? position(request?.near ?? source)),
-        name: text.slice(0, 18) + msg(' · 视频', ' · Video'),
+        ...videoSpot,
+        name: shotVideoName(source, text),
         prompt: text,
         sourceId: source?.id ?? '',
         ...videoInputs,

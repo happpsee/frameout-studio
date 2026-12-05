@@ -1,23 +1,36 @@
-// The bar over the canvas while shot cards wait: how many, how long, and one button that
-// generates them all in order (the shot plan), with what that would cost. While it runs, how far
-// it has got and a way to stop it.
+// The bar over the canvas that walks a storyboard to the film, one step at a time: generate the
+// shots' pictures, have the director turn them into videos, put the videos in the film in shot
+// order. Each step says what it costs first; while one runs, how far it has got and a way to stop.
+import { useState } from 'react';
 import { msg } from '../../i18n';
-import type { AIConfig, Card, ProjectState } from '../../types';
+import type { AIConfig, Card, ProjectState, UpdateProject } from '../../types';
 import { referenceCards, supportsReferences } from '../generation/consistency';
 import { formatYuan, quote } from '../generation/pricing';
 import type { useWorkflow } from '../generation/useWorkflow';
 import { PLANNED_SHOTS } from '../generation/workflow';
+import { modelSeconds } from '../production/BoardEditor';
 import { castInText, pictureRoom, planPictures } from '../world/cast';
 import { useWorldLibrary } from '../world/useWorldLibrary';
 import { waitingShots } from './shot-cards';
+import { shotsForVideo, videoPlan, writeVideoPrompts } from './shot-videos';
+import { PROVIDER_CAPABILITIES } from '@frameout/shared';
 
-/** What generating these shots would cost, each with the sheet pictures its names bring in. */
-function price(
-  shots: Card[],
-  project: ProjectState,
-  config: AIConfig,
-  library: ReturnType<typeof useWorldLibrary>,
-) {
+type Library = ReturnType<typeof useWorldLibrary>;
+type Props = {
+  project: ProjectState;
+  update: UpdateProject;
+  config: AIConfig;
+  /** The director's chat model. */
+  model: string;
+  workflow: ReturnType<typeof useWorkflow>;
+  busy: boolean;
+  onClear: (ids: string[]) => void;
+  addToSequence: (ids: string[]) => void;
+  toast: (message: string) => void;
+};
+
+/** What generating these pictures would cost, each with the sheet pictures its names bring in. */
+function picturesPrice(shots: Card[], project: ProjectState, config: AIConfig, library: Library) {
   const base = supportsReferences(config.provider) ? referenceCards(project).length : 0;
   const room = pictureRoom({ provider: config.provider, video: false, base });
   let total = 0;
@@ -30,45 +43,79 @@ function price(
   return total;
 }
 
-export default function ShotBar(props: {
-  project: ProjectState;
-  config: AIConfig;
-  workflow: ReturnType<typeof useWorkflow>;
-  busy: boolean;
-  onClear: (ids: string[]) => void;
-  toast: (message: string) => void;
-}) {
-  const { project, workflow } = props;
-  const library = useWorldLibrary();
-  const plan = project.workflow;
-  const filling = plan?.steps.filter(step => step.replace) ?? [];
-  if (workflow.running && filling.length) {
-    const done = filling.filter(step => step.status === 'succeeded').length;
-    return (
-      <div className="fo-shot-bar" role="status">
-        <span>
-          <strong>{msg('正在生成分镜图', 'Generating storyboard')}</strong> {done}/{filling.length}
-        </span>
-        <button type="button" onClick={workflow.pause}>
-          {msg('暂停', 'Pause')}
-        </button>
-      </div>
-    );
+function videosPrice(shots: Card[], config: AIConfig) {
+  let total = 0;
+  for (const shot of shots) {
+    const duration = modelSeconds(shot.storyboard!.seconds, config.provider);
+    const each = quote({ ...config, duration }, 'video');
+    if (each === null) return null;
+    total += each;
   }
-  const waiting = waitingShots(project.cards);
-  if (!waiting.length) return null;
+  return total;
+}
+
+const cost = (yuan: number | null) => (yuan === null ? '' : ` ≈${formatYuan(yuan)}`);
+
+/** Shot videos that are finished and not yet in the film, in shot order. */
+function videosForFilm(project: ProjectState) {
+  const used = new Set(project.sequence.map(shot => shot.cardId));
+  const byId = new Map(project.cards.map(card => [card.id, card]));
+  // One video per shot: the latest take.
+  const latest = new Map<string, Card>();
+  for (const card of project.cards)
+    if (card.kind === 'video' && byId.get(card.sourceId ?? '')?.storyboard && !card.missingMedia)
+      latest.set(card.sourceId!, card);
+  const shots = new Set(project.sequence.map(shot => byId.get(shot.cardId)?.sourceId));
+  return [...latest.values()]
+    .filter(card => !used.has(card.id) && !shots.has(card.sourceId))
+    .sort((a, b) => {
+      const one = byId.get(a.sourceId!)!;
+      const two = byId.get(b.sourceId!)!;
+      return one.y - two.y || one.x - two.x;
+    });
+}
+
+function Running({ props }: { props: Props }) {
+  const steps = props.project.workflow?.steps ?? [];
+  const done = steps.filter(step => step.status === 'succeeded').length;
+  const videos = steps.some(step => step.mode === 'video');
+  return (
+    <div className="fo-shot-bar" role="status">
+      <span>
+        <strong>
+          {videos
+            ? msg('正在生成镜头视频', 'Making shot videos')
+            : msg('正在生成分镜图', 'Generating storyboard')}
+        </strong>{' '}
+        {done}/{steps.length}
+      </span>
+      <button type="button" onClick={props.workflow.pause}>
+        {msg('暂停', 'Pause')}
+      </button>
+    </div>
+  );
+}
+
+function Pictures({
+  props,
+  waiting,
+  library,
+}: {
+  props: Props;
+  waiting: Card[];
+  library: Library;
+}) {
   const batch = waiting.slice(0, PLANNED_SHOTS);
   const seconds = waiting.reduce((sum, card) => sum + (card.storyboard?.seconds ?? 0), 0);
-  const cost = price(batch, project, props.config, library);
   function generate() {
     try {
-      workflow.plan(
+      props.workflow.plan(
         batch.map(card => card.prompt!.replace(/\s+/g, ' ').trim()).join('\n'),
         false,
         undefined,
         batch.map(card => ({ duration: card.storyboard!.seconds, replace: card.id })),
       );
-      void workflow.start();
+      void props.workflow.start();
     } catch (error) {
       props.toast(error instanceof Error ? error.message : msg('没能开始', 'Could not start'));
     }
@@ -91,7 +138,95 @@ export default function ShotBar(props: {
       </button>
       <button type="button" className="fo-shot-bar-go" disabled={props.busy} onClick={generate}>
         {msg(`生成 ${batch.length} 张分镜图`, `Generate ${batch.length} frames`)}
-        {cost !== null && ` ≈${formatYuan(cost)}`}
+        {cost(picturesPrice(batch, props.project, props.config, library))}
+      </button>
+    </div>
+  );
+}
+
+function Videos({ props, shots, library }: { props: Props; shots: Card[]; library: Library }) {
+  const [writing, setWriting] = useState(false);
+  const batch = shots.slice(0, PLANNED_SHOTS);
+  async function generate() {
+    setWriting(true);
+    try {
+      const prompts = await writeVideoPrompts({
+        config: props.config,
+        model: props.model,
+        shots: batch,
+        world: props.project.world,
+        library,
+      });
+      props.update(draft => {
+        draft.workflow = videoPlan(batch, prompts, props.config);
+      }, false);
+      await props.workflow.start();
+    } catch (error) {
+      props.toast(error instanceof Error ? error.message : msg('没能开始', 'Could not start'));
+    } finally {
+      setWriting(false);
+    }
+  }
+  return (
+    <div className="fo-shot-bar" role="status">
+      <span>
+        <strong>
+          {msg(`${shots.length} 张分镜图可以变成视频`, `${shots.length} frames ready for video`)}
+        </strong>
+        <span className="fo-shot-bar-faint">
+          {msg(
+            ' · 导演按台词和秒数写好每段',
+            ' · the director writes each from its line and length',
+          )}
+        </span>
+      </span>
+      <button
+        type="button"
+        className="fo-shot-bar-go"
+        disabled={props.busy || writing}
+        onClick={() => void generate()}
+      >
+        {writing
+          ? msg('导演在写…', 'The director is writing…')
+          : msg(`全部变成视频`, `Make all videos`) + cost(videosPrice(batch, props.config))}
+      </button>
+    </div>
+  );
+}
+
+export default function ShotBar(props: Props) {
+  const library = useWorldLibrary();
+  const { project } = props;
+  if (props.workflow.running) {
+    const steps = project.workflow?.steps ?? [];
+    const byId = new Map(project.cards.map(card => [card.id, card]));
+    const shotPlan = steps.some(
+      step => step.replace || step.inputs?.some(input => byId.get(input.id)?.storyboard),
+    );
+    return shotPlan ? <Running props={props} /> : null;
+  }
+  const waiting = waitingShots(project.cards);
+  if (waiting.length) return <Pictures props={props} waiting={waiting} library={library} />;
+  const ready = PROVIDER_CAPABILITIES[props.config.provider].video
+    ? shotsForVideo(project.cards)
+    : [];
+  if (ready.length) return <Videos props={props} shots={ready} library={library} />;
+  const videos = videosForFilm(project);
+  if (!videos.length) return null;
+  return (
+    <div className="fo-shot-bar" role="status">
+      <strong>
+        {msg(
+          `${videos.length} 段镜头视频还没进成片`,
+          `${videos.length} shot videos not in the film`,
+        )}
+      </strong>
+      <button
+        type="button"
+        className="fo-shot-bar-go"
+        onClick={() => props.addToSequence(videos.map(card => card.id))}
+      >
+        {msg('按镜头顺序放进成片', 'Add to the film in shot order')}
       </button>
     </div>
   );

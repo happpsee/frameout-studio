@@ -6,7 +6,8 @@ import type { AIConfig, ProjectState, UpdateProject } from '../../types';
 import { displayProviderError } from '../generation/provider-error-text';
 import type { useWorkflow } from '../generation/useWorkflow';
 import { librarySnapshot, loadLibrary } from '../world/world-library';
-import { breakDownScript, storyboardModel, type Breakdown, type Density } from './breakdown-ai';
+import { directorModel } from '../director/director-brain';
+import { breakDownScript, type Breakdown, type Density } from './breakdown-ai';
 import BreakdownConfirm from './BreakdownConfirm';
 import ShotBar from './ShotBar';
 import { joinCast, keepPeople, placeShots, type Decision } from './shot-cards';
@@ -21,6 +22,7 @@ export function useStoryboard(o: {
   busy: boolean;
   toast: (message: string) => void;
   needSettings: (message: string) => void;
+  addToSequence: (ids: string[]) => void;
 }) {
   const [reading, setReading] = useState<string | null>(null);
   const [result, setResult] = useState<{ noteId: string; breakdown: Breakdown } | null>(null);
@@ -46,7 +48,7 @@ export function useStoryboard(o: {
         script: note.text,
         density,
         config: o.config,
-        model: storyboardModel(o.config, project),
+        model: directorModel(o.config, project),
         world: project.world,
         library,
         signal: controller.signal,
@@ -100,6 +102,9 @@ export function useStoryboard(o: {
     bar: (
       <ShotBar
         project={o.project}
+        update={o.update}
+        model={directorModel(o.config, o.project)}
+        addToSequence={o.addToSequence}
         config={o.config}
         workflow={o.workflow}
         busy={o.busy}

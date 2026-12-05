@@ -75,7 +75,19 @@ export async function keepPeople(
 }
 
 const COLUMNS = 3;
-const STEP_Y = CARD_HEIGHT + 60;
+/** Below each shot, room for its video: rows of pictures and their videos take turns. */
+const VIDEO_GAP = 30;
+const STEP_Y = 2 * (CARD_HEIGHT + VIDEO_GAP) + 30;
+
+/** Where a shot's video goes: under its picture. */
+export const shotVideoSpot = (source: Card, cards: Card[]) =>
+  freeSpot(cards, { x: source.x, y: source.y + CARD_HEIGHT + VIDEO_GAP });
+
+/** A shot's video is named after it. */
+export const shotVideoName = (source: Card | undefined, text: string) =>
+  source?.storyboard
+    ? `${source.name}${msg(' · 视频', ' · Video')}`
+    : text.slice(0, 18) + msg(' · 视频', ' · Video');
 
 /** Where the shots go: columns to the right of the script, below anything already there. */
 function grid(cards: Card[], note: Note, count: number) {
