@@ -27,6 +27,17 @@ it('turns made shot pictures into a plan of videos, each from its picture and as
     shot('3', 800, 5, { label: '待生成' }),
     shot('4', 1200, 5),
     { id: 'v4', x: 0, y: 300, name: 'v', src: 'v', kind: 'video', sourceId: '4' } as Card,
+    // A refused try leaves its shot open for another.
+    {
+      id: 'v2',
+      x: 0,
+      y: 300,
+      name: 'v',
+      src: 'v',
+      kind: 'image',
+      sourceId: '2',
+      job: { id: '', provider: 'ark', status: 'rejected' },
+    } as Card,
   ];
   const shots = shotsForVideo(cards);
   // Not the one still waiting for its picture, nor the one that has its video.

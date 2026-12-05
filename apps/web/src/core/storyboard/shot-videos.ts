@@ -14,7 +14,13 @@ import { DRAFT_LABEL } from '../canvas/card-links';
 
 /** Shot pictures that are made and have no video yet, in reading order. */
 export function shotsForVideo(cards: Card[]) {
-  const made = new Set(cards.map(card => card.sourceId).filter(Boolean));
+  // A video that failed or was refused does not count: the shot can be tried again.
+  const gone = ['failed', 'rejected', 'cancelled'];
+  const made = new Set(
+    cards
+      .filter(card => card.sourceId && !gone.includes(card.job?.status ?? ''))
+      .map(card => card.sourceId),
+  );
   return cards
     .filter(
       card =>

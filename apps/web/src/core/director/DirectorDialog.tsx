@@ -20,7 +20,10 @@ export default function DirectorDialog(props: DirectorProps) {
     if (!dialog.current?.open) dialog.current?.showModal();
   }, []);
   const latest = chat.turns.at(-1)?.id;
-  useEffect(() => end.current?.scrollIntoView({ block: 'nearest' }), [latest]);
+  // Braces: newer browsers return a promise from scrollIntoView, which React must not get back.
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: 'nearest' });
+  }, [latest]);
   const available = cards.filter(c => c.kind === 'image' && readyMedia(c));
   const ready = Boolean(config.key.trim() && chat.model.trim() && chat.question.trim());
   return (
