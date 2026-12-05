@@ -149,6 +149,10 @@ const english = {
   编排分镜: 'Plan shots',
   接着生成视频: 'Generate videos next',
   用作提示词: 'Use as prompt',
+  'AI 拆成镜头': 'AI shot breakdown',
+  '正在拆…': 'Breaking down…',
+  'AI 读剧本，拆成一个个镜头，认出世界观里的人物':
+    'The AI reads the script, splits it into shots and spots who is in each',
   每一行变成一个镜头: 'Turn each line into a shot',
   转成脚本: 'Convert to script',
   删除脚本: 'Delete script',

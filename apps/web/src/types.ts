@@ -59,6 +59,8 @@ export interface Card {
   role?: ReferenceRole;
   /** Id of the script note whose shot plan made this card. */
   noteId?: string;
+  /** A shot the AI broke a script into: how it is framed and timed, and what is said in it. */
+  storyboard?: import('./core/storyboard/shot-cards').StoryboardShot;
   model?: string;
   mimeType?: string;
   requestId?: string;
@@ -188,6 +190,8 @@ export interface WorkflowStep {
   inputs?: WorkflowInput[];
   config?: Omit<AIConfig, 'key'>;
   textIds?: string[];
+  /** An empty shot card on the canvas that the image takes the place of. */
+  replace?: string;
   outputCardId?: string;
   error?: string;
 }

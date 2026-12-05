@@ -128,10 +128,11 @@ export function castInText(
   return [...found.values()].sort((a, b) => a.at - b.at).map(({ hit }) => hit);
 }
 
-/** A look's pictures, front first, then side and back, then any other. */
+/** A look's pictures: front, then one with no view named (the main picture), side, back, others. */
+const RANK = [SHEET_VIEWS[0], '', ...SHEET_VIEWS.slice(1)];
 const ordered = (look: AssetLook) =>
   [...look.images].sort(
-    (a, b) => (SHEET_VIEWS.indexOf(a.view) + 1 || 9) - (SHEET_VIEWS.indexOf(b.view) + 1 || 9),
+    (a, b) => (RANK.indexOf(a.view) + 1 || 9) - (RANK.indexOf(b.view) + 1 || 9),
   );
 
 export interface PicturePlan {

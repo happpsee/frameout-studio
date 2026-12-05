@@ -38,6 +38,10 @@ type Props = {
   onRemove: (id: string) => void;
   onUsePrompt: (text: string) => void;
   onPlan: (id: string, withVideo: boolean) => void;
+  /** AI 拆分镜: has the AI read the note as a script and break it into shots. */
+  onBreakdown: (id: string) => void;
+  /** The AI is reading this note now. */
+  breakingDown: boolean;
   onStart: () => void;
   onPause: () => void;
   onSelectCard: (id: string) => void;
@@ -250,6 +254,15 @@ function NoteActions(
           </button>
         </>
       )}
+      <button
+        type="button"
+        className="fo-note-breakdown"
+        disabled={props.breakingDown || !note.text.trim() || running}
+        title={t('AI 读剧本，拆成一个个镜头，认出世界观里的人物')}
+        onClick={() => props.onBreakdown(note.id)}
+      >
+        {props.breakingDown ? t('正在拆…') : t('AI 拆成镜头')}
+      </button>
       <button
         type="button"
         className="fo-note-remove"

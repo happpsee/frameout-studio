@@ -1,0 +1,167 @@
+/* AI 拆分镜: the 认人 sheet, the bar over the canvas while shots wait, and an empty shot card. */
+.fo-breakdown {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  z-index: 60;
+  width: min(620px, calc(100vw - 32px));
+  max-height: calc(100vh - 120px);
+  overflow: auto;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px 22px;
+  color: var(--fo-text-1);
+  background: var(--fo-raised);
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-l);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 50%);
+}
+.fo-breakdown header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--fo-t-md, 16px);
+}
+.fo-breakdown p,
+.fo-breakdown > small {
+  margin: 0;
+  font-size: var(--fo-t-xs);
+  line-height: 1.6;
+  color: var(--fo-text-faint);
+}
+.fo-breakdown h3 {
+  margin: 4px 0 0;
+  font-size: var(--fo-t-xs);
+  font-weight: 400;
+  color: var(--fo-text-faint);
+}
+.fo-breakdown ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fo-breakdown-person {
+  display: grid;
+  grid-template-columns: minmax(80px, 140px) 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  font-size: var(--fo-t-sm);
+  background: var(--fo-card);
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-m);
+}
+.fo-breakdown-person.is-new {
+  border-color: var(--fo-warn-line);
+  background: var(--fo-warn-soft);
+}
+.fo-breakdown-match {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.fo-breakdown-match small,
+.fo-breakdown-count {
+  font-size: var(--fo-t-xs);
+  color: var(--fo-text-faint);
+}
+.fo-breakdown select {
+  padding: 6px 8px;
+  font: inherit;
+  font-size: var(--fo-t-sm);
+  color: var(--fo-text-1);
+  background: var(--fo-field);
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-s);
+}
+.fo-breakdown footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--fo-line);
+}
+.fo-breakdown footer button {
+  padding: 8px 14px;
+  border-radius: var(--fo-radius-m);
+}
+.fo-breakdown .fo-breakdown-confirm {
+  font-weight: 600;
+  color: var(--fo-on-lime);
+  background: var(--fo-lime);
+}
+.fo-breakdown .fo-breakdown-confirm:disabled {
+  opacity: 0.5;
+}
+
+.fo-shot-bar {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  z-index: 30;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 8px 16px;
+  font-size: var(--fo-t-sm);
+  white-space: nowrap;
+  color: var(--fo-text-1);
+  background: var(--fo-raised);
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-l);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 40%);
+}
+.fo-shot-bar-faint {
+  color: var(--fo-text-faint);
+}
+.fo-shot-bar button {
+  padding: 7px 12px;
+  border-radius: var(--fo-radius-m);
+}
+.fo-shot-bar .fo-shot-bar-go {
+  font-weight: 600;
+  color: var(--fo-on-lime);
+  background: var(--fo-lime);
+}
+.fo-shot-bar .fo-shot-bar-go:disabled {
+  opacity: 0.5;
+}
+
+/* An empty shot card: what it will show, until it is generated. */
+.fo-shot-draft {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+  color: var(--fo-text-2);
+  background: var(--fo-panel-deep);
+  border: 1px dashed var(--fo-line-green-strong);
+}
+.fo-shot-draft-meta {
+  color: var(--fo-text-faint);
+}
+.fo-shot-draft-line {
+  margin: 0;
+  color: var(--fo-text-1);
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.fo-shot-draft-say {
+  margin: 0;
+  color: var(--fo-text-faint);
+}

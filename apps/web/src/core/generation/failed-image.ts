@@ -70,6 +70,12 @@ export function placeImageCard(draft: ProjectState, card: Card, replace?: string
   if (old && (failedImage(old) || old.label === DRAFT_LABEL)) {
     card.x = old.x;
     card.y = old.y;
+    // A shot card keeps its number, its script and its timing in the picture that fills it.
+    if (old.storyboard) {
+      card.name = old.name;
+      card.storyboard = old.storyboard;
+      if (old.noteId) card.noteId = old.noteId;
+    }
     draft.cards = draft.cards.filter(item => item.id !== old.id);
     for (const step of draft.workflow?.steps ?? []) {
       if (step.outputCardId !== old.id || step.mode !== 'image') continue;

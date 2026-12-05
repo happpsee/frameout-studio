@@ -336,7 +336,7 @@ export function useWorkflow(options: Options) {
             references: inputs.references,
             lastFrame: inputs.lastFrame,
             sounds: inputs.sounds,
-            textIds: step.textIds,
+            ...{ textIds: step.textIds, replace: step.replace },
             position: workflow.templateName ? freeSpot(project.cards, position) : position,
             onCard: id =>
               latest.current.update(draft => {

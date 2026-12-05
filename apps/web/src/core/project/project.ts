@@ -18,6 +18,7 @@ import { restoreMusic } from '../film/music';
 import { restoreSubtitles } from '../film/subtitles';
 import { cleanProduction, cleanVersions } from '../production/book';
 import { cleanProjectWorld } from '../world/cast';
+import { cleanStoryboard } from '../storyboard/shot-cards';
 import { readReviews } from '../film/reviews';
 import { collectUsage, readUsage } from '../generation/usage-history';
 
@@ -116,6 +117,7 @@ export function serializeWorkspace(project: WorkspaceSnapshot): WorkspaceSnapsho
         'takeGroupId',
         'referenceIds',
         'cast',
+        'storyboard',
         'lastFrameId',
         'soundReferences',
         'textIds',
@@ -243,6 +245,11 @@ function restoreWorkspace(input: unknown): WorkspaceSnapshot {
           .map(({ cardId, from, length }) => ({ cardId, from, length }));
       else delete card.soundReferences;
       if (typeof card.takeGroupId !== 'string' || !card.takeGroupId.trim()) delete card.takeGroupId;
+      if (card.storyboard !== undefined) {
+        const shot = cleanStoryboard(card.storyboard);
+        if (shot) card.storyboard = shot;
+        else delete card.storyboard;
+      }
       if (card.cast !== undefined) {
         const cast = cleanProjectWorld({ id: 'card', cast: card.cast })?.cast ?? [];
         if (cast.length) card.cast = cast;

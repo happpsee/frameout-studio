@@ -17,6 +17,7 @@ import { useSelectionLayout } from './canvas/useSelectionLayout';
 import { useWorkflow } from './generation/useWorkflow';
 import { useExampleImport } from '../shell/misc/useExampleImport';
 import { useNotes } from './canvas/useNotes';
+import { useStoryboard } from './storyboard/useStoryboard';
 import { linkedIds } from './canvas/notes';
 import { nextRole } from './generation/consistency';
 import { thumbnails, wantsOriginal } from './canvas/thumbnails';
@@ -247,6 +248,16 @@ export default function Studio({
     workflow,
     clearCards: () => canvas.selection.select(null),
     toast,
+  });
+  const storyboard = useStoryboard({
+    project,
+    projectRef,
+    update,
+    config: generation.config,
+    workflow,
+    busy: active,
+    toast,
+    needSettings: openSettings,
   });
   const linked = linkedIds(project, project.selected, notes.selected);
   const original = wantsOriginal(canvas.camera.zoom, window.devicePixelRatio);
@@ -709,6 +720,8 @@ export default function Studio({
                         toast(t('已填入生成框'));
                       }}
                       onPlan={notes.plan}
+                      onBreakdown={storyboard.run}
+                      breakingDown={storyboard.reading === note.id}
                       onStart={() => void workflow.start()}
                       onPause={workflow.pause}
                       onSelectCard={selectCard}
@@ -747,6 +760,7 @@ export default function Studio({
               )}
 
               {!desktop && canvasTools}
+              {storyboard.bar}
               {selected && (
                 <SelectionActions
                   card={selected}
@@ -911,6 +925,7 @@ export default function Studio({
           onClose={() => setBackupOpen(false)}
         />
       )}
+      {isActive && storyboard.dialog}
       {isActive && savingToWorld && (
         <SaveToWorld
           card={savingToWorld}
