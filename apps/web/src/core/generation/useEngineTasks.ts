@@ -35,6 +35,7 @@ export interface EngineImageRequest {
   /** Cards sent as references, so the canvas can show where the image came from. */
   referenceIds?: string[];
   textIds?: string[];
+  takeGroupId?: string;
   replace?: string;
   onCard?: (id: string) => void;
 }
@@ -45,12 +46,18 @@ export interface EngineVideoRequest {
   prompt: string;
   /** The first frame, as a data URL. */
   reference?: string;
+  /** With a first frame (Ark only): the picture the clip must end on, as a data URL. */
+  lastFrame?: string;
+  lastFrameId?: string;
+  soundReferences?: Card['soundReferences'];
+  textIds?: string[];
   /** Instead of a first frame (Ark only): reference images and audio, as data URLs. */
   images?: string[];
   audios?: string[];
   /** Cards the references came from, so the canvas draws lines from them. */
   referenceIds?: string[];
   source?: Card;
+  takeGroupId?: string;
   config: AIConfig;
   at: { x: number; y: number };
   onCard?: (id: string) => void;
@@ -110,7 +117,7 @@ function placeFailure(task: EngineTask, message: string, update: UpdateProject) 
     else card.job = { ...card.job, status: 'failed', engine: false, error: message };
     for (const step of draft.workflow?.steps ?? [])
       if (step.outputCardId === cardId) {
-        step.status = 'failed';
+        step.status = card.job?.status === 'paused' ? 'paused' : 'failed';
         step.error = message;
       }
   }, false);
@@ -127,7 +134,10 @@ function imagePlaceholder(request: EngineImageRequest, cardId: string, taskId: s
     kind: 'image',
     provider: config.provider,
     size: config.imageSize,
+    model: config.imageModel,
+    generationConfig: preferenceOnly(config),
     label: ENGINE_IMAGE_LABEL,
+    ...(request.takeGroupId && { takeGroupId: request.takeGroupId }),
     ...(request.referenceIds?.length ? { referenceIds: request.referenceIds } : {}),
     ...(request.textIds?.length ? { textIds: request.textIds } : {}),
     job: {
@@ -148,6 +158,10 @@ function videoPlaceholder(request: EngineVideoRequest, cardId: string, taskId: s
     name: request.text.slice(0, 18) + msg(' · 视频', ' · Video'),
     prompt: request.text,
     sourceId: request.source?.id ?? '',
+    lastFrameId: request.lastFrameId,
+    soundReferences: request.soundReferences,
+    textIds: request.textIds,
+    ...(request.takeGroupId && { takeGroupId: request.takeGroupId }),
     ...(request.referenceIds?.length ? { referenceIds: request.referenceIds } : {}),
     src: request.source?.src || PENDING_MEDIA,
     kind: 'image',
@@ -173,13 +187,13 @@ export function useEngineTasks({ projectId, update }: Options) {
   const enabled = isDesktop();
   const waiters = useRef(new Map<string, (outcome: EngineOutcome) => void>());
   const settling = useRef(new Set<string>());
-  const latest = useRef({ update });
-  latest.current = { update };
+  const latestUpdate = useRef(update);
+  latestUpdate.current = update;
 
   useEffect(() => {
     if (!enabled) return;
     const settle = async (task: EngineTask) => {
-      const { update } = latest.current;
+      const update = latestUpdate.current;
       if (!task.context?.cardId || settling.current.has(task.id)) return;
       settling.current.add(task.id);
       let outcome: EngineOutcome = { ok: true };
@@ -210,17 +224,11 @@ export function useEngineTasks({ projectId, update }: Options) {
     const seen = (task: EngineTask) => {
       if (task.context?.projectId !== projectId) return;
       if (isEnded(task.status)) void settle(task);
-      else if (task.status === 'running')
-        latest.current.update(draft => {
-          const job = findCard(draft, task.context?.cardId)?.job;
-          if (!job) return;
-          job.status = 'running';
-          if (task.progress !== undefined) job.progress = task.progress;
-        }, false);
+      else if (task.status === 'running') updateRunningTask(latestUpdate.current, task);
     };
     return watchTasks(event => {
       if (event.type === 'snapshot') event.tasks.forEach(seen);
-      else if (event.type === 'task') seen(event.task);
+      if (event.type === 'task') seen(event.task);
     });
   }, [enabled, projectId]);
 
@@ -314,6 +322,7 @@ export function useEngineTasks({ projectId, update }: Options) {
           request: {
             prompt: request.prompt,
             ...(request.reference ? { reference: request.reference } : {}),
+            ...(request.lastFrame ? { lastFrame: request.lastFrame } : {}),
             ...(request.images?.length ? { images: request.images } : {}),
             ...(request.audios?.length ? { audios: request.audios } : {}),
             ratio: config.videoRatio,
@@ -328,4 +337,13 @@ export function useEngineTasks({ projectId, update }: Options) {
   }
 
   return enabled ? { run, runVideo } : null;
+}
+
+function updateRunningTask(update: UpdateProject, task: EngineTask) {
+  update(draft => {
+    const job = findCard(draft, task.context?.cardId)?.job;
+    if (!job) return;
+    job.status = 'running';
+    if (task.progress !== undefined) job.progress = task.progress;
+  }, false);
 }

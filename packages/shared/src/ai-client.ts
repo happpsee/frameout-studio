@@ -1,5 +1,6 @@
 // Pure provider adapters; request credentials are never persisted.
 import type { AIConfig } from './ai-config.ts';
+import { directorMessages, type DirectorRequest } from './director-chat.ts';
 import { moderationMessage } from './provider-errors.ts';
 import {
   OFFICIAL_BASE_URLS,
@@ -502,11 +503,14 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
   async function submitVideo({
     prompt: text,
     reference,
+    lastFrame,
     references,
     signal,
   }: {
     prompt?: string;
     reference?: string;
+    /** Ark only, with a first frame: the picture the clip must end on. */
+    lastFrame?: string;
     /**
      * Ark "全模态参考": images and audio clips the prompt names as @图像N / @音频N, in this
      * order. It replaces a first frame; the two cannot be sent together.
@@ -518,6 +522,10 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
     const prompt = required(text, '视频提示词', 32000);
     if (reference && !safeMediaUrl(reference, true))
       throw new AIError('首帧需为公开 HTTPS 图片或 Base64 图片', { code: 'CONFIG_REFERENCE' });
+    if (lastFrame && (!reference || provider !== 'ark' || !safeMediaUrl(lastFrame, true)))
+      throw new AIError('尾帧只支持火山方舟，要和首帧一起用，且需为公开 HTTPS 图片或 Base64 图片', {
+        code: 'CONFIG_REFERENCE',
+      });
     const images = references?.images ?? [];
     const audios = references?.audios ?? [];
     const referenced = images.length + audios.length > 0;
@@ -547,6 +555,8 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
           image_url: { url: reference },
           role: 'first_frame',
         });
+      if (lastFrame)
+        body.content.push({ type: 'image_url', image_url: { url: lastFrame }, role: 'last_frame' });
       for (const url of images)
         body.content.push({ type: 'image_url', image_url: { url }, role: 'reference_image' });
       for (const url of audios)
@@ -604,7 +614,26 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
     return result;
   }
 
-  return Object.freeze({ testConnection, generateImage, submitVideo, getVideo });
+  async function directorChat(input: DirectorRequest): Promise<string> {
+    const model = required(input.model, '对话模型或接入点 ID', 256);
+    const { json, requestId } = await request(
+      '/chat/completions',
+      'POST',
+      { model, messages: directorMessages(input), stream: false },
+      { signal: input.signal, timeout: 120000 },
+    );
+    const message = json?.choices?.[0]?.message;
+    if (typeof message?.content === 'string' && message.content.trim())
+      return message.content.trim();
+    if (typeof message?.refusal === 'string' && message.refusal.trim())
+      return message.refusal.trim();
+    throw new AIError('对话模型未返回文本，请确认使用兼容 Chat Completions 的模型。', {
+      code: 'INVALID_RESPONSE',
+      requestId,
+    });
+  }
+
+  return Object.freeze({ testConnection, generateImage, submitVideo, getVideo, directorChat });
 }
 
 export { PROVIDERS, AIError, createClient, validateBaseUrl };

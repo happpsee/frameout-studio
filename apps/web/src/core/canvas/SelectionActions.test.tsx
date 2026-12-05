@@ -34,6 +34,9 @@ function renderBar(card: Card, regeneration: Regeneration | null, busy = false) 
       onToggleReference={vi.fn()}
       onAddShot={vi.fn()}
       onAddSound={vi.fn()}
+      onExtractAudio={vi.fn()}
+      onUseAsMusic={vi.fn()}
+      onTrim={vi.fn()}
       onDownload={vi.fn()}
       onRemove={vi.fn()}
       {...handlers}

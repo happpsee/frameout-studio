@@ -44,7 +44,7 @@ function setup() {
     project = produce(project, recipe);
   };
   const { result } = renderHook(() => useEngineTasks({ projectId: 'p1', update }));
-  const run = (prompt: string) =>
+  const run = (prompt: string, takeGroupId?: string) =>
     result.current!.run(
       {
         text: prompt,
@@ -53,6 +53,7 @@ function setup() {
         config: CONFIG,
         at: { x: 0, y: 0 },
         label: 'AI 生成图片',
+        takeGroupId,
       },
       new AbortController().signal,
     );
@@ -86,15 +87,17 @@ test('a finished task replaces its placeholder with the image, then is acknowled
   const { run, ended, card } = setup();
   let outcome: unknown;
   await act(async () => {
-    const running = run('海边').then(value => (outcome = value));
+    const running = run('海边', 'first-take').then(value => (outcome = value));
     await Promise.resolve();
     expect(card().label).toBe(ENGINE_IMAGE_LABEL);
+    expect(card().takeGroupId).toBe('first-take');
     ended('succeeded', card().id);
     await running;
   });
   expect(outcome).toEqual({ ok: true });
   expect(card()).toMatchObject({ mediaId: 'media-1', label: 'AI 生成图片', kind: 'image' });
   expect(card().job).toBeUndefined();
+  expect(card().takeGroupId).toBe('first-take');
   expect(engine.acknowledged).toHaveLength(1);
 });
 

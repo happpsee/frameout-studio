@@ -18,9 +18,20 @@ const OPERATIONS = `每个操作是 { op, ... }：
 - move_card { cardId, x, y }；rename_card { cardId, name }；delete_cards { cardIds }
 - add_note { text, title?, kind?: "text"|"script", x?, y? } → 返回 noteId；update_note { noteId, text?, title? }；delete_note { noteId }
 - set_consistency { notes?, references? }：所有生成都会带上的统一设定文字和参考图卡片
-- set_film { shots: [{ cardId, seconds? }] }：按顺序整体替换成片，seconds 是这一镜播放几秒（1–15，默认素材长度）
-- add_sound { cardId, from, length, at, mode?: "replace"|"mix", volume? } → 返回 soundId：从视频卡片取 from 秒起 length 秒的声音，放在成片第 at 秒；replace 替换镜头原声，mix 叠加
-- update_sound { soundId, from?, length?, at?, mode?, volume? }；remove_sound { soundId }`;
+- set_film { shots: [{ cardId, from?, seconds?, volume? }] }：按顺序整体替换成片；from 是从素材第几秒开始（默认 0），seconds 是这一镜播放几秒（0.1–15，默认播到素材结尾），volume 是这一镜原声音量（0–1，默认 1）
+- trim_shot { shotId, from?, seconds?, hold? }：裁剪一个镜头，去掉开头就把 from 调大；不能超出素材长度，除非 hold: true（视频放完后定住最后一帧，用来让结尾停留一会儿）
+- split_shot { shotId, at } → 返回新镜头的 shotId：在镜头内第 at 秒拆成两段，常用来删掉中间一段（拆两次，再用 set_film 去掉中间那段）
+- cut_shot { shotId, start, end }：去掉镜头内第 start 到 end 秒（比如中间画面不动的一段），镜头变成前后两段，跟随镜头的声音留在各自画面上
+- move_shot { shotId, index }：把镜头挪到成片第 index 个（从 1 数），声音跟着走；不要用 set_film 重排，那样会断开声音的跟随
+- set_shot { shotId, volume?, fadeIn?, fadeOut? }：这一镜原声的音量（0 是静音，比如镜头自带的背景音乐和后配音乐打架时）；fadeIn、fadeOut 是从黑场淡入、淡出到黑场的秒数，画面和原声一起；片尾淡出就给最后一镜设 fadeOut
+- add_sound { cardId, from, length, at, mode?: "replace"|"mix", volume?, follow? } → 返回 soundId：从视频或音频卡片取 from 秒起 length 秒的声音，放在成片第 at 秒；replace 替换镜头原声，mix 叠加；follow: true 让它跟着第 at 秒所在镜头的画面走（之后裁剪、挪动前面的镜头，它会一起移动，适合哈气、台词这种要对口型的声音）
+- update_sound { soundId, from?, length?, at?, mode?, volume?, follow? }；remove_sound { soundId }
+- get_project 里声音的 at 一律是成片里的秒数，follows 是它跟随的镜头 id
+- set_music { cardId, volume?, fadeIn?, fadeOut?, from?, at?, align?: "start"|"end" }：把音频或视频卡片设为整部成片的背景音乐，自动铺满：比成片短就重复，长了在结尾截断并淡出；默认音量 0.3、淡出 1 秒、对齐开头；align: "end" 让音乐的结尾落在成片结尾；at 是成片第几秒进音乐（开场先留白时用）；音乐文件开头结尾常有静音，循环接缝处会空一下，能不循环就别循环；改设置也用它；remove_music：去掉背景音乐
+- add_sound 的片段也可以带 fadeIn、fadeOut（秒）
+- draft_subtitles {}：从成片各镜头提示词里的台词（写成 说：「…」 的）生成字幕草稿，时间按提示词估，导出后要对着声音核对再调
+- add_subtitle { text, at, length?, follow? } → 返回 subtitleId：在成片第 at 秒加一条字幕，默认跟随那一刻的镜头画面；update_subtitle { subtitleId, text?, at?, length?, follow? }；remove_subtitle { subtitleId }
+- 字幕导出时烧进画面，样式固定（白字黑边，画面下方居中）`;
 
 export function registerProjectTools(server: McpServer, safely: Safely) {
   server.registerTool(

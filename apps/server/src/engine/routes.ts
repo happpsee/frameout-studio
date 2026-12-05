@@ -43,10 +43,11 @@ function readVideoRequest(value: unknown): VideoRequest {
     typeof value.ratio !== 'string' ||
     typeof value.resolution !== 'string' ||
     typeof value.duration !== 'number' ||
-    (value.reference !== undefined && typeof value.reference !== 'string')
+    (value.reference !== undefined && typeof value.reference !== 'string') ||
+    (value.lastFrame !== undefined && typeof value.lastFrame !== 'string')
   )
     throw invalid('生成参数不正确');
-  const { prompt, ratio, resolution, duration, reference } = value;
+  const { prompt, ratio, resolution, duration, reference, lastFrame } = value;
   const strings = (list: unknown) =>
     list === undefined
       ? []
@@ -62,6 +63,7 @@ function readVideoRequest(value: unknown): VideoRequest {
     resolution,
     duration,
     ...(reference ? { reference } : {}),
+    ...(lastFrame ? { lastFrame } : {}),
     ...(images.length ? { images } : {}),
     ...(audios.length ? { audios } : {}),
   };

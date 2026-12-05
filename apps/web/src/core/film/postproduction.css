@@ -1,0 +1,48 @@
+.fo-post nav,
+.fo-post-srt {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.fo-post nav {
+  border-bottom: 1px solid var(--fo-line-2);
+  padding-bottom: 8px;
+}
+.fo-post button {
+  padding: 7px 10px;
+  border: 1px solid var(--fo-line-2);
+  background: var(--fo-field);
+  color: var(--fo-text-1);
+  border-radius: var(--fo-radius-s);
+}
+.fo-post button[aria-pressed='true'] {
+  border-color: var(--fo-accent);
+  color: var(--fo-accent);
+}
+.fo-post button:disabled {
+  opacity: 0.5;
+}
+.fo-post section,
+.fo-post label {
+  display: grid;
+  gap: 8px;
+}
+.fo-post label,
+.fo-post small {
+  font-size: var(--fo-t-xs);
+}
+.fo-post :is(input, textarea, select) {
+  width: 100%;
+  min-width: 0;
+  padding: 6px;
+  color: var(--fo-text-1);
+  background: var(--fo-field);
+  border: 1px solid var(--fo-line-2);
+}
+.fo-post audio {
+  width: 100%;
+}
+.fo-post [role='status']:empty {
+  display: none;
+}

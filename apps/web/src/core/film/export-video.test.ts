@@ -33,7 +33,10 @@ describe('sequence export layout and timing', () => {
       '还没有可导出的镜头',
     );
     await expect(
-      exportSequence([{ card, duration: 1 }], { width: 1280, height: 720 }),
+      exportSequence([{ card, duration: 1, from: 0, volume: 1, fadeIn: 0, fadeOut: 0 }], {
+        width: 1280,
+        height: 720,
+      }),
     ).rejects.toBeInstanceOf(ExportError);
   });
 });

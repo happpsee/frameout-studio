@@ -149,6 +149,31 @@ export default function HelpDialog({ open, onClose, onShowIntro }: HelpDialogPro
           ))}
         </ol>
       </section>
+      <details className="fo-help-paths">
+        <summary>剧本、素材与交付入口</summary>
+        <dl>
+          <div>
+            <dt>剧本拆镜</dt>
+            <dd>打开「镜头计划 → 剧本与分镜」，导入长稿，编辑分镜并预览本批计划。</dd>
+          </div>
+          <div>
+            <dt>素材与构图</dt>
+            <dd>
+              「素材」提供本机素材库、手绘标注、故事板切图和机位预演。选中图片可在「导演对话」里提问。
+            </dd>
+          </div>
+          <div>
+            <dt>声音与剪辑</dt>
+            <dd>在成片区打开「声音与交付」，录制旁白、交换 SRT，或导出 Shotcut 工程。</dd>
+          </div>
+          <div>
+            <dt>客户审片</dt>
+            <dd>
+              导出 MP4 后下载只读审片包，将返回的意见文件合并到「审片意见」。项目列表可查看待办。
+            </dd>
+          </div>
+        </dl>
+      </details>
       <h3 className="fo-help-subheading">{msg('画布操作', 'Canvas controls')}</h3>
       <dl>
         {shortcuts().map(({ action, keys }) => (

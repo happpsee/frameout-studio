@@ -43,3 +43,17 @@ test('the version changes with the content, not with the camera', () => {
   const { draft } = applyOperations(a, [{ op: 'rename_card', cardId: 'a', name: '耄耋' }]);
   expect(projectVersion(draft)).not.toBe(projectVersion(a));
 });
+
+test('background music set by an agent is part of the edit, and can be taken away', () => {
+  const project = {
+    version: 1,
+    title: 't',
+    camera: { x: 0, y: 0, zoom: 1 },
+    selected: null,
+    cards: [{ id: 'm', x: 0, y: 0, name: 'm', src: 'blob:m', kind: 'audio', duration: 20 }],
+    sequence: [],
+  } as unknown as ProjectState;
+  const { draft } = applyOperations(project, [{ op: 'set_music', cardId: 'm', align: 'end' }]);
+  expect(draft.music).toMatchObject({ cardId: 'm', volume: 0.3, fadeOut: 1, align: 'end' });
+  expect(applyOperations(draft, [{ op: 'remove_music' }]).draft.music).toBeUndefined();
+});

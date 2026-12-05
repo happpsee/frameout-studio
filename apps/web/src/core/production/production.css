@@ -1,0 +1,145 @@
+.fo-studio .fo-production-dialog {
+  width: min(760px, calc(100vw - 32px));
+  padding: 20px;
+  background: var(--fo-panel);
+  color: var(--fo-text-1);
+}
+.fo-production-entry {
+  width: 100%;
+  margin-bottom: 8px;
+}
+.fo-production-dialog > header,
+.fo-production-dialog nav,
+.fo-production-row,
+.fo-production-submit {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.fo-production-dialog > header {
+  justify-content: space-between;
+}
+.fo-production-dialog > header h2 {
+  margin: 0;
+  font-size: var(--fo-t-lg);
+}
+.fo-production-dialog nav {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--fo-line-2);
+}
+.fo-production-dialog button:not(.fo-primary-button) {
+  padding: 6px 10px;
+  border: 1px solid var(--fo-line-2);
+  border-radius: var(--fo-radius-s);
+  background: var(--fo-field);
+  color: var(--fo-text-2);
+  cursor: pointer;
+}
+.fo-production-dialog button:not(:disabled):hover {
+  background: var(--fo-hover);
+}
+.fo-production-dialog button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.fo-production-dialog nav button[aria-pressed='true'] {
+  color: var(--fo-accent);
+  border-color: var(--fo-accent);
+}
+.fo-production-dialog header button svg {
+  width: 16px;
+  height: 16px;
+}
+.fo-production-form {
+  display: grid;
+  gap: 14px;
+  padding-top: 16px;
+}
+.fo-production-dialog :is(fieldset, label) {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.fo-production-dialog fieldset {
+  padding: 12px;
+  border: 1px solid var(--fo-line-2);
+  border-radius: var(--fo-radius-s);
+}
+.fo-production-dialog :is(input:not([type='checkbox']), select, textarea) {
+  width: 100%;
+  padding: 7px 9px;
+  color: var(--fo-text-1);
+  background: var(--fo-field);
+  border: 1px solid var(--fo-line-2);
+  border-radius: var(--fo-radius-s);
+  font: inherit;
+}
+.fo-production-dialog :is(textarea, del, ins) {
+  overflow-wrap: anywhere;
+}
+.fo-production-dialog :is(input[type='number'], .fo-primary-button) {
+  width: fit-content;
+}
+.fo-production-dialog textarea {
+  resize: vertical;
+}
+.fo-production-dialog p {
+  margin: 0;
+  color: var(--fo-text-5);
+  line-height: 1.6;
+}
+.fo-production-dialog .fo-production-status {
+  margin-top: 8px;
+  color: var(--fo-text-2);
+}
+.fo-production-row {
+  align-items: flex-end;
+}
+.fo-production-submit {
+  position: sticky;
+  bottom: -20px;
+  padding: 12px 0;
+  background: var(--fo-panel);
+  border-top: 1px solid var(--fo-line-2);
+}
+.fo-production-dialog label:has(> input[type='checkbox']) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.fo-shot-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.fo-shot-fields label:has(textarea) {
+  grid-column: 1/-1;
+}
+.fo-script-diff {
+  display: grid;
+  gap: 10px;
+  padding: 0;
+  list-style: none;
+}
+.fo-script-diff li {
+  display: grid;
+  gap: 4px;
+  border-top: 1px solid var(--fo-line-2);
+  padding: 6px;
+}
+.fo-script-diff :is(del, ins) {
+  white-space: pre-wrap;
+}
+.fo-script-diff del {
+  color: var(--fo-text-5);
+}
+.fo-script-diff ins {
+  color: var(--fo-accent);
+  text-decoration: none;
+}
+@media (max-width: 540px) {
+  .fo-shot-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { Card, SoundClip } from '../../types';
+import { fadeGain } from './sound-clips';
 
 /** Further apart than this, a playing sound is moved back in step with the picture. */
 const DRIFT = 0.25;
@@ -40,7 +41,7 @@ export function usePreviewSounds(
         audio.preload = 'auto';
         players.current.set(clip.id, audio);
       }
-      audio.volume = clip.volume;
+      audio.volume = clip.volume * fadeGain(clip, time - clip.at);
       if (!playing || muted || !soundActive(clip, time)) {
         if (!audio.paused) audio.pause();
         continue;

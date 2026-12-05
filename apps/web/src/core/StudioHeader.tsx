@@ -1,3 +1,4 @@
+import { msg } from '../i18n';
 import LanguageSwitch from '../ui/LanguageSwitch';
 import { editorText as t } from './editor-text';
 import { isDesktop } from '../platform';
@@ -27,9 +28,6 @@ interface StudioHeaderProps {
 }
 
 export type StudioView = 'canvas' | 'list';
-
-/** The project file is not a backup: say so before people rely on it. */
-const EXPORT_PROJECT_NOTE = '只含画布布局和设置，不含图片和视频，目前也还不能导回来。';
 
 export default function StudioHeader({
   title,
@@ -119,16 +117,13 @@ export default function StudioHeader({
         <button
           type="button"
           className="fo-text-button fo-export-button"
-          aria-label={t('导出项目文件')}
-          aria-describedby="fo-export-project-note"
-          title={t(EXPORT_PROJECT_NOTE)}
+          aria-label={msg('备份项目', 'Back up project')}
+          aria-haspopup="dialog"
+          title={msg('备份项目与素材', 'Back up project and media')}
           onClick={onExportProject}
         >
           <Icon name="download" />
-          <span>{t('导出项目文件')}</span>
-          <span id="fo-export-project-note" hidden>
-            {t(EXPORT_PROJECT_NOTE)}
-          </span>
+          <span>{msg('备份项目', 'Back up project')}</span>
         </button>
         <button
           type="button"

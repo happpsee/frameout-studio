@@ -161,6 +161,8 @@ export async function generateImage(deps: GenerateDeps, args: Record<string, unk
 export async function generateVideo(deps: GenerateDeps, args: Record<string, unknown>) {
   const prompt = text(args.prompt, msg('提示词', 'prompt'));
   const [first] = cardsOf(deps.project, ids(args.firstFrame ? [args.firstFrame] : []), 'image');
+  const [last] = cardsOf(deps.project, ids(args.lastFrame ? [args.lastFrame] : []), 'image');
+  if (last && !first) throw new AgentCommandError('INVALID_ARGS', '尾帧要和首帧一起用');
   const images = cardsOf(deps.project, ids(args.images), 'image');
   const sounds = (Array.isArray(args.sounds) ? args.sounds : []).map(raw => {
     const item = (raw ?? {}) as Record<string, unknown>;
@@ -189,6 +191,7 @@ export async function generateVideo(deps: GenerateDeps, args: Record<string, unk
     };
   const engine = ready(deps);
   const reference = first ? await cardDataUrl(first) : undefined;
+  const lastFrame = last ? await cardDataUrl(last) : undefined;
   const encoded = await Promise.all(images.map(card => encodeReference(card)));
   const audios = await Promise.all(
     sounds.map(item => soundDataUrl(item.card, item.from, item.length)),
@@ -201,6 +204,13 @@ export async function generateVideo(deps: GenerateDeps, args: Record<string, unk
           text: prompt,
           prompt,
           reference,
+          lastFrame,
+          lastFrameId: last?.id,
+          soundReferences: sounds.map(({ card, from, length }) => ({
+            cardId: card.id,
+            from,
+            length,
+          })),
           images: encoded,
           audios,
           referenceIds: images.map(card => card.id),

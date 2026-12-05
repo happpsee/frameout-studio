@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import { editorText as t } from '../editor-text';
 import type { ReactNode } from 'react';
 import { isDesktop } from '../../platform';
@@ -43,6 +44,7 @@ interface CanvasToolsProps {
   onUpload: () => void;
   onAddNote: (kind: 'text' | 'script') => void;
   onTidy: () => void;
+  onDirector: () => void;
   /** Desktop only: the header has no view tabs there. */
   listView: boolean;
   onToggleList: () => void;
@@ -72,13 +74,6 @@ export default function CanvasTools(props: CanvasToolsProps) {
           title={t('列表视图：按脚本和镜头查看')}
           pressed={props.listView}
           onClick={props.onToggleList}
-        />
-        <ToolButton
-          icon="grid"
-          label={t('项目素材')}
-          title={t('项目素材')}
-          expanded={props.assetsOpen}
-          onClick={props.onToggleAssets}
         />
         <ToolButton
           icon="film"
@@ -138,6 +133,19 @@ export default function CanvasTools(props: CanvasToolsProps) {
         label={t('整理画布')}
         title={t('整理画布：脚本和它的结果排在一起 · ⌥ ⇧ F')}
         onClick={props.onTidy}
+      />
+      <ToolButton
+        icon="sparkles"
+        label={msg('导演对话', 'Director chat')}
+        title={msg('导演对话与构图点评', 'Director chat and composition critique')}
+        onClick={props.onDirector}
+      />
+      <ToolButton
+        icon="grid"
+        label={msg('项目素材', 'Project assets')}
+        title={msg('项目素材', 'Project assets')}
+        expanded={props.assetsOpen}
+        onClick={props.onToggleAssets}
       />
       {desktopPanels}
       <ToolButton

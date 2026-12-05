@@ -1,5 +1,7 @@
 import type { Card, ProjectState } from '../../types';
 import { CARD_HEIGHT, CARD_WIDTH } from './canvas-camera';
+import { estimateCost } from '../generation/pricing';
+import { releaseSounds } from '../film/sound-clips';
 
 type Point = { x: number; y: number };
 export type Rect = { left: number; top: number; width: number; height: number };
@@ -42,10 +44,21 @@ export function visualOrder(cards: Card[]) {
   return columns.flatMap(column => column.sort((a, b) => a.y - b.y || a.x - b.x));
 }
 
-/** Removes cards and everything that points at them: shots, references and the selection. */
+/**
+ * Removes cards and everything that points at them: shots, references and the selection.
+ * What the removed cards cost to generate stays on the project's books.
+ */
 export function removeCards(draft: ProjectState, ids: string[]) {
   const gone = new Set(ids);
+  const spent = draft.cards
+    .filter(card => gone.has(card.id))
+    .reduce((sum, card) => sum + (estimateCost(card) ?? 0), 0);
+  if (spent) draft.discardedCost = Math.round(((draft.discardedCost ?? 0) + spent) * 100) / 100;
   draft.cards = draft.cards.filter(card => !gone.has(card.id));
+  releaseSounds(
+    draft,
+    draft.sequence.filter(shot => gone.has(shot.cardId)).map(shot => shot.id),
+  );
   draft.sequence = draft.sequence.filter(shot => !gone.has(shot.cardId));
   if (draft.selected && gone.has(draft.selected)) draft.selected = null;
   if (draft.consistency)

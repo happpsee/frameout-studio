@@ -1,5 +1,5 @@
 import { useLocale } from './i18n';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { HashRouter, MemoryRouter, Navigate, Route, Routes } from 'react-router';
 import Landing from './shell/landing/Landing';
 import Lobby from './shell/lobby/Lobby';
@@ -68,8 +68,21 @@ function Pages() {
     };
   }, [view, locale]);
 
+  const [review, setReview] = useState<{ project: string; shot: string }>();
   const landing = <Landing onOpenStudio={leaveIntro} />;
-  const lobby = <Lobby onOpenProject={openProject} onShowIntro={() => showIntro()} />;
+  const lobby = (
+    <Lobby
+      onOpenReview={(project, shot) => {
+        setReview({ project, shot });
+        openProject(project);
+      }}
+      onOpenProject={id => {
+        setReview(undefined);
+        openProject(id);
+      }}
+      onShowIntro={() => showIntro()}
+    />
+  );
   return (
     <>
       <Routes>
@@ -85,6 +98,8 @@ function Pages() {
         <Studio
           key={kept}
           projectId={kept}
+          reviewShot={review?.project === kept ? review.shot : undefined}
+          onCloseReview={() => setReview(undefined)}
           active={studioActive}
           onClose={showLobby}
           onShowIntro={() => showIntro(kept)}

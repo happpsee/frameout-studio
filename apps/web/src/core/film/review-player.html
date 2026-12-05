@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src 'self' file: blob:; base-uri 'none'; form-action 'none'"
+    />
+    <title>帧外 · 审片</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+        background: #171916;
+        color: #f5f5ed;
+      }
+      main {
+        max-width: 60rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+      }
+      h1 {
+        font-size: 2rem;
+        margin: 0.2rem 0 1rem;
+      }
+      video {
+        width: 100%;
+        max-height: 62vh;
+        background: #080908;
+      }
+      form {
+        display: grid;
+        gap: 0.7rem;
+        margin: 1.2rem 0;
+      }
+      label {
+        display: grid;
+        gap: 0.3rem;
+      }
+      textarea,
+      input,
+      select,
+      button {
+        font: inherit;
+        border: 1px solid #5a6153;
+        background: #242820;
+        color: inherit;
+        padding: 0.5rem;
+        border-radius: 0.35rem;
+      }
+      button {
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      button[type='submit'] {
+        background: #c1fa49;
+        color: #172400;
+      }
+      li {
+        margin: 0.3rem 0;
+        overflow-wrap: anywhere;
+      }
+      small {
+        color: #c0c6b6;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <small>FRAMEOUT · 审片</small>
+      <h1>__TITLE__</h1>
+      <video controls playsinline preload="metadata" src="film.mp4"></video>
+      <form>
+        <label
+          >镜头<select id="shot" aria-label="镜头">
+            __OPTIONS__
+          </select></label
+        >
+        <label>署名<input id="author" maxlength="80" placeholder="审片人" /></label>
+        <label
+          >对这个镜头的意见<textarea id="note" required rows="3" maxlength="4000"></textarea>
+        </label>
+        <button type="submit">添加意见</button>
+      </form>
+      <ol></ol>
+      <button type="button" id="save" disabled>下载审片意见 JSON</button>
+      <p role="status">将下载的意见文件交给制作方，在帧外的「审片意见」里合并。</p>
+    </main>
+    <script>
+      __PLAYER__;
+    </script>
+  </body>
+</html>

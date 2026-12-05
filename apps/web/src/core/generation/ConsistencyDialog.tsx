@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Card, Provider } from '../../types';
 import { MAX_NOTES, MAX_REFERENCES, supportsReferences } from './consistency';
 import Icon from '../../ui/Icon';
+import ProductionRules from './ProductionRules';
 
 function referenceNote(provider: Provider) {
   if (provider === 'openai')
@@ -130,6 +131,7 @@ export default function ConsistencyDialog({
           'Included in the prompt for every image and video.',
         )}
       </small>
+      <ProductionRules text={draft} apply={setDraft} />
       <div className="fo-consistency-label">
         {msg('参考图', 'Reference images')}{' '}
         <span>

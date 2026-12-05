@@ -14,9 +14,10 @@ import {
   type ExportPhase,
   type FilmExportInput,
 } from './useFilmExport';
+import ReviewPackage from './ReviewPackage';
 import Icon from '../../ui/Icon';
 import Select from '../../ui/Select';
-import { timeLabel } from './Sequence';
+import { timeLabel } from './time-label';
 import './ExportDialog.css';
 
 export { soundNote } from './useFilmExport';
@@ -104,6 +105,7 @@ function ExportStatus({ phase }: { phase: ExportPhase }) {
 
 export default function ExportDialog({
   shots,
+  subtitles,
   sounds,
   title,
   skipped,
@@ -115,6 +117,7 @@ export default function ExportDialog({
   const dialog = useRef<HTMLDialogElement>(null);
   const { phase, ratio, quality, choose, start, cancel, hasVideo } = useFilmExport({
     shots,
+    subtitles,
     sounds,
     title,
   });
@@ -163,11 +166,15 @@ export default function ExportDialog({
       </p>
       <ExportFormatOptions ratio={ratio} quality={quality} choose={choose} running={running} />
       <p className="fo-export-note">
-        {t(
-          '按镜头顺序和时长渲染，画面与预览一致，MP4（H.264）每秒 30 帧。会保留视频片段自带的声音，并混入音频轨上的声音；图片镜头没有声音；暂不支持字幕。在本机完成，不上传素材。',
+        {msg(
+          '按镜头顺序和时长渲染 MP4（H.264，30 帧/秒），根据时间线混音并绘制字幕。导出后可打包供逐镜审片。',
+          'Render an H.264 MP4 at 30 fps with timeline audio and subtitles. Export a screening package to collect feedback by shot.',
         )}
       </p>
       <ExportStatus phase={phase} />
+      {phase.kind === 'done' && shots.every(shot => shot.shotId) && (
+        <ReviewPackage blob={phase.blob} shots={shots} title={title} />
+      )}
       {supported && hasVideo && !exportAudioSupported() && (
         <p className="fo-export-status">{t('这个浏览器不能处理声音，导出的成片会没有声音。')}</p>
       )}

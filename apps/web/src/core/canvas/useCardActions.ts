@@ -5,6 +5,7 @@ import type { RefObject } from 'react';
 import type { ProjectState, Provider, UpdateProject } from '../../types';
 import { MAX_REFERENCES, referenceCards, supportsReferences } from '../generation/consistency';
 import { arrange, tidy, type ArrangeMode } from './canvas-layout';
+import { removeCards } from './canvas-selection';
 
 /** What the user can do to cards already on the canvas: delete, mark as reference, arrange, tidy. */
 export function useCardActions({
@@ -33,13 +34,7 @@ export function useCardActions({
       return;
     }
     cancelGesture();
-    update(draft => {
-      draft.cards = draft.cards.filter(c => c.id !== id);
-      draft.sequence = draft.sequence.filter(s => s.cardId !== id);
-      draft.selected = null;
-      if (draft.consistency)
-        draft.consistency.references = draft.consistency.references.filter(ref => ref !== id);
-    });
+    update(draft => removeCards(draft, [id]));
   }, [projectRef, active, cancelGesture, update, toast]);
   const toggleReference = useCallback(
     (id: string) => {

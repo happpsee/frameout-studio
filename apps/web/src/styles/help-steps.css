@@ -52,3 +52,11 @@
 .fo-help-steps span {
   color: var(--fo-text-7);
 }
+.fo-help-paths {
+  margin: 0 0 18px;
+}
+.fo-help-paths summary {
+  font-size: var(--fo-t-sm);
+  cursor: pointer;
+  color: var(--fo-paper);
+}

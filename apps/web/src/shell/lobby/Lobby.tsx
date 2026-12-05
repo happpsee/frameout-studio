@@ -15,11 +15,14 @@ import {
 } from '../../core/project/projects';
 import { DeleteDialog, RenameDialog, TrashDialog } from './LobbyDialogs';
 import LobbyHeader from './LobbyHeader';
+import ReviewInbox from './ReviewInbox';
+import UsageReport from './UsageReport';
 import ProjectCard, { ExampleCard, NewProjectCard } from './ProjectCard';
 import { type ProjectStage, projectStage } from './format';
 import '../../styles/lobby.css';
 
 interface LobbyProps {
+  onOpenReview?: (projectId: string, shotId: string) => void;
   onOpenProject: (id: string) => void;
   onShowIntro: () => void;
 }
@@ -32,7 +35,8 @@ const projectFilters = (): { id: Filter; label: string }[] => [
   { id: 'blank', label: msg('空白', 'Empty') },
 ];
 
-type Pending = { kind: 'rename' | 'delete'; project: ProjectSummary } | { kind: 'trash' };
+type Pending =
+  { kind: 'rename' | 'delete'; project: ProjectSummary } | { kind: 'trash' | 'usage' | 'reviews' };
 
 /** Lists stay in sync with the store; removed projects are purged once on entry. */
 function useProjectLists() {
@@ -60,7 +64,7 @@ function useNow(): number {
   return now;
 }
 
-export default function Lobby({ onOpenProject, onShowIntro }: LobbyProps) {
+export default function Lobby({ onOpenProject, onShowIntro, onOpenReview }: LobbyProps) {
   const { projects, deleted, refresh } = useProjectLists();
   const now = useNow();
   const [query, setQuery] = useState('');
@@ -90,6 +94,7 @@ export default function Lobby({ onOpenProject, onShowIntro }: LobbyProps) {
   return (
     <div className="fo-studio fo-lobby">
       <LobbyHeader
+        onOpenProject={onOpenProject}
         query={query}
         onQueryChange={setQuery}
         searchRef={searchRef}
@@ -125,6 +130,20 @@ export default function Lobby({ onOpenProject, onShowIntro }: LobbyProps) {
                   'Create your first project or explore an example.',
                 )}
           </span>
+          <button
+            type="button"
+            className="fo-text-button"
+            onClick={() => setPending({ kind: 'reviews' })}
+          >
+            {msg('审片待办', 'Review inbox')}
+          </button>
+          <button
+            type="button"
+            className="fo-text-button"
+            onClick={() => setPending({ kind: 'usage' })}
+          >
+            {msg('生成用量', 'Generation usage')}
+          </button>
         </div>
         {projects.length && !visible.length ? (
           <div className="fo-lobby-no-match" role="status">
@@ -172,6 +191,35 @@ export default function Lobby({ onOpenProject, onShowIntro }: LobbyProps) {
           </ul>
         )}
       </main>
+      <ProjectDialogs
+        pending={pending}
+        onClose={closeDialog}
+        onOpen={onOpenReview ?? onOpenProject}
+        deleted={deleted}
+        now={now}
+        refresh={refresh}
+      />
+    </div>
+  );
+}
+
+function ProjectDialogs({
+  pending,
+  onClose,
+  onOpen,
+  deleted,
+  now,
+  refresh,
+}: {
+  pending: Pending | null;
+  onClose: () => void;
+  onOpen: (projectId: string, shotId: string) => void;
+  deleted: ProjectSummary[];
+  now: number;
+  refresh: () => void;
+}) {
+  return (
+    <>
       {pending?.kind === 'rename' && (
         <RenameDialog
           project={pending.project}
@@ -179,9 +227,11 @@ export default function Lobby({ onOpenProject, onShowIntro }: LobbyProps) {
             renameProject(pending.project.id, title);
             refresh();
           }}
-          onClose={closeDialog}
+          onClose={onClose}
         />
       )}
+      {pending?.kind === 'reviews' && <ReviewInbox close={onClose} open={onOpen} />}
+      {pending?.kind === 'usage' && <UsageReport close={onClose} />}
       {pending?.kind === 'delete' && (
         <DeleteDialog
           project={pending.project}
@@ -189,7 +239,7 @@ export default function Lobby({ onOpenProject, onShowIntro }: LobbyProps) {
             deleteProject(pending.project.id);
             refresh();
           }}
-          onClose={closeDialog}
+          onClose={onClose}
         />
       )}
       {pending?.kind === 'trash' && (
@@ -200,9 +250,9 @@ export default function Lobby({ onOpenProject, onShowIntro }: LobbyProps) {
             restoreDeletedProject(id);
             refresh();
           }}
-          onClose={closeDialog}
+          onClose={onClose}
         />
       )}
-    </div>
+    </>
   );
 }

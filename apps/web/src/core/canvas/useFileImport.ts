@@ -8,7 +8,7 @@ import { uid } from '../project/project';
 import { CARD_CENTER } from './canvas-camera';
 
 /**
- * Turns uploaded, pasted or dropped image and video files into cards on the canvas.
+ * Turns uploaded, pasted or dropped image, video and sound files into cards on the canvas.
  * `pendingImports` holds the imports still saving their media, so closing can wait for them.
  */
 export function useFileImport({
@@ -38,9 +38,9 @@ export function useFileImport({
   const readFiles = useCallback(
     /** Resolves to the new cards' ids; none when nothing was imported. */
     async (files: FileList | File[], point?: { x: number; y: number }): Promise<string[]> => {
-      const valid = [...files].filter(file => /^(image|video)\//.test(file.type));
+      const valid = [...files].filter(file => /^(image|video|audio)\//.test(file.type));
       if (!valid.length) {
-        toast(t('请选择图片或视频文件'));
+        toast(msg('请选择图片、视频或音频文件', 'Choose an image, video or audio file.'));
         return [];
       }
       const cards: Card[] = [];
@@ -69,7 +69,11 @@ export function useFileImport({
           x: origin.x + index * 35,
           y: origin.y + index * 35,
           name: file.name.replace(/\.[^.]+$/, ''),
-          kind: file.type.startsWith('video/') ? 'video' : 'image',
+          kind: file.type.startsWith('video/')
+            ? 'video'
+            : file.type.startsWith('audio/')
+              ? 'audio'
+              : 'image',
           src,
           tone: 'normal',
           label: '本地素材',

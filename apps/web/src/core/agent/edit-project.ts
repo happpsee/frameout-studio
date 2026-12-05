@@ -4,7 +4,18 @@ import { removeCards } from '../canvas/canvas-selection';
 import { addReference, cardLinks, removeReference, renameLink } from '../canvas/card-links';
 import { createNote } from '../canvas/notes';
 import { addText, removeText } from '../canvas/text-links';
-import { clampSound } from '../film/sound-clips';
+import { clampSound, followShot, hasSound, placeSound, releaseSounds } from '../film/sound-clips';
+import {
+  cutFromShot,
+  MIN_SHOT,
+  moveShot,
+  setShotFades,
+  setShotVolume,
+  splitShot,
+  trimShot,
+} from '../film/film-commands';
+import { restoreMusic, setMusic } from '../film/music';
+import { cleanSubtitle, draftSubtitles, newSubtitle } from '../film/subtitles';
 import { serializeProject, uid } from '../project/project';
 import { AgentCommandError } from './agent-bridge';
 
@@ -123,18 +134,66 @@ const OPERATIONS: Record<string, (draft: ProjectState, args: Args) => object | v
   set_film(draft, args) {
     if (!Array.isArray(args.shots))
       throw new Error(msg('shots 需为数组', 'shots must be an array.'));
+    // The shots are all replaced: sounds tied to them stay where they were.
+    releaseSounds(
+      draft,
+      draft.sequence.map(shot => shot.id),
+    );
     draft.sequence = args.shots.map(raw => {
       const shot = (raw ?? {}) as Args;
       const source = card(draft, str(shot, 'cardId'));
-      const seconds = optional(shot, 'seconds', num) ?? source.duration ?? 4;
-      return { id: uid(), cardId: source.id, duration: Math.min(15, Math.max(1, seconds)) };
+      const from = optional(shot, 'from', num) ?? 0;
+      const seconds = optional(shot, 'seconds', num) ?? (source.duration ?? 4) - from;
+      return { id: uid(), cardId: source.id, duration: Math.min(15, Math.max(MIN_SHOT, seconds)) };
+    });
+    // Starting points and loudness go through the same checks as a trim made by hand.
+    args.shots.forEach((raw, index) => {
+      const shot = (raw ?? {}) as Args;
+      const id = draft.sequence[index].id;
+      const from = optional(shot, 'from', num);
+      if (from) trimShot(draft, { id, from });
+      const volume = optional(shot, 'volume', num);
+      if (volume !== undefined) setShotVolume(draft, { id, volume });
+    });
+  },
+  trim_shot(draft, args) {
+    trimShot(draft, {
+      id: str(args, 'shotId'),
+      from: optional(args, 'from', num),
+      duration: optional(args, 'seconds', num),
+      hold: args.hold === true,
+    });
+  },
+  split_shot(draft, args) {
+    return { shotId: splitShot(draft, { id: str(args, 'shotId'), at: num(args, 'at') }) };
+  },
+  cut_shot(draft, args) {
+    cutFromShot(draft, {
+      id: str(args, 'shotId'),
+      start: num(args, 'start'),
+      end: num(args, 'end'),
+    });
+  },
+  move_shot(draft, args) {
+    moveShot(draft, { id: str(args, 'shotId'), index: num(args, 'index') - 1 });
+  },
+  set_shot(draft, args) {
+    const id = str(args, 'shotId');
+    const volume = optional(args, 'volume', num);
+    if (volume !== undefined) setShotVolume(draft, { id, volume });
+    setShotFades(draft, {
+      id,
+      fadeIn: optional(args, 'fadeIn', num),
+      fadeOut: optional(args, 'fadeOut', num),
     });
   },
   add_sound(draft, args) {
     const source = card(draft, str(args, 'cardId'));
-    if (source.kind !== 'video')
-      throw new Error(msg('只能从视频取声音', 'Audio can only be extracted from a video.'));
-    const clip: SoundClip = clampSound(
+    if (!hasSound(source))
+      throw new Error(
+        msg('只能从视频或音频卡片取声音', 'Select a video or audio card to extract sound.'),
+      );
+    let clip: SoundClip = clampSound(
       {
         id: `s-${uid()}`,
         cardId: source.id,
@@ -143,9 +202,12 @@ const OPERATIONS: Record<string, (draft: ProjectState, args: Args) => object | v
         at: optional(args, 'at', num) ?? 0,
         mode: args.mode === 'replace' ? 'replace' : 'mix',
         volume: optional(args, 'volume', num) ?? 1,
+        fadeIn: optional(args, 'fadeIn', num),
+        fadeOut: optional(args, 'fadeOut', num),
       },
       source,
     );
+    if (args.follow === true) clip = followShot(clip, true, draft.sequence);
     (draft.sounds ??= []).push(clip);
     return { soundId: clip.id };
   },
@@ -153,13 +215,59 @@ const OPERATIONS: Record<string, (draft: ProjectState, args: Args) => object | v
     const index = sound(draft, str(args, 'soundId'));
     const current = draft.sounds![index];
     const patch: Partial<SoundClip> = {};
-    for (const key of ['from', 'length', 'at', 'volume'] as const)
+    for (const key of ['from', 'length', 'volume', 'fadeIn', 'fadeOut'] as const)
       if (args[key] !== undefined) patch[key] = num(args, key);
     if (args.mode !== undefined) patch.mode = args.mode === 'replace' ? 'replace' : 'mix';
+    let next: SoundClip = { ...current, ...patch };
+    if (args.at !== undefined) next = placeSound(next, num(args, 'at'), draft.sequence);
+    if (args.follow !== undefined) next = followShot(next, args.follow === true, draft.sequence);
     draft.sounds![index] = clampSound(
-      { ...current, ...patch },
+      next,
       draft.cards.find(item => item.id === current.cardId),
     );
+  },
+  set_music(draft, args) {
+    setMusic(draft, str(args, 'cardId'));
+    const patch: Record<string, unknown> = {};
+    for (const key of ['volume', 'from', 'at', 'fadeIn', 'fadeOut'] as const)
+      if (args[key] !== undefined) patch[key] = num(args, key);
+    if (args.align !== undefined) patch.align = args.align === 'end' ? 'end' : 'start';
+    draft.music = restoreMusic({ ...draft.music, ...patch }, draft.cards);
+  },
+  draft_subtitles(draft) {
+    const drafts = draftSubtitles(draft);
+    draft.subtitles = [...(draft.subtitles ?? []), ...drafts];
+    return { subtitleIds: drafts.map(item => item.id) };
+  },
+  add_subtitle(draft, args) {
+    let subtitle = newSubtitle(
+      str(args, 'text'),
+      num(args, 'at'),
+      optional(args, 'length', num) ?? 2,
+      draft.sequence,
+    );
+    if (args.follow === false) subtitle = followShot(subtitle, false, draft.sequence);
+    draft.subtitles = [...(draft.subtitles ?? []), subtitle];
+    return { subtitleId: subtitle.id };
+  },
+  update_subtitle(draft, args) {
+    const id = str(args, 'subtitleId');
+    const index = draft.subtitles?.findIndex(item => item.id === id) ?? -1;
+    if (index < 0) throw new Error(`没有字幕 ${id}`);
+    let next = { ...draft.subtitles![index] };
+    if (args.text !== undefined) next.text = str(args, 'text');
+    if (args.length !== undefined) next.length = num(args, 'length');
+    if (args.at !== undefined) next = placeSound(next, num(args, 'at'), draft.sequence);
+    if (args.follow !== undefined) next = followShot(next, args.follow === true, draft.sequence);
+    draft.subtitles![index] = cleanSubtitle(next);
+  },
+  remove_subtitle(draft, args) {
+    const id = str(args, 'subtitleId');
+    if (!draft.subtitles?.some(item => item.id === id)) throw new Error(`没有字幕 ${id}`);
+    draft.subtitles = draft.subtitles.filter(item => item.id !== id);
+  },
+  remove_music(draft) {
+    delete draft.music;
   },
   remove_sound(draft, args) {
     draft.sounds!.splice(sound(draft, str(args, 'soundId')), 1);

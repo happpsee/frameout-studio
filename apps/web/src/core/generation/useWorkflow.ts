@@ -2,9 +2,13 @@ import { msg } from '../../i18n';
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import type { ProjectState, UpdateProject, Workflow } from '../../types';
 import type { useGeneration } from './useGeneration';
-import { createWorkflow, nextStep, recordEvent } from './workflow';
+import { createWorkflow, nextStep, recordEvent, type PlannedShot } from './workflow';
 import { failedImage } from './failed-image';
 import { PROVIDER_CAPABILITIES } from '@frameout/shared';
+import { instantiateTemplate, type WorkflowTemplate } from './workflow-templates';
+import { resolveStepInputs, sameConnection } from './workflow-inputs';
+import { freeSpot } from '../canvas/canvas-layout';
+import { bindBudgetReferences, failedBatchSteps, inspectBatch } from './batch-check';
 
 type Options = {
   project: ProjectState;
@@ -30,6 +34,33 @@ export function useWorkflow(options: Options) {
       if (draft.workflow?.id === id) recipe(draft.workflow);
     }, false);
   }, []);
+  const prepareTemplate = useCallback(
+    (
+      template: WorkflowTemplate,
+      bindings: Record<string, string>,
+      prompts: Record<string, string>,
+    ) => {
+      const { generation, projectRef, update } = latest.current;
+      const project = projectRef.current;
+      if (
+        generation.active ||
+        executing.current ||
+        starting.current ||
+        project.workflow?.status === 'running'
+      )
+        throw new Error('请先暂停并等待当前步骤完成');
+      const workflow = instantiateTemplate(template, bindings, prompts, project);
+      workflow.origin = {
+        x: (120 - project.camera.x) / project.camera.zoom,
+        y: (100 - project.camera.y) / project.camera.zoom,
+      };
+      recordEvent(workflow, '已绑定模板输入，等待确认生成');
+      update(draft => {
+        draft.workflow = workflow;
+      }, false);
+    },
+    [],
+  );
   /**
    * Stops the plan from starting another shot. A shot already submitted is paid for, so it keeps
    * running and its result still lands on the canvas.
@@ -55,29 +86,37 @@ export function useWorkflow(options: Options) {
 
   /** `from` ties the plan to the script note it was written in and places results beside it. */
   type PlanSource = { noteId: string; origin: { x: number; y: number } };
-  const plan = useCallback((text: string, withVideo: boolean, from?: PlanSource) => {
-    const { generation, projectRef, update } = latest.current;
-    if (generation.active || executing.current || projectRef.current.workflow?.status === 'running')
-      throw new Error(msg('请先停止当前生成', 'Stop the current generation first.'));
-    if (withVideo && !PROVIDER_CAPABILITIES[generation.config.provider].video)
-      throw new Error(
-        msg(
-          '图生视频计划需要选择支持视频的供应商',
-          'Image-to-video plans require a provider that supports video.',
-        ),
-      );
-    const workflow = createWorkflow(text, withVideo, generation.config);
-    const camera = projectRef.current.camera;
-    workflow.origin = from?.origin ?? {
-      x: (120 - camera.x) / camera.zoom,
-      y: (100 - camera.y) / camera.zoom,
-    };
-    if (from) workflow.noteId = from.noteId;
-    recordEvent(workflow, `已编排 ${workflow.steps.length} 个步骤，等待开始`);
-    update(draft => {
-      draft.workflow = workflow;
-    }, false);
-  }, []);
+  const plan = useCallback(
+    (text: string, withVideo: boolean, from?: PlanSource, shots?: PlannedShot[]) => {
+      const { generation, projectRef, update } = latest.current;
+      if (
+        generation.active ||
+        executing.current ||
+        starting.current ||
+        projectRef.current.workflow?.status === 'running'
+      )
+        throw new Error(msg('请先停止当前生成', 'Stop the current generation first.'));
+      if (withVideo && !PROVIDER_CAPABILITIES[generation.config.provider].video)
+        throw new Error(
+          msg(
+            '图生视频计划需要选择支持视频的供应商',
+            'Image-to-video plans require a provider that supports video.',
+          ),
+        );
+      const workflow = createWorkflow(text, withVideo, generation.config, shots);
+      const camera = projectRef.current.camera;
+      workflow.origin = from?.origin ?? {
+        x: (120 - camera.x) / camera.zoom,
+        y: (100 - camera.y) / camera.zoom,
+      };
+      if (from) workflow.noteId = from.noteId;
+      recordEvent(workflow, `已编排 ${workflow.steps.length} 个步骤，等待开始`);
+      update(draft => {
+        draft.workflow = workflow;
+      }, false);
+    },
+    [],
+  );
   const start = useCallback(async () => {
     const { generation, projectRef, createCheckpoint, flush, toast, openSettings } = latest.current;
     const workflow = projectRef.current.workflow;
@@ -98,19 +137,13 @@ export function useWorkflow(options: Options) {
       else toast(notice);
       return;
     }
-    if (
-      workflow.config.provider !== generation.config.provider ||
-      workflow.config.baseUrl.replace(/\/+$/, '') !== generation.config.baseUrl.replace(/\/+$/, '')
-    ) {
-      toast(
-        msg(
-          '请切回计划使用的供应商和 API 地址',
-          'Switch back to the provider and API address used by this plan.',
-        ),
-      );
+    const next = nextStep(workflow);
+    const config = next?.config ?? workflow.config;
+    if (!sameConnection(config, generation.config)) {
+      toast('请切回此步骤的供应商和 API 地址：' + config.provider + ' · ' + config.baseUrl);
       return;
     }
-    if (!nextStep(workflow)) {
+    if (!next) {
       toast(
         msg(
           '请先处理需要重新生成的步骤，或重新编排计划',
@@ -119,12 +152,16 @@ export function useWorkflow(options: Options) {
       );
       return;
     }
+    const batch = bindBudgetReferences(workflow, projectRef.current);
+    const issue = inspectBatch(batch, projectRef.current).issues[0];
+    if (issue) return toast(issue);
     starting.current = true;
     try {
       const checkpointId =
         workflow.checkpointId || createCheckpoint(msg('工作流开始前', 'Before shot plan'));
       mutate(workflow.id, value => {
         value.checkpointId = checkpointId;
+        if (batch !== workflow) value.steps = batch.steps;
       });
       await flush();
       if (!mounted.current || !latest.current.enabled) return;
@@ -164,7 +201,7 @@ export function useWorkflow(options: Options) {
         const card = latest.current.projectRef.current.cards.find(
           item => item.id === step.outputCardId,
         );
-        if (card?.job?.id && !['failed', 'cancelled'].includes(card.job.status))
+        if (card?.job?.id && !['failed', 'cancelled', 'rejected'].includes(card.job.status))
           step.status = 'paused';
         else {
           step.status = 'queued';
@@ -201,11 +238,23 @@ export function useWorkflow(options: Options) {
       });
       return;
     }
+    const config = step.config ?? workflow.config;
+    if (
+      !sameConnection(config, latest.current.generation.config) ||
+      !latest.current.generation.config.key
+    ) {
+      const message =
+        '请在 API 设置中连接此步骤的供应商后继续：' + config.provider + ' · ' + config.baseUrl;
+      mutate(workflow.id, value => {
+        value.status = 'paused';
+        recordEvent(value, message, step.id);
+      });
+      latest.current.toast(message);
+      return;
+    }
     executing.current = true;
     const workflowId = workflow.id;
     const existing = options.project.cards.find(card => card.id === step.outputCardId);
-    const parent = workflow.steps.find(item => item.id === step.dependsOn);
-    const source = parent && options.project.cards.find(card => card.id === parent.outputCardId);
     const imageIndex = workflow.steps
       .filter(item => item.mode === 'image')
       .findIndex(item => item.id === step.id);
@@ -222,11 +271,23 @@ export function useWorkflow(options: Options) {
     });
     void (async () => {
       let error = '';
+      let connectionChanged = false;
       try {
         // Persist the claimed step before starting a request that can be billed.
         await latest.current.flush();
-        if (!mounted.current || latest.current.projectRef.current.workflow?.status !== 'running')
+        if (
+          !mounted.current ||
+          latest.current.projectRef.current.workflow?.id !== workflowId ||
+          latest.current.projectRef.current.workflow?.status !== 'running'
+        )
           return;
+        const activeConfig = latest.current.generation.config;
+        if (!activeConfig.key || !sameConnection(config, activeConfig)) {
+          connectionChanged = true;
+          throw new Error(
+            '连接已变更，请切回 ' + config.provider + ' · ' + config.baseUrl + ' 后继续',
+          );
+        }
         if (step.outputCardId && !existing)
           throw new Error(
             msg(
@@ -234,6 +295,11 @@ export function useWorkflow(options: Options) {
               'The previous result is unavailable. Check with the provider before regenerating.',
             ),
           );
+        if (
+          existing?.job?.engine &&
+          !['succeeded', 'failed', 'cancelled'].includes(existing.job.status)
+        )
+          throw new Error('本机队列正在处理原任务，结果就绪后可继续计划');
         if (existing && step.mode === 'image') {
           if (failedImage(existing))
             throw new Error(existing.job.error || msg('图片生成失败', 'Image generation failed'));
@@ -256,21 +322,22 @@ export function useWorkflow(options: Options) {
             );
           await latest.current.generation.resume(existing);
         } else {
-          if (step.dependsOn && (!source || source.missingMedia || source.kind !== 'image'))
-            throw new Error(
-              msg(
-                '首帧素材不可用，请恢复素材后重试',
-                'The first frame is unavailable. Restore it and try again.',
-              ),
-            );
-          await latest.current.generation.generate(source || undefined, {
+          const project = latest.current.projectRef.current;
+          const inputs = resolveStepInputs(step, workflow, project);
+          const index = workflow.templateName ? workflow.steps.indexOf(step) : imageIndex;
+          const position = {
+            x: (workflow.origin?.x || 0) + (index % 2) * columnWidth,
+            y: (workflow.origin?.y || 0) + Math.floor(index / 2) * 280,
+          };
+          await latest.current.generation.generate(inputs.firstFrame, {
             prompt: step.prompt,
             mode: step.mode,
-            config: { ...workflow.config, key: latest.current.generation.config.key },
-            position: {
-              x: (workflow.origin?.x || 0) + (imageIndex % 2) * columnWidth,
-              y: (workflow.origin?.y || 0) + Math.floor(imageIndex / 2) * 280,
-            },
+            config: { ...config, key: activeConfig.key },
+            references: inputs.references,
+            lastFrame: inputs.lastFrame,
+            sounds: inputs.sounds,
+            textIds: step.textIds,
+            position: workflow.templateName ? freeSpot(project.cards, position) : position,
             onCard: id =>
               latest.current.update(draft => {
                 if (draft.workflow?.id !== workflowId) return;
@@ -303,14 +370,13 @@ export function useWorkflow(options: Options) {
               recordEvent(value, '步骤完成，结果已加入画布', step.id);
             } else {
               // A failed image is on the canvas with its reason; the step waits for a retry.
-              current.status = failedImage(card) ? 'failed' : 'paused';
-              current.error =
-                error ||
-                card?.job?.error ||
-                msg(
-                  '步骤已中断，请核对供应商后重试',
-                  'Step interrupted. Check with your provider before retrying.',
-                );
+              current.status =
+                connectionChanged && !current.outputCardId
+                  ? 'queued'
+                  : failedImage(card)
+                    ? 'failed'
+                    : 'paused';
+              current.error = error || card?.job?.error || '步骤已中断，请核对供应商后重试';
               value.status = 'paused';
               recordEvent(value, current.error, step.id);
             }
@@ -321,7 +387,28 @@ export function useWorkflow(options: Options) {
   }, [options.project, options.enabled, options.generation.active, mutate]);
 
   return {
+    setBudget(yuan: number | undefined) {
+      const run = latest.current.projectRef.current.workflow;
+      if (
+        !run ||
+        run.status === 'running' ||
+        starting.current ||
+        (yuan !== undefined && (!Number.isFinite(yuan) || yuan < 0))
+      )
+        return;
+      mutate(run.id, draft => {
+        draft.budgetYuan = yuan;
+      });
+    },
+    prepareFailedRetries() {
+      const project = latest.current.projectRef.current;
+      const run = project.workflow;
+      if (run && !starting.current)
+        for (const step of failedBatchSteps(run, project)) retry(step.id);
+    },
     plan,
+    prepareTemplate,
+    config: options.generation.config,
     start,
     pause,
     retry,

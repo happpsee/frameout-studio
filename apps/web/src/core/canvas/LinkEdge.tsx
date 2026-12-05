@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import { editorText as t } from '../editor-text';
 import { createContext, useContext, useRef } from 'react';
 import {
@@ -62,8 +63,16 @@ export default function LinkEdge(props: EdgeProps<LinkEdgeType>) {
               defaultValue={current}
               onFocus={event => event.currentTarget.select()}
               maxLength={20}
-              placeholder={link?.kind === 'first-frame' ? t('首帧') : t('参考')}
-              aria-label={t('连线名字')}
+              placeholder={
+                link?.kind === 'audio'
+                  ? msg('音频', 'Audio')
+                  : link?.kind === 'trim'
+                    ? msg('剪辑', 'Trim')
+                    : link?.kind === 'first-frame'
+                      ? msg('首帧', 'First frame')
+                      : msg('参考', 'Reference')
+              }
+              aria-label={msg('连线名字', 'Connection name')}
               onBlur={event => finish(event.currentTarget.value)}
               onKeyDown={event => {
                 // Keep Backspace/Delete from reaching the canvas, which would delete the line.

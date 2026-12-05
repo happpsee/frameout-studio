@@ -1,8 +1,8 @@
 import type { Card, ProjectState } from '../../types';
 import { cardLinks, linkLabel } from '../canvas/card-links';
 import { textLinks } from '../canvas/text-links';
-import { filmLength } from '../film/sound-clips';
-import { estimateCost, projectCost } from '../generation/pricing';
+import { filmLength, soundAt } from '../film/sound-clips';
+import { estimateCost, projectCost, totalCost } from '../generation/pricing';
 
 const short = (text: string | undefined, length = 160) =>
   text && text.length > length ? `${text.slice(0, length)}…` : text;
@@ -61,9 +61,26 @@ export function projectSummary(project: ProjectState) {
         id: shot.id,
         cardId: shot.cardId,
         seconds: shot.duration,
+        ...(shot.from ? { from: shot.from } : {}),
+        ...(shot.volume !== undefined ? { volume: shot.volume } : {}),
+        ...(shot.fadeIn ? { fadeIn: shot.fadeIn } : {}),
+        ...(shot.fadeOut ? { fadeOut: shot.fadeOut } : {}),
       })),
-      sounds: project.sounds ?? [],
+      ...(project.music ? { music: project.music } : {}),
+      // Each subtitle with where it shows in the film; `follows` names the shot it is tied to.
+      subtitles: (project.subtitles ?? []).map(({ follow, ...subtitle }) => ({
+        ...subtitle,
+        at: Math.round(soundAt({ ...subtitle, follow }, project.sequence) * 1000) / 1000,
+        ...(follow ? { follows: follow.shotId } : {}),
+      })),
+      // Where each sound plays in the film; `follows` names the shot whose picture it is tied to.
+      sounds: (project.sounds ?? []).map(({ follow, ...clip }) => ({
+        ...clip,
+        at: Math.round(soundAt({ ...clip, follow }, project.sequence) * 1000) / 1000,
+        ...(follow ? { follows: follow.shotId } : {}),
+      })),
     },
     spentYuan: projectCost(cards),
+    totalSpentYuan: totalCost(project),
   };
 }
