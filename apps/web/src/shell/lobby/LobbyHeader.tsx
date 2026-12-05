@@ -15,7 +15,11 @@ interface LobbyHeaderProps {
   onOpenProject: (id: string) => void;
   onShowIntro: () => void;
   onShowTrash: () => void;
+  section: LobbySection;
+  onSection: (section: LobbySection) => void;
 }
+
+export type LobbySection = 'projects' | 'worlds';
 
 /** ⌘K / Ctrl+K focuses the search field from anywhere in the lobby. */
 function useSearchShortcut(searchRef: RefObject<HTMLInputElement | null>) {
@@ -42,6 +46,8 @@ export default function LobbyHeader({
   onOpenProject,
   onShowIntro,
   onShowTrash,
+  section,
+  onSection,
 }: LobbyHeaderProps) {
   const locale = useLocale();
   useSearchShortcut(searchRef);
@@ -57,6 +63,22 @@ export default function LobbyHeader({
           {locale === 'zh-CN' && <span className="fo-brand-zh">{msg('帧外', 'FRAMEOUT')}</span>}
         </span>
       </div>
+      <nav className="fo-lobby-sections" aria-label={msg('大厅分区', 'Sections')}>
+        <button
+          type="button"
+          aria-current={section === 'projects' ? 'page' : undefined}
+          onClick={() => onSection('projects')}
+        >
+          {msg('项目', 'Projects')}
+        </button>
+        <button
+          type="button"
+          aria-current={section === 'worlds' ? 'page' : undefined}
+          onClick={() => onSection('worlds')}
+        >
+          {msg('世界观', 'Worlds')}
+        </button>
+      </nav>
       <div className="fo-lobby-search" role="search">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="11" cy="11" r="6.5" />

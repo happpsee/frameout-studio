@@ -14,7 +14,8 @@ import {
   subscribeProjects,
 } from '../../core/project/projects';
 import { DeleteDialog, RenameDialog, TrashDialog } from './LobbyDialogs';
-import LobbyHeader from './LobbyHeader';
+import LobbyHeader, { type LobbySection } from './LobbyHeader';
+import WorldsPage from '../../core/world/WorldsPage';
 import ReviewInbox from './ReviewInbox';
 import UsageReport from './UsageReport';
 import ProjectCard, { ExampleCard, NewProjectCard } from './ProjectCard';
@@ -70,6 +71,7 @@ export default function Lobby({ onOpenProject, onShowIntro, onOpenReview }: Lobb
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [pending, setPending] = useState<Pending | null>(null);
+  const [section, setSection] = useState<LobbySection>('projects');
   const searchRef = useRef<HTMLInputElement>(null);
 
   const counts = useMemo(() => {
@@ -101,96 +103,102 @@ export default function Lobby({ onOpenProject, onShowIntro, onOpenReview }: Lobb
         deletedCount={deleted.length}
         onShowIntro={onShowIntro}
         onShowTrash={() => setPending({ kind: 'trash' })}
+        section={section}
+        onSection={setSection}
       />
-      <main className="fo-lobby-main">
-        <div className="fo-lobby-toolbar">
-          <h1>{msg('全部项目', 'All projects')}</h1>
-          <div
-            className="fo-lobby-filters"
-            role="group"
-            aria-label={msg('按状态筛选', 'Filter by status')}
-          >
-            {projectFilters().map(({ id, label }) => (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={filter === id}
-                onClick={() => setFilter(id)}
-              >
-                {label}
-                <span>{counts[id]}</span>
-              </button>
-            ))}
-          </div>
-          <span className="fo-lobby-sort">
-            {projects.length
-              ? msg('按最近更新排序', 'Recently updated first')
-              : msg(
-                  '还没有项目：新建一个，或者打开示例试试',
-                  'Create your first project or explore an example.',
-                )}
-          </span>
-          <button
-            type="button"
-            className="fo-text-button"
-            onClick={() => setPending({ kind: 'reviews' })}
-          >
-            {msg('审片待办', 'Review inbox')}
-          </button>
-          <button
-            type="button"
-            className="fo-text-button"
-            onClick={() => setPending({ kind: 'usage' })}
-          >
-            {msg('生成用量', 'Generation usage')}
-          </button>
-        </div>
-        {projects.length && !visible.length ? (
-          <div className="fo-lobby-no-match" role="status">
-            <p>
-              {needle
-                ? msg(
-                    `没有名字包含「${query.trim()}」的项目。`,
-                    `No project names contain “${query.trim()}”.`,
-                  )
-                : msg('这一类还没有项目。', 'No projects match this filter.')}
-            </p>
+      {section === 'worlds' ? (
+        <WorldsPage onOpenProject={onOpenProject} />
+      ) : (
+        <main className="fo-lobby-main">
+          <div className="fo-lobby-toolbar">
+            <h1>{msg('全部项目', 'All projects')}</h1>
+            <div
+              className="fo-lobby-filters"
+              role="group"
+              aria-label={msg('按状态筛选', 'Filter by status')}
+            >
+              {projectFilters().map(({ id, label }) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={filter === id}
+                  onClick={() => setFilter(id)}
+                >
+                  {label}
+                  <span>{counts[id]}</span>
+                </button>
+              ))}
+            </div>
+            <span className="fo-lobby-sort">
+              {projects.length
+                ? msg('按最近更新排序', 'Recently updated first')
+                : msg(
+                    '还没有项目：新建一个，或者打开示例试试',
+                    'Create your first project or explore an example.',
+                  )}
+            </span>
             <button
               type="button"
               className="fo-text-button"
-              onClick={() => {
-                setQuery('');
-                setFilter('all');
-              }}
+              onClick={() => setPending({ kind: 'reviews' })}
             >
-              {msg('显示全部项目', 'Show all projects')}
+              {msg('审片待办', 'Review inbox')}
+            </button>
+            <button
+              type="button"
+              className="fo-text-button"
+              onClick={() => setPending({ kind: 'usage' })}
+            >
+              {msg('生成用量', 'Generation usage')}
             </button>
           </div>
-        ) : (
-          <ul className="fo-lobby-grid" aria-label={msg('项目', 'Projects')}>
-            <NewProjectCard onCreate={() => create()} />
-            {visible.map((project, index) => (
-              <ProjectCard
-                key={project.id}
-                project={project}
-                index={index + 1}
-                now={now}
-                onOpen={() => onOpenProject(project.id)}
-                onRename={() => setPending({ kind: 'rename', project })}
-                onDelete={() => setPending({ kind: 'delete', project })}
-              />
-            ))}
-            {!projects.length &&
-              studioExamples().map(example => (
-                <ExampleCard
-                  key={example.id}
-                  example={example}
-                  onOpen={() => startExample(example)}
+          {projects.length && !visible.length ? (
+            <div className="fo-lobby-no-match" role="status">
+              <p>
+                {needle
+                  ? msg(
+                      `没有名字包含「${query.trim()}」的项目。`,
+                      `No project names contain “${query.trim()}”.`,
+                    )
+                  : msg('这一类还没有项目。', 'No projects match this filter.')}
+              </p>
+              <button
+                type="button"
+                className="fo-text-button"
+                onClick={() => {
+                  setQuery('');
+                  setFilter('all');
+                }}
+              >
+                {msg('显示全部项目', 'Show all projects')}
+              </button>
+            </div>
+          ) : (
+            <ul className="fo-lobby-grid" aria-label={msg('项目', 'Projects')}>
+              <NewProjectCard onCreate={() => create()} />
+              {visible.map((project, index) => (
+                <ProjectCard
+                  key={project.id}
+                  project={project}
+                  index={index + 1}
+                  now={now}
+                  onOpen={() => onOpenProject(project.id)}
+                  onRename={() => setPending({ kind: 'rename', project })}
+                  onDelete={() => setPending({ kind: 'delete', project })}
                 />
               ))}
-          </ul>
-        )}
-      </main>
+              {!projects.length &&
+                studioExamples().map(example => (
+                  <ExampleCard
+                    key={example.id}
+                    example={example}
+                    onOpen={() => startExample(example)}
+                  />
+                ))}
+            </ul>
+          )}
+        </main>
+      )}
       <ProjectDialogs
         pending={pending}
         onClose={closeDialog}

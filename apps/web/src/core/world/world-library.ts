@@ -11,6 +11,15 @@ export const WORLDS_KEY = 'frameout-worlds-v1';
 /** The same four words as a reference's role, so an asset's images go to the model with that role. */
 export type AssetKind = 'character' | 'prop' | 'scene' | 'style';
 export const ASSET_KINDS: AssetKind[] = ['character', 'prop', 'scene', 'style'];
+export const kindLabel = (kind: AssetKind) =>
+  ({
+    character: msg('人物', 'Characters'),
+    prop: msg('物品', 'Props'),
+    scene: msg('场景', 'Scenes'),
+    style: msg('风格', 'Styles'),
+  })[kind];
+/** The sides a character sheet shows; any other picture goes under 其他. */
+export const SHEET_VIEWS = ['正面', '侧面', '背面'];
 
 export interface AssetImage {
   mediaId: string;
@@ -194,7 +203,9 @@ export async function createAsset(
   firstImage?: Blob,
 ): Promise<WorldAsset> {
   const look = newLook(msg('默认', 'Default'));
-  if (firstImage) look.images.push({ mediaId: await putMedia(firstImage), view: '' });
+  // A character's first picture is the front of its sheet; anything else's is just a picture.
+  const view = kind === 'character' ? SHEET_VIEWS[0] : '';
+  if (firstImage) look.images.push({ mediaId: await putMedia(firstImage), view });
   const asset: WorldAsset = {
     id: randomId(),
     worldId,

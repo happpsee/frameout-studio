@@ -724,3 +724,23 @@ html[data-desktop-platform='darwin'] .fo-lobby-header :is(button, input) {
   color: var(--fo-text-2);
   overflow-wrap: anywhere;
 }
+
+/* 项目 / 世界观 switch in the header. */
+.fo-lobby .fo-lobby-sections {
+  display: flex;
+  gap: 4px;
+}
+.fo-lobby .fo-lobby-sections button {
+  padding: 6px 12px;
+  font-size: var(--fo-t-sm);
+  color: var(--fo-text-6);
+  background: transparent;
+  border-radius: 999px;
+}
+.fo-lobby .fo-lobby-sections button:hover {
+  color: var(--fo-text-1);
+}
+.fo-lobby .fo-lobby-sections button[aria-current='page'] {
+  color: var(--fo-text-1);
+  background: color-mix(in srgb, var(--fo-paper) 10%, transparent);
+}
