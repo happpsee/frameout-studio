@@ -4,6 +4,8 @@ export interface DirectorRequest {
   prompt: string;
   history: { question: string; answer: string }[];
   images: string[];
+  /** Answer without Ark's deep thinking: much faster, for structured work like a breakdown. */
+  quick?: boolean;
   signal?: AbortSignal;
 }
 

@@ -619,7 +619,12 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
     const { json, requestId } = await request(
       '/chat/completions',
       'POST',
-      { model, messages: directorMessages(input), stream: false },
+      {
+        model,
+        messages: directorMessages(input),
+        stream: false,
+        ...(input.quick && provider === 'ark' ? { thinking: { type: 'disabled' } } : {}),
+      },
       { signal: input.signal, timeout: 120000 },
     );
     const message = json?.choices?.[0]?.message;

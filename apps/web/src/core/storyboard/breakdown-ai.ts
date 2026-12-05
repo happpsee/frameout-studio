@@ -160,6 +160,7 @@ export async function breakDownScript(o: {
     prompt: request(o.script, o.world, o.library),
     history: [],
     images: [],
+    quick: true,
     signal: o.signal,
   });
   return readBreakdown(reply, o.world, o.library);
