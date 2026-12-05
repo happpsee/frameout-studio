@@ -193,3 +193,17 @@
   font-size: var(--fo-t-xs);
   line-height: 1.6;
 }
+/* AI 拆成镜头 and how finely, side by side. */
+.fo-note-breakdown {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.fo-note-breakdown select {
+  padding: 4px 4px;
+  font: inherit;
+  color: var(--fo-text-2);
+  background: var(--fo-field);
+  border: 1px solid var(--fo-line-3);
+  border-radius: var(--fo-radius-s);
+}

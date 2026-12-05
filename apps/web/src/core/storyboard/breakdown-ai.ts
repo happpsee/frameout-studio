@@ -10,6 +10,29 @@ import { ASSET_KINDS, type AssetKind, type WorldLibrary } from '../world/world-l
 export const STORYBOARD_MODEL = 'doubao-seed-2-1-lite-260915';
 const MAX_SHOTS = 40;
 
+/** How finely a script is cut: few long shots, one per beat, or a detailed storyboard. */
+export type Density = 'few' | 'normal' | 'many';
+export const DENSITIES: Density[] = ['few', 'normal', 'many'];
+export const densityLabel = (density: Density) =>
+  density === 'few'
+    ? msg('镜头少', 'Fewer shots')
+    : density === 'many'
+      ? msg('镜头多', 'More shots')
+      : msg('镜头适中', 'Balanced');
+
+/** The rule for the model, with a rough count from the script's sentences: models keep to numbers. */
+function densityRule(script: string, density: Density) {
+  const sentences = script.split(/[。！？!?\n]+/).filter(part => part.trim().length > 1).length;
+  const factor = { few: 0.35, normal: 1, many: 2 }[density];
+  const target = Math.min(MAX_SHOTS, Math.max(1, Math.round(sentences * factor)));
+  const how = {
+    few: '镜头少而精：一个场面或一段连续动作合成一个镜头，宁可长一点也不要碎',
+    normal: '每个关键动作或一句台词一个镜头，不要为一个小反应单独开镜头',
+    many: '按专业分镜拆细：动作、反应、道具特写都可以单独成镜头',
+  }[density];
+  return `- ${how}，大约 ${target} 个镜头。`;
+}
+
 export interface AiShot {
   /** What the picture shows, written as an image prompt, naming people as the world does. */
   prompt: string;
@@ -41,7 +64,12 @@ export function storyboardModel(config: AIConfig, project: ProjectState) {
   return project.director?.provider === config.provider ? project.director.model : '';
 }
 
-function request(script: string, world: ProjectWorld | undefined, library: WorldLibrary | null) {
+function request(
+  script: string,
+  density: Density,
+  world: ProjectWorld | undefined,
+  library: WorldLibrary | null,
+) {
   const setting = library?.worlds.find(item => item.id === world?.id)?.setting ?? '';
   const known = (library?.assets ?? [])
     .filter(asset => asset.worldId === world?.id)
@@ -65,6 +93,7 @@ function request(script: string, world: ProjectWorld | undefined, library: World
     '- people 列出出场的人物、重要道具和场景，kind 只能是 character、prop、scene。',
     '- 已有设定里的同一个人/物，match 填它在设定里的名字，prompt 和 who 里也用这个名字；剧本里的别的叫法放进 aliases。',
     '- 设定里没有的，match 留空，description 写一句外貌或样子。',
+    densityRule(script, density),
     `- 最多 ${MAX_SHOTS} 个镜头。`,
     setting && `世界设定：${setting}`,
     known.length ? `已有设定：\n${known.join('\n')}` : '已有设定：没有',
@@ -142,6 +171,7 @@ export function readBreakdown(
 /** Asks the chat model for the script's shots. Throws with a message the user can act on. */
 export async function breakDownScript(o: {
   script: string;
+  density: Density;
   config: AIConfig;
   model: string;
   world: ProjectWorld | undefined;
@@ -157,7 +187,7 @@ export async function breakDownScript(o: {
     );
   const reply = await createClient(o.config).directorChat({
     model: o.model,
-    prompt: request(o.script, o.world, o.library),
+    prompt: request(o.script, o.density, o.world, o.library),
     history: [],
     images: [],
     quick: true,

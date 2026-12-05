@@ -6,7 +6,7 @@ import type { AIConfig, ProjectState, UpdateProject } from '../../types';
 import { displayProviderError } from '../generation/provider-error-text';
 import type { useWorkflow } from '../generation/useWorkflow';
 import { librarySnapshot, loadLibrary } from '../world/world-library';
-import { breakDownScript, storyboardModel, type Breakdown } from './breakdown-ai';
+import { breakDownScript, storyboardModel, type Breakdown, type Density } from './breakdown-ai';
 import BreakdownConfirm from './BreakdownConfirm';
 import ShotBar from './ShotBar';
 import { joinCast, keepPeople, placeShots, type Decision } from './shot-cards';
@@ -27,7 +27,7 @@ export function useStoryboard(o: {
   const [saving, setSaving] = useState(false);
   const job = useRef<AbortController | null>(null);
 
-  async function run(noteId: string) {
+  async function run(noteId: string, density: Density) {
     const project = o.projectRef.current;
     const note = project.notes?.find(item => item.id === noteId);
     if (!note?.text.trim() || job.current) return;
@@ -44,6 +44,7 @@ export function useStoryboard(o: {
       const library = await loadLibrary().catch(() => null);
       const breakdown = await breakDownScript({
         script: note.text,
+        density,
         config: o.config,
         model: storyboardModel(o.config, project),
         world: project.world,
@@ -95,7 +96,7 @@ export function useStoryboard(o: {
   return {
     /** The note whose script is being read, if any. */
     reading,
-    run: (noteId: string) => void run(noteId),
+    run: (noteId: string, density: Density) => void run(noteId, density),
     bar: (
       <ShotBar
         project={o.project}
