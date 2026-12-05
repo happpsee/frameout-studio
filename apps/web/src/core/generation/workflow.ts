@@ -1,17 +1,35 @@
 import type { AIConfig, Workflow, WorkflowStep, WorkspaceSnapshot } from '../../types';
 import { scriptShots } from '../canvas/notes';
 import { preferenceOnly, uid } from '../project/project';
+import { readInput, stepDependencies } from './workflow-inputs';
 
-export function createWorkflow(text: string, withVideo: boolean, config: AIConfig): Workflow {
+export type PlannedShot = { duration: number; references?: string[] };
+export function createWorkflow(
+  text: string,
+  withVideo: boolean,
+  config: AIConfig,
+  settings?: PlannedShot[],
+): Workflow {
   const prompts = scriptShots(text);
   if (!prompts.length || prompts.length > 8) throw new Error('请输入 1 到 8 个镜头，每行一个');
   const steps: WorkflowStep[] = [];
-  for (const prompt of prompts) {
+  if (settings && settings.length !== prompts.length) throw new Error('镜头描述与分镜数量不一致');
+  for (const [index, prompt] of prompts.entries()) {
     if (prompt.length > 4000) throw new Error('每个镜头描述最多 4000 字');
     const image: WorkflowStep = { id: uid(), prompt, mode: 'image', status: 'queued' };
+    const shot = settings?.[index];
+    if (shot?.references?.length)
+      image.inputs = shot.references.map(id => ({ id, source: 'card', role: 'reference' }));
     steps.push(image);
     if (withVideo)
-      steps.push({ id: uid(), prompt, mode: 'video', status: 'queued', dependsOn: image.id });
+      steps.push({
+        id: uid(),
+        prompt,
+        mode: 'video',
+        status: 'queued',
+        dependsOn: image.id,
+        ...(shot ? { config: preferenceOnly({ ...config, duration: shot.duration }) } : {}),
+      });
   }
   return {
     id: uid(),
@@ -34,10 +52,9 @@ export function nextStep(workflow: Workflow): WorkflowStep | undefined {
       step.status === 'queued' || (step.status === 'paused' && Boolean(step.outputCardId));
     return (
       ready &&
-      (!step.dependsOn ||
-        workflow.steps.some(
-          parent => parent.id === step.dependsOn && parent.status === 'succeeded',
-        ))
+      stepDependencies(step).every(id =>
+        workflow.steps.some(parent => parent.id === id && parent.status === 'succeeded'),
+      )
     );
   });
 }
@@ -60,7 +77,7 @@ export function restoreWorkflow(input: Workflow | undefined, recover = true): Wo
       ids.add(step.id);
       return true;
     })
-    .map(step => ({
+    .map((step): WorkflowStep => ({
       id: step.id,
       prompt: step.prompt.slice(0, 4000),
       mode: step.mode,
@@ -70,13 +87,25 @@ export function restoreWorkflow(input: Workflow | undefined, recover = true): Wo
           ? step.status
           : 'paused') as WorkflowStep['status'],
       dependsOn: typeof step.dependsOn === 'string' ? step.dependsOn : undefined,
+      ...(step.config ? { config: preferenceOnly(step.config) } : {}),
+      ...(Array.isArray(step.textIds)
+        ? { textIds: step.textIds.filter(id => typeof id === 'string') }
+        : {}),
+      ...(Array.isArray(step.inputs)
+        ? {
+            inputs: step.inputs.map(
+              input =>
+                readInput(input) ?? { source: 'step' as const, id: '', role: 'reference' as const },
+            ),
+          }
+        : {}),
       outputCardId: typeof step.outputCardId === 'string' ? step.outputCardId : undefined,
       error: typeof step.error === 'string' ? step.error.slice(0, 600) : undefined,
     }));
   // Dependencies must point backwards. This rejects cycles and missing parents.
   const seen = new Set<string>();
   for (const step of steps) {
-    if (step.dependsOn && !seen.has(step.dependsOn)) {
+    if (stepDependencies(step).some(id => !seen.has(id))) {
       step.status = 'failed';
       step.error = '依赖步骤不可用，请重新编排计划';
     }
@@ -84,6 +113,14 @@ export function restoreWorkflow(input: Workflow | undefined, recover = true): Wo
   }
   return {
     id: input.id,
+    ...(typeof input.budgetYuan === 'number' &&
+    Number.isFinite(input.budgetYuan) &&
+    input.budgetYuan >= 0
+      ? { budgetYuan: input.budgetYuan }
+      : {}),
+    ...(typeof input.templateName === 'string'
+      ? { templateName: input.templateName.slice(0, 80) }
+      : {}),
     createdAt: Number(input.createdAt) || Date.now(),
     checkpointId: typeof input.checkpointId === 'string' ? input.checkpointId : undefined,
     origin:

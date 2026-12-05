@@ -1,15 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ProjectState, StepStatus } from '../../types';
+import type { ProjectState, StepStatus, UpdateProject } from '../../types';
+import ProductionEntry from '../production/ProductionEntry';
 import type { useWorkflow } from './useWorkflow';
 import { workspaceDiff } from './workflow';
 import { referenceCards } from './consistency';
 import PlanToSequence from './PlanToSequence';
+import WorkflowTemplateLibrary, { WorkflowStepInputs } from './WorkflowTemplateLibrary';
+import BatchSummary from './BatchSummary';
 
 type Props = {
   tab: 'workflow' | 'versions';
   onTab: (tab: 'workflow' | 'versions') => void;
   onClose: () => void;
   project: ProjectState;
+  update: UpdateProject;
+  selectedCardIds?: string[];
   workflow: ReturnType<typeof useWorkflow>;
   busy: boolean;
   createCheckpoint: (name: string) => string;
@@ -33,6 +38,8 @@ export default function WorkflowPanel({
   onTab,
   onClose,
   project,
+  selectedCardIds = [],
+  update,
   workflow,
   busy,
   createCheckpoint,
@@ -111,6 +118,13 @@ export default function WorkflowPanel({
       >
         {tab === 'workflow' ? (
           <>
+            <ProductionEntry project={project} update={update} workflow={workflow} busy={busy} />
+            <WorkflowTemplateLibrary
+              project={project}
+              selectedCardIds={selectedCardIds}
+              workflow={workflow}
+              busy={busy}
+            />
             <form
               className="fo-plan-form"
               onSubmit={event => {
@@ -151,6 +165,14 @@ export default function WorkflowPanel({
             </form>
             {run && (
               <section className="fo-run" aria-label="当前镜头计划">
+                <BatchSummary
+                  key={run.id}
+                  run={run}
+                  project={project}
+                  busy={busy}
+                  setBudget={workflow.setBudget}
+                  retry={workflow.prepareFailedRetries}
+                />
                 <div className="fo-run-heading">
                   <h3>
                     {run.status === 'completed'
@@ -177,17 +199,11 @@ export default function WorkflowPanel({
                         </div>
                         <div className="fo-step-content">
                           <div className="fo-step-heading">
-                            <strong>{step.mode === 'image' ? '生成图片' : '首帧生成视频'}</strong>
+                            <strong>{step.mode === 'image' ? '生成图片' : '生成视频'}</strong>
                             <span>{statusNames[step.status]}</span>
                           </div>
                           <p>{step.prompt}</p>
-                          {step.dependsOn && (
-                            <small>
-                              等待步骤{' '}
-                              {run.steps.findIndex(parent => parent.id === step.dependsOn) + 1}{' '}
-                              的图片完成
-                            </small>
-                          )}
+                          <WorkflowStepInputs step={step} run={run} cards={project.cards} />
                           {step.error && <p className="fo-step-error">{step.error}</p>}
                           {card && (
                             <button

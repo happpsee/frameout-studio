@@ -13,11 +13,14 @@ import {
 } from '../../core/project/projects';
 import { DeleteDialog, RenameDialog, TrashDialog } from './LobbyDialogs';
 import LobbyHeader from './LobbyHeader';
+import ReviewInbox from './ReviewInbox';
+import UsageReport from './UsageReport';
 import ProjectCard, { ExampleCard, NewProjectCard } from './ProjectCard';
 import { type ProjectStage, projectStage } from './format';
 import '../../styles/lobby.css';
 
 interface LobbyProps {
+  onOpenReview?: (projectId: string, shotId: string) => void;
   onOpenProject: (id: string) => void;
   onShowIntro: () => void;
 }
@@ -30,7 +33,8 @@ const FILTERS: { id: Filter; label: string }[] = [
   { id: 'blank', label: '空白' },
 ];
 
-type Pending = { kind: 'rename' | 'delete'; project: ProjectSummary } | { kind: 'trash' };
+type Pending =
+  { kind: 'rename' | 'delete'; project: ProjectSummary } | { kind: 'trash' | 'usage' | 'reviews' };
 
 /** Lists stay in sync with the store; removed projects are purged once on entry. */
 function useProjectLists() {
@@ -58,7 +62,7 @@ function useNow(): number {
   return now;
 }
 
-export default function Lobby({ onOpenProject, onShowIntro }: LobbyProps) {
+export default function Lobby({ onOpenProject, onShowIntro, onOpenReview }: LobbyProps) {
   const { projects, deleted, refresh } = useProjectLists();
   const now = useNow();
   const [query, setQuery] = useState('');
@@ -88,6 +92,7 @@ export default function Lobby({ onOpenProject, onShowIntro }: LobbyProps) {
   return (
     <div className="fo-studio fo-lobby">
       <LobbyHeader
+        onOpenProject={onOpenProject}
         query={query}
         onQueryChange={setQuery}
         searchRef={searchRef}
@@ -114,6 +119,20 @@ export default function Lobby({ onOpenProject, onShowIntro }: LobbyProps) {
           <span className="fo-lobby-sort">
             {projects.length ? '按最近更新排序' : '还没有项目：新建一个，或者打开示例试试'}
           </span>
+          <button
+            type="button"
+            className="fo-text-button"
+            onClick={() => setPending({ kind: 'reviews' })}
+          >
+            审片待办
+          </button>
+          <button
+            type="button"
+            className="fo-text-button"
+            onClick={() => setPending({ kind: 'usage' })}
+          >
+            生成用量
+          </button>
         </div>
         {projects.length && !visible.length ? (
           <div className="fo-lobby-no-match" role="status">
@@ -164,6 +183,10 @@ export default function Lobby({ onOpenProject, onShowIntro }: LobbyProps) {
           onClose={closeDialog}
         />
       )}
+      {pending?.kind === 'reviews' && (
+        <ReviewInbox close={closeDialog} open={onOpenReview ?? onOpenProject} />
+      )}
+      {pending?.kind === 'usage' && <UsageReport close={closeDialog} />}
       {pending?.kind === 'delete' && (
         <DeleteDialog
           project={pending.project}

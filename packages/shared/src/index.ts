@@ -2,7 +2,7 @@ export { AIError, createClient, PROVIDERS, validateBaseUrl } from './ai-client.t
 export type { ImageResult, VideoResult, VideoStatus } from './ai-client.ts';
 export type { AIConfig } from './ai-config.ts';
 export { queue } from './queue.ts';
-export { DESKTOP_CHANNELS, type DesktopBridge } from './desktop.ts';
+export { DESKTOP_CHANNELS, type DesktopBridge, type SubtitleRegion } from './desktop.ts';
 export {
   MODERATION_MESSAGE,
   moderationMessage,

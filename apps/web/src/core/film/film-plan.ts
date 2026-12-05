@@ -9,6 +9,8 @@ import type { PlacedSubtitle } from './subtitle-style';
 // never decide differently (as BeefTV's canonical render plan does).
 
 export type PlannedShot = {
+  /** Present when the picture belongs to a cut in the timeline. */
+  shotId?: string;
   card: Card;
   /** Seconds the shot plays. */
   duration: number;
@@ -42,6 +44,7 @@ export function filmPlan(
     return card
       ? [
           {
+            shotId: shot.id,
             card,
             duration: shot.duration,
             from: shot.from ?? 0,

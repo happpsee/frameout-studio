@@ -1,8 +1,40 @@
 import type { ProviderId } from './providers.ts';
 
+export interface SubtitleRegion {
+  frameWidth: number;
+  frameHeight: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 /** The API the Electron preload exposes to the page as `window.frameoutDesktop`. */
 export interface DesktopBridge {
   platform: string;
+  comfyUpscale?: {
+    models(port: number): Promise<string[]>;
+    checkVideo?(port: number): Promise<void>;
+    runVideo?(port: number, model: string, id: string, input: ArrayBuffer): Promise<ArrayBuffer>;
+    run(port: number, model: string, id: string, image: ArrayBuffer): Promise<ArrayBuffer>;
+    stop(id: string): Promise<void>;
+  };
+  subtitleRepair?: {
+    check(): Promise<string>;
+    render(video: ArrayBuffer, region: SubtitleRegion): Promise<ArrayBuffer>;
+    cancel(): Promise<void>;
+  };
+  speech?: {
+    capabilities(): Promise<{
+      voices: { name: string; locale: string }[];
+      whisper: boolean;
+      model: string;
+    }>;
+    chooseModel(): Promise<string>;
+    synthesize(text: string, voice: string, rate: number): Promise<ArrayBuffer>;
+    transcribe(wav: ArrayBuffer): Promise<string>;
+    cancel(): Promise<void>;
+  };
   storage: {
     read(key: string): Promise<ArrayBuffer | null>;
     write(key: string, data: ArrayBuffer): Promise<void>;
@@ -20,6 +52,19 @@ export interface DesktopBridge {
 
 /** IPC channels between the preload and the main process. */
 export const DESKTOP_CHANNELS = {
+  comfyUpscaleVideoInfo: 'frameout:upscale:video-info',
+  comfyUpscaleVideoRun: 'frameout:upscale:video-run',
+  comfyUpscaleModels: 'frameout:upscale:models',
+  comfyUpscaleRun: 'frameout:upscale:run',
+  comfyUpscaleStop: 'frameout:upscale:stop',
+  subtitleRepairInfo: 'frameout:subtitle-repair:info',
+  subtitleRepairRun: 'frameout:subtitle-repair:run',
+  subtitleRepairCancel: 'frameout:subtitle-repair:cancel',
+  speechInfo: 'frameout:speech:info',
+  speechModel: 'frameout:speech:model',
+  speechNarrate: 'frameout:speech:narrate',
+  speechTranscribe: 'frameout:speech:transcribe',
+  speechCancel: 'frameout:speech:cancel',
   storageRead: 'frameout:storage:read',
   storageWrite: 'frameout:storage:write',
   openTemporaryDownload: 'frameout:open-temporary-download',

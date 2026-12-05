@@ -12,11 +12,9 @@ const finite = (value: unknown, fallback: number) =>
 export function cleanSubtitle(subtitle: Subtitle): Subtitle {
   return {
     ...subtitle,
-    text: String(subtitle.text ?? '')
-      .trim()
-      .slice(0, 200),
+    text: String(subtitle.text ?? '').trim(),
     at: Math.max(0, finite(subtitle.at, 0)),
-    length: Math.max(MIN, finite(subtitle.length, 2)),
+    length: Math.max(0.001, finite(subtitle.length, 2)),
   };
 }
 

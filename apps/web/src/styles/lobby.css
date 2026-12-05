@@ -136,6 +136,7 @@
   white-space: nowrap;
 }
 .fo-lobby .fo-lobby-intro,
+.fo-lobby .fo-lobby-restore,
 .fo-lobby .fo-theme-toggle {
   padding: 8px;
   color: var(--fo-text-5);
@@ -153,7 +154,7 @@
   background: transparent;
   border-radius: var(--fo-radius-s);
 }
-.fo-lobby :is(.fo-lobby-intro, .fo-theme-toggle, .fo-lobby-icon-button):hover {
+.fo-lobby :is(.fo-lobby-intro, .fo-lobby-restore, .fo-theme-toggle, .fo-lobby-icon-button):hover {
   color: var(--fo-text-1);
   background: var(--fo-hover);
 }
@@ -662,8 +663,64 @@ html[data-desktop-platform='darwin'] .fo-lobby-header :is(button, input) {
   }
 }
 @media (max-width: 460px) {
+  .fo-lobby .fo-lobby-restore > span:last-child {
+    display: none;
+  }
   /* Beats .fo-brand > span:last-child in studio.css. */
   .fo-lobby .fo-brand > .fo-lobby-brand-word {
     display: none;
   }
+}
+.fo-usage-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.fo-usage-filters label {
+  display: grid;
+  gap: 4px;
+  font-size: var(--fo-t-xs);
+}
+.fo-usage-filters select {
+  min-width: 0;
+  padding: 5px;
+  color: var(--fo-text-1);
+  background: var(--fo-field);
+  border: 1px solid var(--fo-line-2);
+}
+.fo-usage-entries {
+  list-style: none;
+  padding: 0;
+  max-height: 36vh;
+  overflow: auto;
+}
+.fo-usage-entries li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  border-top: 1px solid var(--fo-line);
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+  font-size: var(--fo-t-xs);
+}
+.fo-review-inbox {
+  list-style: none;
+  padding: 0;
+  max-height: 55vh;
+  overflow: auto;
+}
+.fo-review-inbox li + li {
+  border-top: 1px solid var(--fo-line);
+}
+.fo-review-inbox button {
+  display: grid;
+  gap: 5px;
+  text-align: left;
+  width: 100%;
+  padding: 10px;
+  color: var(--fo-text-1);
+}
+.fo-review-inbox span {
+  color: var(--fo-text-2);
+  overflow-wrap: anywhere;
 }

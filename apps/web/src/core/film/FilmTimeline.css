@@ -280,6 +280,23 @@
 .fo-inspector-note {
   color: var(--fo-text-dim);
 }
+.fo-shot-takes {
+  display: grid;
+  gap: 5px;
+  padding: 5px 0;
+  border-block: 1px solid var(--fo-line-2);
+}
+.fo-shot-takes select {
+  flex: 1;
+  min-width: 0;
+  max-width: 135px;
+  padding: 2px 4px;
+  background: var(--fo-field);
+  color: var(--fo-text-1);
+  border: 1px solid var(--fo-line-2);
+  border-radius: 4px;
+  font: inherit;
+}
 .fo-inspector-field {
   display: flex;
   align-items: center;

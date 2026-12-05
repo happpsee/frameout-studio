@@ -42,6 +42,7 @@ interface CanvasToolsProps {
   onUpload: () => void;
   onAddNote: (kind: 'text' | 'script') => void;
   onTidy: () => void;
+  onDirector: () => void;
   /** Desktop only: the header has no view tabs there. */
   listView: boolean;
   onToggleList: () => void;
@@ -71,13 +72,6 @@ export default function CanvasTools(props: CanvasToolsProps) {
           title="列表视图：按脚本和镜头查看"
           pressed={props.listView}
           onClick={props.onToggleList}
-        />
-        <ToolButton
-          icon="grid"
-          label="项目素材"
-          title="项目素材"
-          expanded={props.assetsOpen}
-          onClick={props.onToggleAssets}
         />
         <ToolButton
           icon="film"
@@ -137,6 +131,19 @@ export default function CanvasTools(props: CanvasToolsProps) {
         label="整理画布"
         title="整理画布：脚本和它的结果排在一起 · ⌥ ⇧ F"
         onClick={props.onTidy}
+      />
+      <ToolButton
+        icon="sparkles"
+        label="导演对话"
+        title="导演对话与构图点评"
+        onClick={props.onDirector}
+      />
+      <ToolButton
+        icon="grid"
+        label="项目素材"
+        title="项目素材"
+        expanded={props.assetsOpen}
+        onClick={props.onToggleAssets}
       />
       {desktopPanels}
       <ToolButton

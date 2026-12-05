@@ -42,7 +42,6 @@ export function cardLinks(cards: Card[]): CardLink[] {
 
 /** The label on a card made by dragging a line into empty canvas, until something is generated. */
 export const DRAFT_LABEL = '待生成';
-const DRAFT_MEDIA = placeholder('待生成');
 
 /** Makes `from` one of `to`'s references. False when that would be a no-op or a loop. */
 export function addReference(draft: Pick<ProjectState, 'cards'>, fromId: string, toId: string) {
@@ -88,7 +87,7 @@ export function draftCard(fromId: string, at: { x: number; y: number }): Card {
     x: at.x,
     y: at.y,
     name: DRAFT_LABEL,
-    src: DRAFT_MEDIA,
+    src: placeholder(DRAFT_LABEL),
     kind: 'image',
     label: DRAFT_LABEL,
     referenceIds: [fromId],

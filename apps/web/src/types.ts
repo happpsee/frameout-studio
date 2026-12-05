@@ -1,4 +1,5 @@
 import type { AIConfig, ProviderId } from '@frameout/shared';
+import type { Production, ScriptVersion } from './core/production/book';
 
 export type { AIConfig };
 export type Provider = ProviderId;
@@ -40,8 +41,14 @@ export interface Card {
   prompt?: string;
   /** Generated video: id of the image card used as the first frame; '' for text-to-video. */
   sourceId?: string;
+  /** Stable group shared by regenerated takes; independent of the selected shot in the cut. */
+  takeGroupId?: string;
   /** Generated image: ids of the cards sent as reference images. */
   referenceIds?: string[];
+  /** Provider preferences used for this image, kept even after a desktop task completes. */
+  generationConfig?: Omit<AIConfig, 'key'>;
+  lastFrameId?: string;
+  soundReferences?: { cardId: string; from: number; length: number }[];
   /** Text and script notes whose words go into this card's prompt, in order. */
   textIds?: string[];
   /** Names given to the lines into this card, by the id of the card each line comes from. */
@@ -93,6 +100,8 @@ export interface SoundClip {
   length: number;
   at: number;
   mode: 'replace' | 'mix';
+  /** A narration take attached with the shot voiceover tool. */
+  narration?: true;
   /** 0 to 1. */
   volume: number;
   /**
@@ -131,6 +140,8 @@ export interface FilmMusic {
   align: 'start' | 'end';
 }
 export interface WorkspaceSnapshot {
+  production?: Production;
+  reviews?: import('./core/film/reviews').ShotReview[];
   version: 1;
   title: string;
   camera: Camera;
@@ -156,12 +167,23 @@ export interface ProjectCheckpoint {
   state: WorkspaceSnapshot;
 }
 export type StepStatus = 'queued' | 'running' | 'paused' | 'failed' | 'succeeded' | 'cancelled';
+/** A reference to an existing card or the future result of another generation step. */
+export interface WorkflowInput {
+  source: 'card' | 'step';
+  id: string;
+  role: 'reference' | 'firstFrame' | 'lastFrame' | 'sound';
+  from?: number;
+  length?: number;
+}
 export interface WorkflowStep {
   id: string;
   prompt: string;
   mode: GenerationMode;
   status: StepStatus;
   dependsOn?: string;
+  inputs?: WorkflowInput[];
+  config?: Omit<AIConfig, 'key'>;
+  textIds?: string[];
   outputCardId?: string;
   error?: string;
 }
@@ -172,9 +194,12 @@ interface WorkflowEvent {
   stepId?: string;
 }
 export interface Workflow {
+  /** Optional estimate cap for the queued submissions at the next start. */
+  budgetYuan?: number;
   id: string;
   status: 'draft' | 'running' | 'paused' | 'completed';
   createdAt: number;
+  templateName?: string;
   steps: WorkflowStep[];
   events: WorkflowEvent[];
   config: Omit<AIConfig, 'key'>;
@@ -189,6 +214,9 @@ export interface Consistency {
   references: string[];
 }
 export interface ProjectState extends WorkspaceSnapshot {
+  director?: import('./core/director/session').DirectorSession;
+  usage?: import('./core/generation/usage-history').UsageEntry[];
+  scriptVersions?: ScriptVersion[];
   workflow?: Workflow;
   checkpoints?: ProjectCheckpoint[];
 }

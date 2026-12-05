@@ -1,3 +1,4 @@
+import { restoreDirector } from '../director/session';
 import type {
   AIConfig,
   Card,
@@ -14,6 +15,9 @@ import { restoreSounds } from '../film/sound-clips';
 import { MIN_SHOT } from '../film/film-commands';
 import { restoreMusic } from '../film/music';
 import { restoreSubtitles } from '../film/subtitles';
+import { cleanProduction, cleanVersions } from '../production/book';
+import { readReviews } from '../film/reviews';
+import { collectUsage, readUsage } from '../generation/usage-history';
 
 const legacySampleSources = new Set([
   '/assets/forest-astronaut.png',
@@ -64,7 +68,7 @@ export const preferenceOnly = (value: Partial<AIConfig>): Omit<AIConfig, 'key'> 
 function safeSource(src: unknown): string {
   if (typeof src !== 'string') return '';
   if (src.startsWith('assets/')) return '/' + src;
-  return /^(?:\/assets\/|https:\/\/|data:image\/|data:video\/|blob:)/i.test(src) ? src : '';
+  return /^(?:\/assets\/|https:\/\/|data:(?:image|video|audio)\/|blob:)/i.test(src) ? src : '';
 }
 function isLegacySample(card: Card): boolean {
   if (card.job || card.label === EXAMPLE_LABEL) return false;
@@ -105,7 +109,10 @@ export function serializeWorkspace(project: WorkspaceSnapshot): WorkspaceSnapsho
         'remoteTemporary',
         'prompt',
         'sourceId',
+        'takeGroupId',
         'referenceIds',
+        'lastFrameId',
+        'soundReferences',
         'textIds',
         'linkNames',
         'role',
@@ -117,6 +124,7 @@ export function serializeWorkspace(project: WorkspaceSnapshot): WorkspaceSnapsho
       ] as const;
       for (const key of fields)
         if (card[key] !== undefined) Object.assign(value, { [key]: card[key] });
+      if (card.generationConfig) value.generationConfig = preferenceOnly(card.generationConfig);
       if (card.job)
         value.job = {
           id: card.job.id || '',
@@ -137,6 +145,8 @@ export function serializeWorkspace(project: WorkspaceSnapshot): WorkspaceSnapsho
   return {
     version: 1,
     title: project.title,
+    ...(project.production ? { production: cleanProduction(project.production) } : {}),
+    ...(project.reviews?.length ? { reviews: readReviews(project.reviews) } : {}),
     ...(notes.length ? { notes } : {}),
     camera: { ...project.camera },
     selected: project.selected && ids.has(project.selected) ? project.selected : null,
@@ -174,6 +184,9 @@ export function serializeCheckpoints(checkpoints: ProjectCheckpoint[] = []): Pro
 }
 export function serializeProject(project: ProjectState): ProjectState {
   const value: ProjectState = serializeWorkspace(project);
+  if (project.director) value.director = restoreDirector(project.director);
+  if (project.usage?.length) value.usage = readUsage(project.usage);
+  if (project.scriptVersions?.length) value.scriptVersions = cleanVersions(project.scriptVersions);
   if (project.workflow) value.workflow = restoreWorkflow(project.workflow, false);
   if (project.checkpoints?.length) value.checkpoints = serializeCheckpoints(project.checkpoints);
   const consistency = normalizeConsistency(project.consistency, value.cards);
@@ -210,6 +223,20 @@ function restoreWorkspace(input: unknown): WorkspaceSnapshot {
       } as Card;
       if (typeof card.prompt !== 'string') delete card.prompt;
       if (typeof card.sourceId !== 'string') delete card.sourceId;
+      if (typeof card.lastFrameId !== 'string') delete card.lastFrameId;
+      if (card.generationConfig) card.generationConfig = preferenceOnly(card.generationConfig);
+      if (Array.isArray(card.soundReferences))
+        card.soundReferences = card.soundReferences
+          .filter(
+            item =>
+              item &&
+              typeof item.cardId === 'string' &&
+              Number.isFinite(item.from) &&
+              Number.isFinite(item.length),
+          )
+          .map(({ cardId, from, length }) => ({ cardId, from, length }));
+      else delete card.soundReferences;
+      if (typeof card.takeGroupId !== 'string' || !card.takeGroupId.trim()) delete card.takeGroupId;
       if (
         !Array.isArray(card.referenceIds) ||
         !card.referenceIds.every(id => typeof id === 'string')
@@ -249,6 +276,8 @@ function restoreWorkspace(input: unknown): WorkspaceSnapshot {
     version: 1,
     ...(notes.length ? { notes } : {}),
     title: title === '森林来信' && !cards.length ? fallback.title : title,
+    ...(saved.production ? { production: cleanProduction(saved.production) } : {}),
+    ...(Array.isArray(saved.reviews) ? { reviews: readReviews(saved.reviews) } : {}),
     cards,
     selected:
       typeof saved.selected === 'string' && cards.some(card => card.id === saved.selected)
@@ -296,6 +325,11 @@ export function restoreProject(input: unknown): ProjectState {
   const value: ProjectState = restoreWorkspace(input);
   if (!input || typeof input !== 'object' || (input as ProjectState).version !== 1) return value;
   const saved = input as ProjectState;
+  if (saved.director) value.director = restoreDirector(saved.director);
+  const history = collectUsage(readUsage(saved.usage), value.cards, 0);
+  if (history?.length) value.usage = history;
+  if (Array.isArray(saved.scriptVersions))
+    value.scriptVersions = cleanVersions(saved.scriptVersions);
   value.workflow = restoreWorkflow(saved.workflow);
   value.consistency = normalizeConsistency(saved.consistency, value.cards);
   if (Array.isArray(saved.checkpoints))

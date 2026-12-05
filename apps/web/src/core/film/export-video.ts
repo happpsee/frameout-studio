@@ -23,9 +23,16 @@ import {
 } from './export-audio';
 import { fadeGain, soundsBetween } from './sound-clips';
 import { drawSubtitles, subtitlesAt, type PlacedSubtitle } from './subtitle-style';
-import { fitRect, objectPosition, shotFrameTimes, TONES, type ExportSize } from './export-geometry';
+import {
+  cutFrames,
+  frameOffsets,
+  fitRect,
+  objectPosition,
+  TONES,
+  type ExportSize,
+} from './export-geometry';
 
-export { fitRect, objectPosition, shotFrameTimes };
+export { fitRect, objectPosition, shotFrameTimes } from './export-geometry';
 import type { PlannedShot } from './film-plan';
 
 // Renders the sequence the way the preview shows it (same fit, crop and tone, videos
@@ -229,7 +236,8 @@ function frameWriter({
 }) {
   const { width, height } = canvas;
   const context = canvas.getContext('2d')!;
-  const total = shots.reduce((sum, shot) => sum + shotFrameTimes(shot.duration, fps).length, 0);
+  const cuts = cutFrames(shots, fps);
+  const total = cuts.at(-1)?.end ?? 0;
   let written = 0;
 
   /** Draws a frame over black; `alpha` below 1 fades it toward black. */
@@ -256,8 +264,9 @@ function frameWriter({
     if (written % 10 === 0 || written === total) onProgress?.(written / total);
   };
 
-  const frames = async (item: Prepared) => {
-    const times = shotFrameTimes(item.shot.duration, fps);
+  const frames = async (item: Prepared, cutIndex: number) => {
+    const cut = cuts[cutIndex];
+    const times = frameOffsets(cut.end - cut.start, fps);
     const fade = { length: item.shot.duration, ...item.shot };
     const alpha = (index: number) => fadeGain(fade, times[index]);
     if (item.kind === 'image') {
@@ -365,9 +374,9 @@ export async function exportSequence(
       ...[...soundSources.values()].map(source => source.sound),
     ]);
     await output.start();
-    for (const item of prepared) {
+    for (const [index, item] of prepared.entries()) {
       const start = writer.written() / fps;
-      await writer.frames(item);
+      await writer.frames(item, index);
       // The shot's sound follows its frames and spans exactly them.
       await audio?.write(
         item.kind === 'video'

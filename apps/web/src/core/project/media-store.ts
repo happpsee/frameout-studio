@@ -66,3 +66,20 @@ export async function getMedia(id: string): Promise<Blob | null> {
     request.onerror = () => reject(new Error('未能读取浏览器素材'));
   });
 }
+
+/** Roll back a newly written media file if its new project could not be committed. */
+export async function discardImportedMedia(id: string): Promise<void> {
+  const desktop = desktopBridge();
+  if (desktop) {
+    // Empty values are the desktop bridge's deletion marker; release the payload on disk.
+    await desktop.storage.write(id, new ArrayBuffer(0));
+    return;
+  }
+  const db = await open();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction('media', 'readwrite');
+    transaction.objectStore('media').delete(id);
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = transaction.onabort = () => reject(transaction.error);
+  });
+}

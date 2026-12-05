@@ -26,9 +26,6 @@ interface StudioHeaderProps {
 
 export type StudioView = 'canvas' | 'list';
 
-/** The project file is not a backup: say so before people rely on it. */
-const EXPORT_PROJECT_NOTE = '只含画布布局和设置，不含图片和视频，目前也还不能导回来。';
-
 export default function StudioHeader({
   title,
   onRename,
@@ -115,16 +112,13 @@ export default function StudioHeader({
         <button
           type="button"
           className="fo-text-button fo-export-button"
-          aria-label="导出项目文件"
-          aria-describedby="fo-export-project-note"
-          title={EXPORT_PROJECT_NOTE}
+          aria-label="备份项目"
+          aria-haspopup="dialog"
+          title="备份项目与素材"
           onClick={onExportProject}
         >
           <Icon name="download" />
-          <span>导出项目文件</span>
-          <span id="fo-export-project-note" hidden>
-            {EXPORT_PROJECT_NOTE}
-          </span>
+          <span>备份项目</span>
         </button>
         <button
           type="button"

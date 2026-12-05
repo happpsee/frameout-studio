@@ -17,12 +17,14 @@ import { recordEvent } from '../generation/workflow';
 import { isDesktop } from '../../platform';
 import { useProjectSync } from './useProjectSync';
 import { projectCost, totalCost } from '../generation/pricing';
+import { withUsage } from '../generation/usage-history';
 
 /**
  * Everything an edit can change, which undo puts back: the whole project except where the canvas
  * is looking, and the version list and running plan, which have their own history.
  */
 const UNDOABLE = [
+  'production',
   'title',
   'selected',
   'cards',
@@ -31,6 +33,7 @@ const UNDOABLE = [
   'sounds',
   'music',
   'subtitles',
+  'reviews',
   'consistency',
   'film',
   'discardedCost',
@@ -88,7 +91,8 @@ export function useWorkspace(projectId: string) {
   const hydratedMedia = useRef(new Map<string, string>());
   const [, renderHistory] = useState(0);
   const update: UpdateProject = useCallback((recipe, record = true) => {
-    const next = produce(projectRef.current, recipe);
+    const before = projectRef.current;
+    const next = withUsage(produce(before, recipe), before);
     if (next === projectRef.current) return;
     if (record) {
       undoStack.current.push(snapshot(projectRef.current));
@@ -158,9 +162,11 @@ export function useWorkspace(projectId: string) {
           cards: restored.cards,
           sequence: restored.sequence,
           notes: restored.notes,
+          production: restored.production,
           sounds: restored.sounds,
           music: restored.music,
           subtitles: restored.subtitles,
+          reviews: restored.reviews,
           film: restored.film,
           discardedCost:
             Math.max(0, Math.round((spent - projectCost(restored.cards)) * 100) / 100) || undefined,

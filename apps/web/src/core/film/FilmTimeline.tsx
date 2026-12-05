@@ -10,6 +10,7 @@ import { SubtitleHeader, SubtitleLane } from './TimelineSubtitles';
 import { OwnSoundLane, PictureLane, SoundClipsLane, type TimelinePick } from './TimelineLanes';
 import { Inspector, TimelineTools } from './TimelinePanels';
 import { useTimelineGestures, type Recipe } from './useTimelineGestures';
+import FilmDeliveryDialog from './FilmDeliveryDialog';
 import './FilmTimeline.css';
 
 type Props = {
@@ -22,6 +23,7 @@ type Props = {
   onPlay: (from: number) => void;
   /** Renders the film and puts it on the canvas as a video card. */
   onToCanvas: () => Promise<unknown>;
+  onImportFiles?: (files: File[]) => Promise<string[]>;
   collapsed?: boolean;
   onToggle?: () => void;
 };
@@ -70,7 +72,16 @@ export default memo(function FilmTimeline(props: Props) {
   );
 });
 
-function TimelineEditor({ project: saved, update, toast, onPreview, onPlay, onToCanvas }: Props) {
+function TimelineEditor({
+  project: saved,
+  update,
+  toast,
+  onPreview,
+  onPlay,
+  onToCanvas,
+  onImportFiles,
+}: Props) {
+  const [deliveryOpen, setDeliveryOpen] = useState(false);
   const [pick, setPick] = useState<TimelinePick>(null);
   const [playhead, setPlayhead] = useState(0);
   const [zoom, setZoom] = useState(1);
@@ -129,7 +140,7 @@ function TimelineEditor({ project: saved, update, toast, onPreview, onPlay, onTo
     setPick(null);
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    if ((event.target as Element).closest('input,select,textarea')) return;
+    if ((event.target as Element).closest('input,select,textarea,dialog')) return;
     if (event.key === 's' || event.key === 'S') split();
     else if (event.key === 'Delete' || event.key === 'Backspace') remove();
     else return;
@@ -155,8 +166,18 @@ function TimelineEditor({ project: saved, update, toast, onPreview, onPlay, onTo
         onRemove={remove}
         onSnap={() => setSnap(!snap)}
         onZoom={setZoom}
+        onOpenDelivery={() => setDeliveryOpen(true)}
         onToCanvas={onToCanvas}
       />
+      {deliveryOpen && (
+        <FilmDeliveryDialog
+          project={saved}
+          update={update}
+          shotId={pick?.kind === 'shot' ? pick.id : (shotAt?.id ?? '')}
+          onImportFiles={onImportFiles}
+          onClose={() => setDeliveryOpen(false)}
+        />
+      )}
       <div className="fo-timeline-body">
         <div className="fo-timeline-area" ref={area}>
           <TimelineCanvas

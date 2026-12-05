@@ -1,5 +1,6 @@
 // Pure provider adapters; request credentials are never persisted.
 import type { AIConfig } from './ai-config.ts';
+import { directorMessages, type DirectorRequest } from './director-chat.ts';
 import { moderationMessage } from './provider-errors.ts';
 import {
   OFFICIAL_BASE_URLS,
@@ -613,7 +614,26 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
     return result;
   }
 
-  return Object.freeze({ testConnection, generateImage, submitVideo, getVideo });
+  async function directorChat(input: DirectorRequest): Promise<string> {
+    const model = required(input.model, '对话模型或接入点 ID', 256);
+    const { json, requestId } = await request(
+      '/chat/completions',
+      'POST',
+      { model, messages: directorMessages(input), stream: false },
+      { signal: input.signal, timeout: 120000 },
+    );
+    const message = json?.choices?.[0]?.message;
+    if (typeof message?.content === 'string' && message.content.trim())
+      return message.content.trim();
+    if (typeof message?.refusal === 'string' && message.refusal.trim())
+      return message.refusal.trim();
+    throw new AIError('对话模型未返回文本，请确认使用兼容 Chat Completions 的模型。', {
+      code: 'INVALID_RESPONSE',
+      requestId,
+    });
+  }
+
+  return Object.freeze({ testConnection, generateImage, submitVideo, getVideo, directorChat });
 }
 
 export { PROVIDERS, AIError, createClient, validateBaseUrl };

@@ -154,6 +154,12 @@ export async function generateVideo(deps: GenerateDeps, args: Record<string, unk
           prompt,
           reference,
           lastFrame,
+          lastFrameId: last?.id,
+          soundReferences: sounds.map(({ card, from, length }) => ({
+            cardId: card.id,
+            from,
+            length,
+          })),
           images: encoded,
           audios,
           referenceIds: images.map(card => card.id),

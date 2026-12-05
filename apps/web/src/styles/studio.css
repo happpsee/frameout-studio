@@ -2292,3 +2292,25 @@ body[data-studio='true'] {
   position: fixed;
   z-index: 100;
 }
+
+@media (max-width: 540px) {
+  /* Keep the asset and director tools reachable alongside the composer and an open timeline. */
+  .fo-studio:not(.is-desktop) .fo-canvas-tools {
+    top: 8px;
+    left: 6px;
+    max-height: calc(100% - 16px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    z-index: 9;
+  }
+
+  .fo-studio:not(.is-desktop) .fo-canvas-tools > * {
+    flex-shrink: 0;
+  }
+
+  .fo-studio:not(.is-desktop) .fo-composer {
+    left: calc(50% + 24px);
+    width: calc(100% - 68px);
+  }
+}

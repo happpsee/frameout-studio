@@ -298,6 +298,47 @@ export function createProject(title?: string): ProjectSummary {
   return entry;
 }
 
+/** Commit an imported project under fresh keys. The library is updated after its data is durable. */
+export async function saveImportedProject(state: ProjectState): Promise<ProjectSummary> {
+  const now = Date.now();
+  const entry: ProjectSummary = {
+    ...summarizeProject(state),
+    id: newId(),
+    createdAt: now,
+    updatedAt: now,
+  };
+  const key = projectDataKeys(entry.id).project;
+  try {
+    // The normal loader accepts versions inline; the next autosave separates them.
+    await writeStoredValue(key, JSON.stringify(serializeProject(state)));
+    const index = readIndex().index;
+    const raw = JSON.stringify({ ...index, projects: [...index.projects, entry] });
+    try {
+      await writeStoredValue(PROJECTS_INDEX_KEY, raw);
+    } catch (error) {
+      // Desktop writes update the in-memory value before disk I/O. Remove just our entry
+      // from the latest list so another concurrently saved project is kept.
+      const latest = readIndex().index;
+      if (latest.projects.some(item => item.id === entry.id)) {
+        const previous = {
+          ...latest,
+          projects: latest.projects.filter(item => item.id !== entry.id),
+        };
+        await Promise.resolve(writeStoredValue(PROJECTS_INDEX_KEY, JSON.stringify(previous))).catch(
+          () => {},
+        );
+      }
+      throw error;
+    }
+    memoryIndex = null;
+  } catch (error) {
+    await Promise.resolve(removeStoredValue(key)).catch(() => {});
+    throw error;
+  }
+  listeners.forEach(listener => listener());
+  return entry;
+}
+
 /** Renames in the list; an open studio picks the new name up through subscribeProjects. */
 export function renameProject(id: string, title: string): void {
   const value = normalizeProjectTitle(title);

@@ -115,7 +115,8 @@ export function validateTarget(envelope: unknown): Target {
     throw new RelayError(400, 'INVALID_OPERATION', '不支持此接口或请求方式');
   }
   const image = path === '/images/generations' || path === '/images/edits';
-  let allowed = method === 'POST' && path === '/images/generations';
+  let allowed =
+    method === 'POST' && (path === '/images/generations' || path === '/chat/completions');
   if (provider === 'openai') {
     allowed ||= method === 'GET' && path === '/models';
     // GPT Image models take reference images through the JSON edit endpoint.

@@ -33,11 +33,11 @@ test('the preview and the export play the shot from its start, at its loudness',
   trimShot(draft, { id: 's', from: 1.5, duration: 3 });
   setShotVolume(draft, { id: 's', volume: 0 });
   expect(filmPlan(draft).shots).toEqual([
-    { card: clip, duration: 3, from: 1.5, volume: 0, fadeIn: 0, fadeOut: 0 },
+    { shotId: 's', card: clip, duration: 3, from: 1.5, volume: 0, fadeIn: 0, fadeOut: 0 },
   ]);
   // An older project without these fields plays as before.
   expect(filmPlan(project()).shots).toEqual([
-    { card: clip, duration: 6, from: 0, volume: 1, fadeIn: 0, fadeOut: 0 },
+    { shotId: 's', card: clip, duration: 6, from: 0, volume: 1, fadeIn: 0, fadeOut: 0 },
   ]);
 });
 

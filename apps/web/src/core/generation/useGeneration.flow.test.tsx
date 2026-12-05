@@ -125,6 +125,30 @@ describe('再来一张', () => {
     expect(client.generateImage).toHaveBeenCalledTimes(1);
     expect(client.generateImage.mock.calls[0][0].prompt).toBe('海边的灯塔');
     expect(h.result.current.prompt).toBe('另一个想法');
-    expect(h.getProject().cards[1]).toMatchObject({ prompt: '海边的灯塔', x: 360, y: 0 });
+    expect(h.getProject().cards[1]).toMatchObject({
+      prompt: '海边的灯塔',
+      x: 360,
+      y: 0,
+      takeGroupId: frame.id,
+    });
+    await act(() => h.result.current.regenerate(h.getProject().cards[1]));
+    expect(h.getProject().cards[2].takeGroupId).toBe(frame.id);
   });
+});
+
+it('groups regenerated text-to-video clips while keeping independent submissions separate', async () => {
+  client.submitVideo.mockResolvedValue({
+    id: 'job',
+    status: 'succeeded',
+    src: 'https://media.example/clip.mp4',
+  });
+  const h = harness();
+  act(() => h.result.current.setMode('video'));
+  await act(() => h.result.current.generate());
+  const original = h.getProject().cards[0];
+  await act(() => h.result.current.regenerate(original));
+  await act(() => h.result.current.generate());
+  const [first, second, unrelated] = h.getProject().cards;
+  expect(second).toMatchObject({ kind: 'video', takeGroupId: first.id });
+  expect(unrelated.takeGroupId).toBeUndefined();
 });

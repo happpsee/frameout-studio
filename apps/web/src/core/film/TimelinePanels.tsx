@@ -13,6 +13,9 @@ import { filmMusicClips, restoreMusic } from './music';
 import { clampSound, followShot, placeSound, shotStarts, soundAt } from './sound-clips';
 import { clockLabel } from './time-label';
 import { MusicInspector, ShotInspector, SoundInspector } from './TimelineInspector';
+import ShotTakePicker from './ShotTakePicker';
+import ShotReviews from './ShotReviews';
+import { shotTakes, switchShotTake } from './shot-takes';
 import type { TimelinePick } from './TimelineLanes';
 import { SubtitleInspector } from './TimelineSubtitles';
 import type { Recipe } from './useTimelineGestures';
@@ -30,6 +33,7 @@ export function TimelineTools({
   onRemove,
   onSnap,
   onZoom,
+  onOpenDelivery,
   onToCanvas,
 }: {
   playhead: number;
@@ -42,6 +46,7 @@ export function TimelineTools({
   onRemove: () => void;
   onSnap: () => void;
   onZoom: (zoom: number) => void;
+  onOpenDelivery: () => void;
   onToCanvas: () => Promise<unknown>;
 }) {
   const [rendering, setRendering] = useState(false);
@@ -75,6 +80,9 @@ export function TimelineTools({
         }}
       >
         {rendering ? '正在合成…' : '放回画布'}
+      </button>
+      <button type="button" onClick={onOpenDelivery}>
+        声音与交付
       </button>
       <span className="fo-timeline-clock">
         {clockLabel(playhead)} / {clockLabel(length)}
@@ -137,7 +145,16 @@ export function Inspector({
           },
           preview: () => onPreview(card),
         }}
-      />
+      >
+        <ShotTakePicker
+          key={`${shot.id}:${card.id}`}
+          shot={shot}
+          takes={shotTakes(project.cards, card)}
+          onPreview={onPreview}
+          onApply={id => commit(draft => switchShotTake(draft, shot.id, id))}
+        />
+        <ShotReviews project={project} update={commit} initialShot={shot.id} />
+      </ShotInspector>
     );
   }
   if (pick?.kind === 'subtitle')

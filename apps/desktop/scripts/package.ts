@@ -81,6 +81,7 @@ try {
     name: appName,
     executableName: 'FRAMEOUT',
     appBundleId: 'studio.frameout.desktop',
+    extendInfo: { NSMicrophoneUsageDescription: '帧外在你开始录制旁白时使用麦克风。' },
     electronVersion,
     electronZipDir: process.env.FRAMEOUT_ELECTRON_ZIP_DIR,
     platform: 'darwin',

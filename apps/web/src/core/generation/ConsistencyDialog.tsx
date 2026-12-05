@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Card, Provider } from '../../types';
 import { MAX_NOTES, MAX_REFERENCES, supportsReferences } from './consistency';
 import Icon from '../../ui/Icon';
+import ProductionRules from './ProductionRules';
 
 function referenceNote(provider: Provider) {
   if (provider === 'openai')
@@ -110,6 +111,7 @@ export default function ConsistencyDialog({
       <small className="fo-consistency-hint">
         附加在每次生成的提示词末尾，图片和视频都会带上。
       </small>
+      <ProductionRules text={draft} apply={setDraft} />
       <div className="fo-consistency-label">
         参考图{' '}
         <span>

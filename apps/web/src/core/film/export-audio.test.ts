@@ -1,19 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { AUDIO_RATE, framesBetween, layOver } from './export-audio';
-import { shotFrameTimes } from './export-video';
+import { cutFrames } from './export-geometry';
 
 describe('export sound timeline', () => {
   it('gives each shot the audio frames of exactly its video frames, without drift', () => {
     const fps = 30;
-    const durations = [3, 0.7, 5, 1.33, 4];
-    let written = 0;
+    const shots = Array.from({ length: 60 }, () => ({ duration: 1.25 }));
+    const cuts = cutFrames(shots, fps);
     let audioFrames = 0;
-    for (const duration of durations) {
-      const start = written / fps;
-      written += shotFrameTimes(duration, fps).length;
-      audioFrames += framesBetween(start, written / fps);
-    }
-    expect(audioFrames).toBe(Math.round((written / fps) * AUDIO_RATE));
+    for (const { start, end } of cuts) audioFrames += framesBetween(start / fps, end / fps);
+    expect(cuts.slice(0, 4).map(c => c.end - c.start)).toEqual([38, 37, 38, 37]);
+    expect(cuts.at(-1)?.end).toBe(2250);
+    expect(audioFrames).toBe(75 * AUDIO_RATE);
     expect(framesBetween(0, 1)).toBe(48000);
     expect(framesBetween(2, 2)).toBe(0);
   });

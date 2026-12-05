@@ -14,6 +14,7 @@ import {
   type ExportRatio,
 } from './export-preferences';
 import Icon from '../../ui/Icon';
+import ReviewPackage from './ReviewPackage';
 import Select from '../../ui/Select';
 import { timeLabel } from './time-label';
 import './ExportDialog.css';
@@ -21,7 +22,7 @@ import './ExportDialog.css';
 type Phase =
   | { kind: 'idle'; message?: string }
   | { kind: 'running'; progress: number }
-  | { kind: 'done'; url: string; bytes: number; fileName: string; sound: string }
+  | { kind: 'done'; url: string; blob: Blob; bytes: number; fileName: string; sound: string }
   | { kind: 'error'; message: string };
 
 const fileSize = (bytes: number) =>
@@ -107,6 +108,7 @@ export default function ExportDialog({
       setPhase({
         kind: 'done',
         url: url.current,
+        blob,
         bytes: blob.size,
         fileName,
         sound: soundNote(audio, hasVideo),
@@ -184,7 +186,7 @@ export default function ExportDialog({
       </div>
       <p className="fo-export-note">
         按镜头顺序和时长渲染，画面与预览一致，MP4（H.264）每秒 30
-        帧。会保留视频片段自带的声音，并混入音频轨上的声音；图片镜头没有声音；暂不支持字幕。在本机完成，不上传素材。
+        帧。按时间线混入声音并绘制字幕。导出完成后也可打包只读审片页，让收件人按镜头写反馈。
       </p>
       {running && (
         <div
@@ -210,6 +212,9 @@ export default function ExportDialog({
         <p className="fo-export-status" role="alert" data-state="error">
           {phase.message}
         </p>
+      )}
+      {phase.kind === 'done' && shots.every(shot => shot.shotId) && (
+        <ReviewPackage blob={phase.blob} shots={shots} title={title} />
       )}
       {phase.kind === 'idle' && phase.message && (
         <p className="fo-export-status" role="status">

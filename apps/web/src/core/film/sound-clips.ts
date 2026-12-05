@@ -129,7 +129,18 @@ export function restoreSounds(input: unknown, cards: Card[]): SoundClip[] {
     const { id, cardId, from, length, at, mode, volume, follow, fadeIn, fadeOut } =
       raw as SoundClip;
     const clip = clampSound(
-      { id, cardId, from, length, at, mode, volume, fadeIn, fadeOut },
+      {
+        id,
+        cardId,
+        from,
+        length,
+        at,
+        mode,
+        volume,
+        fadeIn,
+        fadeOut,
+        ...(raw.narration === true && { narration: true }),
+      },
       source,
     );
     return [

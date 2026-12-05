@@ -35,7 +35,8 @@ import {
 } from './canvas/card-links';
 import { readStoredValue } from './project/desktop-storage';
 import { desktopBridge, isDesktop } from '../platform';
-import { serializeProject } from './project/project';
+import ProjectBackupDialog from './project/ProjectBackupDialog';
+import DirectorDialog from './director/DirectorDialog';
 import { projectDataKeys } from './project/projects';
 import APISettings from '../shell/settings/APISettings';
 import Icon from '../ui/Icon';
@@ -56,6 +57,7 @@ import { referenceCards } from './generation/consistency';
 import WorkflowPanel from './generation/WorkflowPanel';
 import AssetLibrary from './canvas/AssetLibrary';
 import StudioHeader, { type StudioView } from './StudioHeader';
+import { ReviewDialog } from './film/ShotReviews';
 import ShotList from './canvas/ShotList';
 import CanvasTools, { type PanelTab } from './canvas/CanvasTools';
 import SelectionActions from './canvas/SelectionActions';
@@ -81,12 +83,16 @@ function needsInitialFit(projectId: string) {
 
 export default function Studio({
   projectId,
+  reviewShot,
+  onCloseReview,
   onClose,
   onShowIntro = onClose,
   active: isActive = true,
 }: {
   /** Mount with key={projectId}: undo history and generation state belong to one project. */
   projectId: string;
+  reviewShot?: string;
+  onCloseReview?: () => void;
   /** Back to the project list. */
   onClose: () => void;
   onShowIntro?: () => void;
@@ -125,6 +131,8 @@ export default function Studio({
   const [consistencyOpen, setConsistencyOpen] = useState(false);
   const [panelTab, setPanelTab] = useState<PanelTab | null>(null);
   const [assetsOpen, setAssetsOpen] = useState(false);
+  const [backupOpen, setBackupOpen] = useState(false);
+  const [directorOpen, setDirectorOpen] = useState(false);
   const [view, setView] = useState<StudioView>('canvas');
   const [toastText, setToastText] = useState('');
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -320,6 +328,8 @@ export default function Studio({
     setSettingsOpen(false);
     setHelpOpen(false);
     setZoomOpen(false);
+    setBackupOpen(false);
+    setDirectorOpen(false);
     closePreview();
     closeExport();
     setConsistencyOpen(false);
@@ -345,24 +355,6 @@ export default function Studio({
     setZoomOpen,
   });
   cardActions.current = { openPreview, updateDuration };
-  function exportProject() {
-    const exported = {
-      ...serializeProject(projectRef.current),
-      exportedAt: new Date().toISOString(),
-    };
-    const data = JSON.stringify(
-      exported,
-      (key, value) => (/^(?:key|apiKey|authorization)$/i.test(key) ? undefined : value),
-      2,
-    );
-    const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `${project.title || 'frameout'}-项目.json`;
-    anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast('已导出项目文件：只含布局和设置，图片和视频请另外保存');
-  }
   const { selectionStyle, outside } = useSelectionLayout({
     isActive,
     desktop,
@@ -451,6 +443,7 @@ export default function Studio({
       onTool={canvas.setTool}
       onUpload={() => fileInput.current?.click()}
       onAddNote={notes.add}
+      onDirector={() => setDirectorOpen(true)}
       onTidy={tidyCanvas}
       listView={view === 'list'}
       onToggleList={() => setView(value => (value === 'list' ? 'canvas' : 'list'))}
@@ -471,6 +464,10 @@ export default function Studio({
   );
   const workflowPanel = isActive && panelTab && (
     <WorkflowPanel
+      update={update}
+      selectedCardIds={
+        canvas.selection.ids.length ? canvas.selection.ids : selected ? [selected.id] : []
+      }
       tab={panelTab}
       onTab={setPanelTab}
       onClose={() => setPanelTab(null)}
@@ -516,7 +513,7 @@ export default function Studio({
           onHelp={() => setHelpOpen(true)}
           onToggleWorkflow={() => setPanelTab(value => (value ? null : 'workflow'))}
           onSettings={() => openSettings()}
-          onExportProject={exportProject}
+          onExportProject={() => setBackupOpen(true)}
           onExportVideo={openExport}
           onPreview={() => openPreview()}
         />
@@ -526,8 +523,17 @@ export default function Studio({
               {canvasTools}
             </nav>
           )}
-          {desktop && assetsOpen && (
+          {isActive && assetsOpen && (
             <AssetLibrary
+              onComposeGrid={prompt => {
+                generation.setMode('image');
+                generation.setPrompt(prompt);
+                setAssetsOpen(false);
+                requestAnimationFrame(() => promptRef.current?.focus());
+              }}
+              sequence={project.sequence}
+              update={update}
+              importFiles={importFiles}
               cards={project.cards}
               selected={project.selected}
               onSelect={focusCard}
@@ -560,6 +566,7 @@ export default function Studio({
               </div>
               {view === 'list' && (
                 <ShotList
+                  update={update}
                   project={project}
                   onPreview={previewShot}
                   onAddShot={addToSequence}
@@ -813,6 +820,7 @@ export default function Studio({
               </div>
             </main>
             <FilmTimeline
+              onImportFiles={importFiles}
               collapsed={desktop && !timelineOpen}
               onToggle={desktop ? toggleTimeline : undefined}
               project={project}
@@ -863,6 +871,33 @@ export default function Studio({
       </div>
 
       {!desktop && workflowPanel}
+      {isActive && directorOpen && (
+        <DirectorDialog
+          project={project}
+          update={update}
+          config={generation.config}
+          cards={
+            canvas.selection.ids.length
+              ? project.cards.filter(c => canvas.selection.ids.includes(c.id))
+              : selected
+                ? [selected]
+                : []
+          }
+          note={project.notes?.find(n => n.id === notes.selected)}
+          onSettings={() => openSettings('导演对话使用此处的供应商和 API Key。')}
+          onClose={() => setDirectorOpen(false)}
+        />
+      )}
+      {isActive && backupOpen && (
+        <ProjectBackupDialog
+          title={project.title}
+          getProject={async () => {
+            await Promise.all(pendingImports.current);
+            return projectRef.current;
+          }}
+          onClose={() => setBackupOpen(false)}
+        />
+      )}
       {isActive && trimming && (
         <TrimDialog
           card={trimming}
@@ -909,6 +944,14 @@ export default function Studio({
             })
           }
           onClose={() => setConsistencyOpen(false)}
+        />
+      )}
+      {isActive && reviewShot && onCloseReview && (
+        <ReviewDialog
+          project={project}
+          update={update}
+          initialShot={reviewShot}
+          close={onCloseReview}
         />
       )}
       {isActive && exporting && (

@@ -17,6 +17,9 @@ import {
 } from 'electron';
 import { DESKTOP_CHANNELS as CHANNELS, PROVIDER_KEY_PAGES } from '@frameout/shared';
 import { createSecrets } from './secrets.ts';
+import { comfyUpscale } from './comfy-upscale.ts';
+import { subtitleRepairService } from './subtitle-repair.ts';
+import { speechService } from './speech.ts';
 import { createStorage } from './storage.ts';
 import type { ServerMessage } from './server-process.ts';
 
@@ -297,6 +300,30 @@ function externalUrl(value: unknown, message: string): URL {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  const upscaler = comfyUpscale();
+  ipcMain.handle(
+    CHANNELS.comfyUpscaleVideoInfo,
+    trusted('Untrusted media request', upscaler.checkVideo),
+  );
+  ipcMain.handle(
+    CHANNELS.comfyUpscaleVideoRun,
+    trusted('Untrusted media request', upscaler.runVideo),
+  );
+  ipcMain.handle(CHANNELS.comfyUpscaleModels, trusted('Untrusted media request', upscaler.models));
+  ipcMain.handle(CHANNELS.comfyUpscaleRun, trusted('Untrusted media request', upscaler.run));
+  ipcMain.handle(CHANNELS.comfyUpscaleStop, trusted('Untrusted media request', upscaler.stop));
+  const repair = subtitleRepairService();
+  ipcMain.handle(CHANNELS.subtitleRepairInfo, trusted('Untrusted media request', repair.check));
+  ipcMain.handle(CHANNELS.subtitleRepairRun, trusted('Untrusted media request', repair.render));
+  ipcMain.handle(CHANNELS.subtitleRepairCancel, trusted('Untrusted media request', repair.cancel));
+  app.on('will-quit', repair.cancel);
+  const speech = speechService(userData);
+  ipcMain.handle(CHANNELS.speechInfo, trusted('Untrusted speech request', speech.capabilities));
+  ipcMain.handle(CHANNELS.speechModel, trusted('Untrusted speech request', speech.chooseModel));
+  ipcMain.handle(CHANNELS.speechNarrate, trusted('Untrusted speech request', speech.synthesize));
+  ipcMain.handle(CHANNELS.speechTranscribe, trusted('Untrusted speech request', speech.transcribe));
+  ipcMain.handle(CHANNELS.speechCancel, trusted('Untrusted speech request', speech.cancel));
+  app.on('will-quit', speech.cancel);
   // Arguments arrive from the renderer untyped; storage and secrets validate them.
   ipcMain.handle(
     CHANNELS.storageRead,

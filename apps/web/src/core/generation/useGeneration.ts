@@ -23,9 +23,11 @@ import { desktopBridge } from '../../platform';
 import { CARD_CENTER } from '../canvas/canvas-camera';
 import { freeSpot, STEP_X } from '../canvas/canvas-layout';
 import { regeneration } from './regenerate';
+import { takeGroup } from '../film/shot-takes';
 import { failedImageCard, placeImageCard } from './failed-image';
 import type { EngineOutcome, EngineImageRequest, EngineVideoRequest } from './useEngineTasks';
 import { giveKey } from './engine-tasks';
+import { soundDataUrl } from '../agent/media-data';
 import {
   askNotificationPermission,
   useCompletionNotice,
@@ -61,12 +63,14 @@ type GenerationRequest = {
   mode: GenerationMode;
   config?: AIConfig;
   position?: { x: number; y: number };
-  /** Place the new card beside this one (used by "再来一张"). */
+  /** The card being regenerated: place the new take beside it and keep their history together. */
   near?: Card;
   /** Id of a failed image card the result takes the place of. */
   replace?: string;
   /** Cards linked into the card being generated from; sent instead of the project's references. */
   references?: Card[];
+  lastFrame?: Card;
+  sounds?: { card: Card; from: number; length: number }[];
   /** Notes whose words are in the prompt; the new card keeps the lines from them. */
   textIds?: string[];
   onCard?: (id: string) => void;
@@ -351,6 +355,8 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       return;
     }
     const video = Boolean(source) || (request?.mode ?? mode) === 'video';
+    const previous = request?.near ?? source;
+    const takeGroupId = previous && takeGroup(previous);
     if (!generationConfig.key) {
       needSettings('先连接一个生成服务。提示词已保留，保存后再点生成即可。');
       return;
@@ -392,6 +398,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
               referenceIds: sources.map(card => card.id),
               textIds: request?.textIds,
               replace: request?.replace,
+              takeGroupId,
               onCard: request?.onCard,
             },
             task.controller.signal,
@@ -419,8 +426,10 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
           name: text.slice(0, 18),
           prompt: text,
           kind: 'image',
+          ...(takeGroupId && { takeGroupId }),
           provider: result.provider,
           model: result.model,
+          generationConfig: preferenceOnly(generationConfig),
           size: generationConfig.imageSize,
           label: sources.length ? `AI 生成图片 · 参考 ${sources.length}` : 'AI 生成图片',
           ...(sources.length ? { referenceIds: sources.map(source => source.id) } : {}),
@@ -434,6 +443,35 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
         return;
       }
       const firstFrame = await reference(source, task.controller.signal);
+      const lastFrame = request?.lastFrame
+        ? await reference(request.lastFrame, task.controller.signal)
+        : undefined;
+      const referenceImages = request?.references ?? [];
+      const soundClips = request?.sounds ?? [];
+      const images = referenceImages.length
+        ? await Promise.all(
+            referenceImages.map(card => referenceData(card, task.controller.signal)),
+          )
+        : [];
+      const audios = soundClips.length
+        ? await Promise.all(
+            soundClips.map(({ card, from, length }) => soundDataUrl(card, from, length)),
+          )
+        : [];
+      const videoInputs = {
+        ...(request?.lastFrame ? { lastFrameId: request.lastFrame.id } : {}),
+        ...(images.length ? { referenceIds: referenceImages.map(card => card.id) } : {}),
+        ...(audios.length
+          ? {
+              soundReferences: soundClips.map(({ card, from, length }) => ({
+                cardId: card.id,
+                from,
+                length,
+              })),
+            }
+          : {}),
+        ...(request?.textIds?.length ? { textIds: request.textIds } : {}),
+      };
       if (!current(task)) return;
       if (engine) {
         const outcome = await engine.runVideo(
@@ -441,7 +479,12 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
             text,
             prompt: prompted,
             reference: firstFrame,
+            lastFrame,
+            images,
+            audios,
+            ...videoInputs,
             source,
+            takeGroupId,
             config: generationConfig,
             at: request?.position ?? position(request?.near ?? source),
             onCard: request?.onCard,
@@ -462,6 +505,8 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
         name: text.slice(0, 18) + ' · 视频',
         prompt: text,
         sourceId: source?.id ?? '',
+        ...videoInputs,
+        ...(takeGroupId && { takeGroupId }),
         src: source?.src || PENDING_MEDIA,
         kind: 'image',
         provider: generationConfig.provider,
@@ -483,6 +528,8 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       const result = await client.submitVideo({
         prompt: prompted,
         reference: firstFrame,
+        ...(lastFrame ? { lastFrame } : {}),
+        ...(images.length || audios.length ? { references: { images, audios } } : {}),
         signal: task.controller.signal,
       });
       if (mounted.current)
@@ -510,6 +557,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       if (!video && current(task)) {
         const at = request?.position ?? position(request?.near);
         const failed = failedImageCard(text, message, generationConfig, at);
+        if (takeGroupId) failed.takeGroupId = takeGroupId;
         update(draft => placeImageCard(draft, failed, request?.replace));
         request?.onCard?.(failed.id);
       }

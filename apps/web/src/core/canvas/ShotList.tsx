@@ -1,4 +1,5 @@
-import type { Card, ProjectState } from '../../types';
+import type { Card, ProjectState, UpdateProject } from '../../types';
+import ShotReviews from '../film/ShotReviews';
 import { rowPick, shotSections, type ShotRow } from './shot-list';
 import { scriptShots } from './notes';
 import { CardMedia } from './CardMedia';
@@ -6,6 +7,7 @@ import { pending, videoStatus } from './CanvasCard';
 import './ShotList.css';
 
 type Props = {
+  update: UpdateProject;
   project: ProjectState;
   onPreview: (card: Card) => void;
   /** Appends one card to the sequence. */
@@ -19,12 +21,15 @@ type Props = {
  * each shot with its image, its videos and one button to put it in the cut. It reads the same
  * cards and notes as the canvas; nothing is stored separately.
  */
-export default function ShotList({ project, onPreview, onAddShot, onLocate }: Props) {
+export default function ShotList({ project, update, onPreview, onAddShot, onLocate }: Props) {
   const sections = shotSections(project);
   const inCut = new Set(project.sequence.map(shot => shot.cardId));
   const empty = !project.cards.length && !project.notes?.length;
   return (
     <div className="fo-shot-list" aria-label="镜头列表">
+      {(project.sequence.length > 0 || !!project.reviews?.length) && (
+        <ShotReviews project={project} update={update} />
+      )}
       {empty && <p className="fo-shot-empty">还没有素材。在下方输入框生成，或回画布添加。</p>}
       {sections.map(section => (
         <section key={section.id} aria-label={section.title}>

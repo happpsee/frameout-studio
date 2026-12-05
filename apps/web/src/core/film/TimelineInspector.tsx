@@ -1,4 +1,5 @@
 import type { Card, FilmMusic, Shot, SoundClip } from '../../types';
+import type { ReactNode } from 'react';
 import Icon from '../../ui/Icon';
 import { useStillSpans } from './timeline-media';
 
@@ -70,6 +71,7 @@ export function ShotInspector({
   count,
   start,
   actions,
+  children,
 }: {
   shot: Shot;
   card: Card;
@@ -77,6 +79,7 @@ export function ShotInspector({
   count: number;
   start: number;
   actions: ShotActions;
+  children?: ReactNode;
 }) {
   const from = shot.from ?? 0;
   const volume = shot.volume ?? 1;
@@ -86,6 +89,7 @@ export function ShotInspector({
         镜头 {number} · {card.name}
       </strong>
       <span className="fo-inspector-note">在成片第 {round(start)} 秒</span>
+      {children}
       <NumberField
         label="时长"
         value={shot.duration}

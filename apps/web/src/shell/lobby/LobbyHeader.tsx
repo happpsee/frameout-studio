@@ -2,6 +2,7 @@ import type { RefObject } from 'react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import Icon from '../../ui/Icon';
 import ThemeToggle from '../misc/ThemeToggle';
+import RestoreProjectButton from './RestoreProjectButton';
 import { isApplePlatform } from './format';
 
 interface LobbyHeaderProps {
@@ -9,6 +10,7 @@ interface LobbyHeaderProps {
   onQueryChange: (query: string) => void;
   searchRef: RefObject<HTMLInputElement | null>;
   deletedCount: number;
+  onOpenProject: (id: string) => void;
   onShowIntro: () => void;
   onShowTrash: () => void;
 }
@@ -35,6 +37,7 @@ export default function LobbyHeader({
   onQueryChange,
   searchRef,
   deletedCount,
+  onOpenProject,
   onShowIntro,
   onShowTrash,
 }: LobbyHeaderProps) {
@@ -73,6 +76,7 @@ export default function LobbyHeader({
         {!query && <kbd aria-hidden="true">{shortcut}</kbd>}
       </div>
       <nav className="fo-lobby-actions" aria-label="大厅操作">
+        <RestoreProjectButton onOpenProject={onOpenProject} />
         <button type="button" className="fo-text-button fo-lobby-intro" onClick={onShowIntro}>
           产品介绍
         </button>
