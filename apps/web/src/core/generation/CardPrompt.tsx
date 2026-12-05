@@ -1,12 +1,12 @@
-import CastHint from '../world/CastHint';
-import type { ProjectWorld } from '../world/cast';
+import CastHint, { useCastPlan } from '../world/CastHint';
+import { pictureRoom, type ProjectWorld } from '../world/cast';
 import { msg } from '../../i18n';
 import { useState } from 'react';
-import type { Card, Note } from '../../types';
+import type { AIConfig, Card, Note } from '../../types';
 import Icon from '../../ui/Icon';
 import type { CardPromptPlan, PromptAction } from './card-prompt';
 import ReferenceStrip from './ReferenceStrip';
-import { formatYuan } from './pricing';
+import { formatYuan, quote } from './pricing';
 import { mentionNames } from './mentions';
 import { useMentions } from './MentionMenu';
 import './CardPrompt.css';
@@ -22,8 +22,8 @@ type Props = {
   references: { cards: Card[]; global: number; editable: boolean };
   /** Notes linked into the card: their words go before what is typed here. */
   texts: Note[];
-  /** About what each kind of generation would cost now, or null when unknown. */
-  prices: { image: number | null; video: number | null };
+  /** The generation settings: what a run would cost depends on them. */
+  config: AIConfig;
   onReorder: (ids: string[]) => void;
   onUnlink: (id: string) => void;
   toast: (message: string) => void;
@@ -49,8 +49,14 @@ export default function CardPrompt(props: Props) {
     else props.onRun(action, text.trim());
   };
   const primary = plan.actions[0];
+  // The hint and the price are for "生成图片": the card's video uses it as a first frame.
+  const base = props.references.cards.length;
+  const room = pictureRoom({ provider: props.config.provider, video: false, base });
+  const cast = useCastPlan(text, props.world, room);
   const price = (action: PromptAction) =>
-    action.kind === 'image' ? props.prices.image : props.prices.video;
+    action.kind === 'image'
+      ? quote(props.config, 'image', base + (cast?.plan.picked.length ?? 0))
+      : quote(props.config, 'video');
   return (
     <form
       // Typing and selecting text here must not drag the card or pan the canvas.
@@ -111,7 +117,7 @@ export default function CardPrompt(props: Props) {
         />
         {mentions.menu}
       </div>
-      <CastHint text={text} world={props.world} />
+      <CastHint cast={cast} room={room} />
       <div className="fo-card-prompt-actions">
         <span
           title={msg(

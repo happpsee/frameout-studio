@@ -8,6 +8,7 @@ import type {
   EngineVideoRequest,
 } from '../generation/useEngineTasks';
 import { formatYuan, quote } from '../generation/pricing';
+import { pictureRoom, prepareCast, type CastRequest } from '../world/cast';
 import { AgentCommandError } from './agent-bridge';
 import { cardDataUrl, soundDataUrl } from './media-data';
 
@@ -82,6 +83,37 @@ function spot(project: ProjectState, args: Record<string, unknown>, near?: Card)
   return freeSpot(project.cards, start);
 }
 
+/**
+ * The project's cast the prompt names, as the studio sends it: their notes in the prompt and
+ * their sheet pictures after `base` references, encoded and released here.
+ */
+async function castFor(
+  deps: GenerateDeps,
+  prompt: string,
+  base: number,
+  o: { video: boolean; firstFrame?: boolean },
+) {
+  const cast = await prepareCast({
+    text: prompt,
+    world: deps.project.world,
+    room: pictureRoom({ provider: deps.config.provider, base, ...o }),
+  });
+  try {
+    const pictures = await Promise.all(cast.cards.map(card => encodeReference(card)));
+    return { cast, pictures };
+  } finally {
+    cast.release();
+  }
+}
+/** What the agent is told of the cast it brought in. */
+const castNote = (cast: CastRequest) =>
+  cast.hits.length
+    ? {
+        cast: cast.hits.map(hit => hit.asset.name),
+        castPictures: cast.plan.picked.length,
+      }
+    : {};
+
 /** Starts a generation and answers at once with the new card; the agent waits with wait_card. */
 function start(
   deps: GenerateDeps,
@@ -114,31 +146,33 @@ export async function generateImage(deps: GenerateDeps, args: Record<string, unk
     ...deps.config,
     ...(typeof args.size === 'string' ? { imageSize: args.size } : {}),
   };
-  const price = quote(config, 'image', references.length);
+  const { cast, pictures } = await castFor(deps, prompt, references.length, { video: false });
+  const sent = references.length + pictures.length;
+  const price = quote(config, 'image', sent);
   if (args.dryRun)
     return {
       estimatedYuan: price,
+      ...castNote(cast),
       note: msg('只报价，未生成', 'Estimate only. No generation was submitted.'),
     };
   const engine = ready(deps);
-  const encoded = await Promise.all(references.map(card => encodeReference(card)));
+  const encoded = [
+    ...(await Promise.all(references.map(card => encodeReference(card)))),
+    ...pictures,
+  ];
   const cardId = start(
     deps,
     onCard =>
       engine.run(
         {
           text: prompt,
-          prompt,
+          prompt: cast.prompt(prompt, references.length + 1),
           references: encoded,
           config,
           at: spot(deps.project, args, references[0]),
-          label: references.length
-            ? msg(
-                `AI 生成图片 · 参考 ${references.length}`,
-                `AI-generated image · ${references.length} references`,
-              )
-            : msg('AI 生成图片', 'AI-generated image'),
+          label: sent ? `AI 生成图片 · 参考 ${sent}` : 'AI 生成图片',
           ...(references.length ? { referenceIds: references.map(card => card.id) } : {}),
+          ...cast.record,
           onCard,
         },
         new AbortController().signal,
@@ -151,7 +185,7 @@ export async function generateImage(deps: GenerateDeps, args: Record<string, unk
       `Claude started image generation${price !== null ? ` (about ${formatYuan(price)})` : ''}.`,
     ),
   );
-  return { cardId, estimatedYuan: price };
+  return { cardId, estimatedYuan: price, ...castNote(cast) };
 }
 
 /**
@@ -184,15 +218,20 @@ export async function generateVideo(deps: GenerateDeps, args: Record<string, unk
     ...(typeof args.resolution === 'string' ? { resolution: args.resolution } : {}),
   };
   const price = quote(config, 'video');
+  const { cast, pictures } = await castFor(deps, prompt, images.length, {
+    video: true,
+    firstFrame: Boolean(first),
+  });
   if (args.dryRun)
     return {
       estimatedYuan: price,
+      ...castNote(cast),
       note: msg('只报价，未生成', 'Estimate only. No generation was submitted.'),
     };
   const engine = ready(deps);
   const reference = first ? await cardDataUrl(first) : undefined;
   const lastFrame = last ? await cardDataUrl(last) : undefined;
-  const encoded = await Promise.all(images.map(card => encodeReference(card)));
+  const encoded = [...(await Promise.all(images.map(card => encodeReference(card)))), ...pictures];
   const audios = await Promise.all(
     sounds.map(item => soundDataUrl(item.card, item.from, item.length)),
   );
@@ -202,7 +241,7 @@ export async function generateVideo(deps: GenerateDeps, args: Record<string, unk
       engine.runVideo(
         {
           text: prompt,
-          prompt,
+          prompt: cast.prompt(prompt, images.length + 1),
           reference,
           lastFrame,
           lastFrameId: last?.id,
@@ -214,6 +253,7 @@ export async function generateVideo(deps: GenerateDeps, args: Record<string, unk
           images: encoded,
           audios,
           referenceIds: images.map(card => card.id),
+          ...cast.record,
           source: first,
           config,
           at: spot(deps.project, args, first ?? images[0]),
@@ -229,7 +269,7 @@ export async function generateVideo(deps: GenerateDeps, args: Record<string, unk
       `Claude started video generation${price !== null ? ` (about ${formatYuan(price)})` : ''}.`,
     ),
   );
-  return { cardId, estimatedYuan: price };
+  return { cardId, estimatedYuan: price, ...castNote(cast) };
 }
 
 /** card_status: whether a generation has finished, failed or is still running. */

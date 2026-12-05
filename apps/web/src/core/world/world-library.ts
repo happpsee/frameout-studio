@@ -125,42 +125,84 @@ export function cleanLibrary(raw: unknown): WorldLibrary {
 let library: WorldLibrary | null = null;
 let loading: Promise<WorldLibrary> | null = null;
 const listeners = new Set<() => void>();
+const DAMAGED_KEY = `${WORLDS_KEY}-damaged`;
+
+/** What is saved now. A copy that cannot be read is kept aside, never silently written over. */
+function readSaved(): WorldLibrary {
+  const raw = readStoredValue(WORLDS_KEY);
+  if (!raw) return { worlds: [], assets: [] };
+  try {
+    return cleanLibrary(JSON.parse(raw));
+  } catch {
+    if (!readStoredValue(DAMAGED_KEY)) void writeStoredValue(DAMAGED_KEY, raw);
+    return { worlds: [], assets: [] };
+  }
+}
+
+function settle(next: WorldLibrary) {
+  library = next;
+  listeners.forEach(listener => listener());
+  return next;
+}
 
 export function loadLibrary(): Promise<WorldLibrary> {
   if (library) return Promise.resolve(library);
-  loading ??= loadDesktopKeys([WORLDS_KEY]).then(() => {
-    let parsed: unknown = null;
-    try {
-      parsed = JSON.parse(readStoredValue(WORLDS_KEY) || 'null');
-    } catch {
-      /* A damaged index reads as empty; the next save replaces it. */
-    }
-    library = cleanLibrary(parsed);
-    listeners.forEach(listener => listener());
-    return library;
-  });
+  loading ??= loadDesktopKeys([WORLDS_KEY, DAMAGED_KEY]).then(
+    () => settle(readSaved()),
+    (error: unknown) => {
+      // Try again next time rather than staying stuck on one failed read.
+      loading = null;
+      throw error;
+    },
+  );
   return loading;
 }
+
+let problem = '';
+/** The last change that could not be saved, for the world page to say until it is dismissed. */
+export const problemSnapshot = () => problem;
+export function reportProblem(error?: unknown) {
+  problem =
+    error instanceof Error && error.message
+      ? msg(`没能保存：${error.message}`, `Could not save: ${error.message}`)
+      : error === undefined
+        ? ''
+        : msg('没能保存到世界观', 'Could not save to the world');
+  listeners.forEach(listener => listener());
+}
+/** Runs a change from a screen; a failure is said on the world page instead of being lost. */
+export const attempt = (change: Promise<unknown>) => void change.catch(reportProblem);
 
 /** For React's useSyncExternalStore: null until loaded. */
 export const librarySnapshot = () => library;
 export function subscribeLibrary(listener: () => void) {
   listeners.add(listener);
-  void loadLibrary();
+  void loadLibrary().catch(() => {});
   return () => void listeners.delete(listener);
 }
 
+// Another tab changed the library: show what it saved.
+if (typeof window !== 'undefined')
+  window.addEventListener('storage', event => {
+    if (event.key === WORLDS_KEY && library) settle(readSaved());
+  });
+
 let lastWrite = Promise.resolve();
-/** Applies a change and saves it; changes are saved one after another, in order. */
+/**
+ * Applies a change to what is saved now and saves it. Changes go one after another, across tabs
+ * too, so two windows editing at once both keep their changes.
+ */
 export function editLibrary(change: (draft: WorldLibrary) => void): Promise<WorldLibrary> {
-  const write = lastWrite.then(async () => {
-    const draft = structuredClone(await loadLibrary());
+  async function commit() {
+    await loadLibrary();
+    const draft = readSaved();
     change(draft);
     await writeStoredValue(WORLDS_KEY, JSON.stringify(draft));
-    library = draft;
-    listeners.forEach(listener => listener());
-    return draft;
-  });
+    return settle(draft);
+  }
+  const write = lastWrite.then(async () =>
+    navigator.locks ? await navigator.locks.request(WORLDS_KEY, commit) : await commit(),
+  );
   lastWrite = write.then(
     () => {},
     () => {},

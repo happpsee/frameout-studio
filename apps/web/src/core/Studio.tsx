@@ -22,7 +22,7 @@ import { nextRole } from './generation/consistency';
 import { thumbnails, wantsOriginal } from './canvas/thumbnails';
 import { CanvasNote } from './canvas/CanvasNote';
 import CardPrompt from './generation/CardPrompt';
-import { formatYuan, projectCost, quote, totalCost } from './generation/pricing';
+import { formatYuan, projectCost, totalCost } from './generation/pricing';
 import { mentionNames, resolveMentions } from './generation/mentions';
 import { useOpenPrompts } from './generation/useOpenPrompts';
 import { cardPrompt, type PromptAction } from './generation/card-prompt';
@@ -525,7 +525,7 @@ export default function Studio({
           onExportVideo={openExport}
           onPreview={() => openPreview()}
         />
-        <CastStrip project={project} update={update} />
+        <CastStrip projectId={projectId} project={project} update={update} />
         <div className="fo-workspace-body">
           {desktop && (
             <nav className="fo-desktop-rail" aria-label={t('工作台工具')}>
@@ -678,14 +678,7 @@ export default function Studio({
                             world={project.world}
                             references={sentReferences(card, project)}
                             texts={linkedTexts(card, project.notes)}
-                            prices={{
-                              image: quote(
-                                generation.config,
-                                'image',
-                                sentReferences(card, project).cards.length,
-                              ),
-                              video: quote(generation.config, 'video'),
-                            }}
+                            config={generation.config}
                             onReorder={ids =>
                               update(draft => reorderReferences(draft, card.id, ids))
                             }

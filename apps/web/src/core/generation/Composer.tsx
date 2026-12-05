@@ -1,5 +1,6 @@
-import CastHint from '../world/CastHint';
-import type { ProjectWorld } from '../world/cast';
+import CastHint, { useCastPlan } from '../world/CastHint';
+import { pictureRoom, type ProjectWorld } from '../world/cast';
+import { supportsReferences } from './consistency';
 import { msg } from '../../i18n';
 import type { RefObject } from 'react';
 import type { Card, GenerationMode } from '../../types';
@@ -48,7 +49,12 @@ export default function Composer({
   const desktop = isDesktop();
   const { config, mode } = generation;
   const model = mode === 'video' ? config.videoModel : config.imageModel;
-  const price = quote(config, mode === 'video' ? 'video' : 'image', references.length);
+  const video = mode === 'video';
+  // What generate() sends: the project's references go with images only, where they are taken.
+  const base = !video && supportsReferences(config.provider) ? references.length : 0;
+  const room = pictureRoom({ provider: config.provider, video, base });
+  const cast = useCastPlan(generation.prompt, world, room);
+  const price = quote(config, video ? 'video' : 'image', base + (cast?.plan.picked.length ?? 0));
   return (
     <form
       ref={formRef}
@@ -102,7 +108,7 @@ export default function Composer({
           }
         }}
       />
-      <CastHint text={generation.prompt} world={world} />
+      <CastHint cast={cast} room={room} video={video} />
       {desktop && (
         <DesktopGenerationSettings
           config={config}

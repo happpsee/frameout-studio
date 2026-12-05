@@ -1,5 +1,5 @@
 // 存入世界观: keeps a card's picture in a world, as a new character, prop, scene or style, or as a
-// new look of one it already has, and puts it in this part's cast.
+// new look of one it already has, and puts it in this part's cast when the part is of that world.
 import { useState } from 'react';
 import { msg } from '../../i18n';
 import type { Card, ProjectState, UpdateProject } from '../../types';
@@ -53,15 +53,24 @@ export default function SaveToWorld({ card, project, update, toast, onClose }: P
         assetId = asset.id;
         lookId = asset.looks[0].id;
       }
-      // Saved from this part: it is in this part's cast, and the part belongs to that world.
-      update(draft => {
-        if (draft.world?.id !== world) draft.world = { id: world, cast: [] };
-        draft.world.cast = [
-          ...draft.world.cast.filter(entry => entry.assetId !== assetId),
-          { assetId, lookId },
-        ];
-      });
-      toast(msg('已存入世界观，并加进本集演员表', 'Saved to the world and added to this cast'));
+      // A part of no world joins this one; a part of another world keeps its world and cast.
+      const joins = !project.world || project.world.id === world;
+      if (joins)
+        update(draft => {
+          draft.world ??= { id: world, cast: [] };
+          draft.world.cast = [
+            ...draft.world.cast.filter(entry => entry.assetId !== assetId),
+            { assetId, lookId },
+          ];
+        });
+      toast(
+        joins
+          ? msg('已存入世界观，并加进本集演员表', 'Saved to the world and added to this cast')
+          : msg(
+              '已存入世界观；这一集属于另一个世界观，演员表没有变',
+              'Saved to the world. This part belongs to another world, so its cast is unchanged.',
+            ),
+      );
       onClose();
     } catch (error) {
       toast(error instanceof Error ? error.message : msg('没能存入世界观', 'Could not save'));
@@ -78,7 +87,13 @@ export default function SaveToWorld({ card, project, update, toast, onClose }: P
       </header>
       <label>
         <span>{msg('世界观', 'World')}</span>
-        <select value={worldId} onChange={event => setWorldId(event.target.value)}>
+        <select
+          value={worldId}
+          onChange={event => {
+            setWorldId(event.target.value);
+            setTarget('');
+          }}
+        >
           {worlds.map(world => (
             <option key={world.id} value={world.id}>
               {world.name}
@@ -95,7 +110,13 @@ export default function SaveToWorld({ card, project, update, toast, onClose }: P
       )}
       <label>
         <span>{msg('存为', 'Save as')}</span>
-        <select value={kind} onChange={event => setKind(event.target.value as AssetKind)}>
+        <select
+          value={kind}
+          onChange={event => {
+            setKind(event.target.value as AssetKind);
+            setTarget('');
+          }}
+        >
           {ASSET_KINDS.map(item => (
             <option key={item} value={item}>
               {kindLabel(item)}

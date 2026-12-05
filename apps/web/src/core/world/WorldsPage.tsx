@@ -6,7 +6,7 @@ import Icon from '../../ui/Icon';
 import { createProject } from '../project/projects';
 import AssetDetail from './AssetDetail';
 import { useMediaUrl } from './useMediaUrl';
-import { useWorldLibrary } from './useWorldLibrary';
+import { useLibraryProblem, useWorldLibrary } from './useWorldLibrary';
 import {
   ASSET_KINDS,
   createAsset,
@@ -16,6 +16,8 @@ import {
   type AssetKind,
   type World,
   type WorldAsset,
+  attempt,
+  reportProblem,
 } from './world-library';
 import { worldProjects, type WorldProject } from './world-projects';
 import './worlds.css';
@@ -53,7 +55,7 @@ function NewWorld({ onCreated }: { onCreated: (world: World) => void }) {
       className="fo-world-new"
       onSubmit={event => {
         event.preventDefault();
-        if (name.trim()) void createWorld(name).then(world => (setName(''), onCreated(world)));
+        if (name.trim()) attempt(createWorld(name).then(world => (setName(''), onCreated(world))));
       }}
     >
       <input
@@ -84,7 +86,12 @@ function Episodes({
       `${world.name} · 第 ${projects.length + 1} 集`,
       `${world.name} · Part ${projects.length + 1}`,
     );
-    onOpenProject(createProject(title, { id: world.id, cast: [] }).id);
+    // The next part starts with the cast of the latest one: a series mostly keeps its people.
+    const latest = projects.reduce<WorldProject | undefined>(
+      (last, item) => (!last || item.updatedAt > last.updatedAt ? item : last),
+      undefined,
+    );
+    onOpenProject(createProject(title, { id: world.id, cast: latest?.cast ?? [] }).id);
   };
   return (
     <div
@@ -103,6 +110,20 @@ function Episodes({
   );
 }
 
+/** A change that could not be saved, until dismissed. */
+function Problem() {
+  const problem = useLibraryProblem();
+  if (!problem) return null;
+  return (
+    <p className="fo-worlds-problem" role="alert">
+      {problem}
+      <button type="button" aria-label={msg('知道了', 'Dismiss')} onClick={() => reportProblem()}>
+        <Icon name="x" />
+      </button>
+    </p>
+  );
+}
+
 export default function WorldsPage({ onOpenProject }: { onOpenProject: (id: string) => void }) {
   const library = useWorldLibrary();
   const [worldId, setWorldId] = useState<string>();
@@ -112,7 +133,7 @@ export default function WorldsPage({ onOpenProject }: { onOpenProject: (id: stri
   const upload = useRef<HTMLInputElement>(null);
   const world = library?.worlds.find(item => item.id === worldId) ?? library?.worlds[0];
   useEffect(() => {
-    if (world) void worldProjects(world.id).then(setProjects, () => setProjects([]));
+    if (world) attempt(worldProjects(world.id).then(setProjects, () => setProjects([])));
   }, [world, library]);
   if (!library) return <main className="fo-worlds" aria-busy="true" />;
   const assets = library.assets.filter(asset => asset.worldId === world?.id);
@@ -120,6 +141,7 @@ export default function WorldsPage({ onOpenProject }: { onOpenProject: (id: stri
   const asset = shown.find(item => item.id === assetId) ?? shown[0];
   return (
     <main className="fo-worlds">
+      <Problem />
       <aside className="fo-worlds-list" aria-label={msg('世界观', 'Worlds')}>
         {library.worlds.map(item => (
           <button
@@ -162,7 +184,7 @@ export default function WorldsPage({ onOpenProject }: { onOpenProject: (id: stri
               className="fo-world-title"
               aria-label={msg('世界观名字', 'World name')}
               defaultValue={world.name}
-              onBlur={event => void updateWorld(world.id, { name: event.target.value })}
+              onBlur={event => attempt(updateWorld(world.id, { name: event.target.value }))}
             />
             <Episodes world={world} projects={projects} onOpenProject={onOpenProject} />
           </header>
@@ -177,7 +199,7 @@ export default function WorldsPage({ onOpenProject }: { onOpenProject: (id: stri
               key={world.id}
               rows={2}
               defaultValue={world.setting}
-              onBlur={event => void updateWorld(world.id, { setting: event.target.value })}
+              onBlur={event => attempt(updateWorld(world.id, { setting: event.target.value }))}
             />
           </label>
           <div className="fo-world-kinds" role="tablist">
@@ -225,8 +247,10 @@ export default function WorldsPage({ onOpenProject }: { onOpenProject: (id: stri
                   const file = event.target.files?.[0];
                   event.target.value = '';
                   if (file)
-                    void createAsset(world.id, kind, file.name.replace(/\.[^.]+$/, ''), file).then(
-                      created => setAssetId(created.id),
+                    attempt(
+                      createAsset(world.id, kind, file.name.replace(/\.[^.]+$/, ''), file).then(
+                        created => setAssetId(created.id),
+                      ),
                     );
                 }}
               />

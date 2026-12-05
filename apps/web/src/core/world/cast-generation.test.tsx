@@ -89,9 +89,11 @@ it('sends the sheet and description of the cast a shot names, and records them o
   });
   await act(() => hook.result.current.generate());
   const sent = client.generateImage.mock.calls[0][0];
-  expect(sent.references).toEqual(['data:image/jpeg;base64,cast:dumbledore:old:0']);
+  expect(sent.references).toEqual(['data:image/jpeg;base64,cast:media-front']);
   expect(sent.prompt).toContain('邓布利多：银白长须');
   expect(sent.prompt).toContain('世界设定：魔法世界');
+  // The model is told whose picture it is.
+  expect(sent.prompt).toContain('参考图 1：邓布利多的正面');
   const card = project.cards.at(-1)!;
   expect(card.cast).toEqual([{ assetId: 'dumbledore', lookId: 'old' }]);
   // The sheet is not a card on the canvas: no reference line points at it.

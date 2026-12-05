@@ -3,6 +3,8 @@ import { cardLinks, linkLabel } from '../canvas/card-links';
 import { textLinks } from '../canvas/text-links';
 import { filmLength, soundAt } from '../film/sound-clips';
 import { estimateCost, projectCost, totalCost } from '../generation/pricing';
+import { castMembers } from '../world/cast';
+import type { WorldLibrary } from '../world/world-library';
 
 const short = (text: string | undefined, length = 160) =>
   text && text.length > length ? `${text.slice(0, length)}…` : text;
@@ -26,13 +28,42 @@ function cardSummary(card: Card) {
 }
 
 /**
+ * The world the project belongs to and its cast. A prompt that names a cast member (or "@name"
+ * of another asset of the world) brings in their notes and sheet pictures on its own.
+ */
+function worldSummary(project: ProjectState, library?: WorldLibrary) {
+  const world = library?.worlds.find(item => item.id === project.world?.id);
+  if (!world || !library) return {};
+  const members = castMembers(project.world, library);
+  const inCast = new Set(members.map(hit => hit.asset.id));
+  return {
+    world: {
+      name: world.name,
+      setting: short(world.setting, 1000),
+      cast: members.map(({ asset, look }) => ({
+        name: asset.name,
+        kind: asset.kind,
+        ...(asset.aliases.length ? { aliases: asset.aliases } : {}),
+        look: look.name,
+        description: short([asset.description, look.description].filter(Boolean).join('；')),
+        sheetPictures: look.images.length,
+      })),
+      others: library.assets
+        .filter(asset => asset.worldId === world.id && !inCast.has(asset.id))
+        .map(asset => '@' + asset.name),
+    },
+  };
+}
+
+/**
  * What an agent sees of the open project: cards, the lines between them, notes, the film and
  * its sound track, and what has been spent. Ids are what the other tools take.
  */
-export function projectSummary(project: ProjectState) {
+export function projectSummary(project: ProjectState, library?: WorldLibrary) {
   const { cards } = project;
   return {
     title: project.title,
+    ...worldSummary(project, library),
     cards: cards.map(cardSummary),
     lines: [
       ...cardLinks(cards).map(link => ({

@@ -15,6 +15,7 @@ import {
   type AssetKind,
   type AssetLook,
   type WorldAsset,
+  attempt,
 } from './world-library';
 import { assetUsage, type WorldProject } from './world-projects';
 import { useMediaUrl } from './useMediaUrl';
@@ -48,7 +49,7 @@ function LookSheet(props: {
   const [pending, setPending] = useState<{ view: string; file: File } | null>(null);
   const others = look.images.filter(image => !SHEET_VIEWS.includes(image.view));
   const put = (target: string, file: File) =>
-    void setLookImage(asset.id, look.id, target, file).then(() => setPending(null));
+    attempt(setLookImage(asset.id, look.id, target, file).then(() => setPending(null)));
   return (
     <>
       <div className="fo-world-sheet">
@@ -133,12 +134,14 @@ export default function AssetDetail({
         <input
           className="fo-world-name"
           aria-label={msg('名字', 'Name')}
-          {...field(asset.name, name => void updateAsset(asset.id, { name }))}
+          {...field(asset.name, name => attempt(updateAsset(asset.id, { name })))}
         />
         <select
           aria-label={msg('类别', 'Kind')}
           value={asset.kind}
-          onChange={event => void updateAsset(asset.id, { kind: event.target.value as AssetKind })}
+          onChange={event =>
+            attempt(updateAsset(asset.id, { kind: event.target.value as AssetKind }))
+          }
         >
           {ASSET_KINDS.map(kind => (
             <option key={kind} value={kind}>
@@ -152,9 +155,8 @@ export default function AssetDetail({
           {msg('别名（写镜头时用这些名字也能认出来，用逗号隔开）', 'Other names (comma-separated)')}
         </span>
         <input
-          {...field(
-            asset.aliases.join('，'),
-            value => void updateAsset(asset.id, { aliases: value.split(/[,，、]/) }),
+          {...field(asset.aliases.join('，'), value =>
+            attempt(updateAsset(asset.id, { aliases: value.split(/[,，、]/) })),
           )}
         />
       </label>
@@ -174,7 +176,7 @@ export default function AssetDetail({
           type="button"
           className="fo-world-add-look"
           onClick={() =>
-            void addLook(asset.id, msg('新造型', 'New look')).then(added => setLookId(added.id))
+            attempt(addLook(asset.id, msg('新造型', 'New look')).then(added => setLookId(added.id)))
           }
         >
           + {msg('造型', 'Look')}
@@ -184,7 +186,7 @@ export default function AssetDetail({
         <span>{msg('造型名', 'Look name')}</span>
         <input
           key={look.id}
-          {...field(look.name, name => void updateLook(asset.id, look.id, { name }))}
+          {...field(look.name, name => attempt(updateLook(asset.id, look.id, { name })))}
         />
       </label>
       <LookSheet asset={asset} look={look} affected={lookShots.length} shots={lookShots} />
@@ -193,9 +195,8 @@ export default function AssetDetail({
           <span>{msg('设定（每次生成都会带上）', 'Description (sent with every shot)')}</span>
           <textarea
             rows={4}
-            {...field(
-              asset.description,
-              description => void updateAsset(asset.id, { description }),
+            {...field(asset.description, description =>
+              attempt(updateAsset(asset.id, { description })),
             )}
           />
         </label>
@@ -204,9 +205,8 @@ export default function AssetDetail({
           <textarea
             key={look.id}
             rows={4}
-            {...field(
-              look.description,
-              description => void updateLook(asset.id, look.id, { description }),
+            {...field(look.description, description =>
+              attempt(updateLook(asset.id, look.id, { description })),
             )}
           />
         </label>
@@ -230,8 +230,16 @@ export default function AssetDetail({
         type="button"
         className="fo-world-remove"
         onClick={() => {
-          if (window.confirm(msg(`从世界观里删掉「${asset.name}」？`, `Delete “${asset.name}”?`)))
-            void removeAsset(asset.id).then(onRemoved);
+          const sure = usage.length
+            ? msg(
+                `「${asset.name}」用在 ${usage.length} 集里。删掉后，它的设定图和造型都会删除，这些集里写它的名字也不再带上设定；已经生成的画面不受影响。确定删除？`,
+                `“${asset.name}” is used in ${usage.length} parts. Deleting it removes its pictures and looks, and naming it there no longer brings them in. What was already generated stays. Delete?`,
+              )
+            : msg(
+                `删掉「${asset.name}」和它的设定图？`,
+                `Delete “${asset.name}” and its pictures?`,
+              );
+          if (window.confirm(sure)) attempt(removeAsset(asset.id).then(onRemoved));
         }}
       >
         <Icon name="trash" /> {msg('删除', 'Delete')}

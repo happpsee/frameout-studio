@@ -323,3 +323,28 @@
     grid-template-columns: 1fr;
   }
 }
+/* A change that could not be saved, until dismissed. */
+.fo-worlds .fo-worlds-problem {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  z-index: 50;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 10px 10px 16px;
+  font-size: var(--fo-t-sm);
+  color: var(--fo-text-1);
+  background: var(--fo-raised);
+  border: 1px solid var(--fo-warn-line);
+  border-radius: var(--fo-radius-m);
+}
+.fo-worlds .fo-worlds-problem button {
+  display: grid;
+  place-items: center;
+  padding: 2px;
+  color: var(--fo-text-faint);
+  background: transparent;
+}

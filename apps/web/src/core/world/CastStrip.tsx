@@ -22,17 +22,39 @@ export function Face({ hit, size = 24 }: { hit: CastHit; size?: number }) {
   );
 }
 
+// Projects whose owner said they are not part of any world: the strip stays out of their way.
+const DECLINED_KEY = 'frameout-no-world-v1';
+function declined(): string[] {
+  try {
+    const ids: unknown = JSON.parse(localStorage.getItem(DECLINED_KEY) || '[]');
+    return Array.isArray(ids) ? ids.filter(id => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+function decline(projectId: string) {
+  try {
+    localStorage.setItem(DECLINED_KEY, JSON.stringify([...declined(), projectId].slice(-200)));
+  } catch {
+    /* Without storage it only stays hidden until the studio is opened again. */
+  }
+}
+
 export default function CastStrip({
+  projectId,
   project,
   update,
 }: {
+  projectId: string;
   project: ProjectState;
   update: UpdateProject;
 }) {
   const library = useWorldLibrary();
   const [adding, setAdding] = useState(false);
+  const [hidden, setHidden] = useState(() => declined().includes(projectId));
   if (!library?.worlds.length) return null;
   const world = library.worlds.find(item => item.id === project.world?.id);
+  if (!world && hidden) return null;
   if (!world)
     return (
       <div className="fo-cast-strip" role="region" aria-label={msg('世界观', 'World')}>
@@ -54,6 +76,16 @@ export default function CastStrip({
             ))}
           </select>
         </label>
+        <button
+          type="button"
+          className="fo-cast-decline"
+          onClick={() => {
+            decline(projectId);
+            setHidden(true);
+          }}
+        >
+          {msg('不用，这是单独的短片', 'No, this one stands alone')}
+        </button>
       </div>
     );
   const members = castMembers(project.world, library);

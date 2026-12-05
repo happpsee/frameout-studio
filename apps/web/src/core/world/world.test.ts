@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest';
 import { initialState, restoreProject, serializeProject } from '../project/project';
-import { castInText, withCast } from './cast';
+import { castInText, planPictures, withCast } from './cast';
 import {
   addLook,
   createAsset,
@@ -93,6 +93,26 @@ it('finds the cast a shot names, by name or alias, in the look this episode uses
   // A name outside the cast without @ is left alone.
   expect(castInText('赫敏在看书', world, library())).toEqual([]);
   expect(withCast('镜头', hits.slice(0, 1))).toContain('邓布利多（老年）：邓布利多的设定');
+});
+
+it('reads Latin names as whole words, and gives everyone named a picture before anyone gets two', () => {
+  const data = library();
+  data.assets[1].name = 'Tom';
+  for (const asset of data.assets)
+    for (const look of asset.looks)
+      look.images = ['正面', '侧面', '背面'].map(view => ({ mediaId: `${look.id}-${view}`, view }));
+  const world = { id: 'hp', cast: [{ assetId: 'harry', lookId: 'harry-old' }] };
+  expect(castInText('a tomato on the table', world, data)).toEqual([]);
+  expect(castInText('TOM walks in', world, data).map(hit => hit.asset.id)).toEqual(['harry']);
+  const hits = castInText('@邓布利多看着@赫敏，Tom 走进来', world, data);
+  const plan = planPictures(hits, 4);
+  expect(plan.picked.map(item => `${item.hit.asset.id}:${item.view}`)).toEqual([
+    'dumbledore:正面',
+    'hermione:正面',
+    'harry:正面',
+    'dumbledore:侧面',
+  ]);
+  expect(planPictures(hits, 2).without.map(hit => hit.asset.id)).toEqual(['harry']);
 });
 
 it('keeps the project’s world and what each card was made with through save and load', () => {

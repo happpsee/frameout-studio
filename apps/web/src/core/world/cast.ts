@@ -1,10 +1,18 @@
 // A project's place in a world: which world it belongs to, and its cast (the characters, props,
 // scenes and styles this episode uses, each in one look). Writing a shot that names a cast member
 // brings in that member's pictures and description, so the user never picks references by hand.
+import { PROVIDER_CAPABILITIES } from '@frameout/shared';
 import { msg } from '../../i18n';
-import type { Card } from '../../types';
+import type { Card, Provider } from '../../types';
+import { REFERENCE_ROLES } from '../generation/consistency';
 import { getMedia } from '../project/media-store';
-import { loadLibrary, type AssetLook, type WorldAsset, type WorldLibrary } from './world-library';
+import {
+  loadLibrary,
+  SHEET_VIEWS,
+  type AssetLook,
+  type WorldAsset,
+  type WorldLibrary,
+} from './world-library';
 
 export interface CastEntry {
   assetId: string;
@@ -20,10 +28,28 @@ export interface CastHit {
   look: AssetLook;
 }
 
-/** Pictures sent per member, and in all: enough for a face from two sides, within model limits. */
-const IMAGES_PER_MEMBER = 2;
-const MAX_IMAGES = 6;
-const VIEW_ORDER = ['正面', '侧面', '背面'];
+/** Reference pictures one request takes (the image client's limit). */
+export const REQUEST_PICTURES = 10;
+/** Sheet pictures sent at most: more than a few makes results less steady, not more. */
+const MAX_SHEET = 6;
+const PER_MEMBER = 2;
+
+/**
+ * How many sheet pictures a request can take beside its `base` references. Video takes pictures
+ * only on Ark and never with a first frame; then, like a provider without references, the cast
+ * goes in words alone.
+ */
+export function pictureRoom(o: {
+  provider: Provider;
+  video: boolean;
+  base: number;
+  firstFrame?: boolean;
+}) {
+  const takes = o.video
+    ? o.provider === 'ark' && !o.firstFrame
+    : PROVIDER_CAPABILITIES[o.provider].references;
+  return takes ? Math.max(0, REQUEST_PICTURES - o.base) : 0;
+}
 
 export function cleanProjectWorld(raw: unknown): ProjectWorld | undefined {
   const value = raw as Partial<ProjectWorld> | null;
@@ -37,20 +63,38 @@ export function cleanProjectWorld(raw: unknown): ProjectWorld | undefined {
   return { id: value.id, cast };
 }
 
-/** The cast as assets and looks; members whose asset or look was since deleted drop out. */
-export function castMembers(world: ProjectWorld | undefined, library: WorldLibrary): CastHit[] {
-  if (!world) return [];
-  return world.cast.flatMap(entry => {
+/** These entries as assets and looks; ones whose asset or look was since deleted drop out. */
+export function castFromEntries(entries: CastEntry[], library: WorldLibrary): CastHit[] {
+  return entries.flatMap(entry => {
     const asset = library.assets.find(item => item.id === entry.assetId);
     const look = asset?.looks.find(item => item.id === entry.lookId) ?? asset?.looks[0];
     return asset && look ? [{ asset, look }] : [];
   });
 }
 
+export const castMembers = (world: ProjectWorld | undefined, library: WorldLibrary) =>
+  world ? castFromEntries(world.cast, library) : [];
+
+const latin = /[A-Za-z]/;
+/** Where `name` first stands in `text` outside `taken`: whole words, any case, for Latin names. */
+function findName(text: string, lower: string, name: string, taken: boolean[]) {
+  const isLatin = latin.test(name);
+  const haystack = isLatin ? lower : text;
+  const needle = isLatin ? name.toLowerCase() : name;
+  for (let at = haystack.indexOf(needle); at >= 0; at = haystack.indexOf(needle, at + 1)) {
+    if (taken.slice(at, at + needle.length).some(Boolean)) continue;
+    const before = haystack[at - 1] ?? ' ';
+    const after = haystack[at + needle.length] ?? ' ';
+    if (isLatin && (/[a-z0-9]/.test(before) || /[a-z0-9]/.test(after))) continue;
+    return at;
+  }
+  return -1;
+}
+
 /**
  * The cast members a text names, by name or alias, in the order they first appear. Longer names
- * are matched first, so "老邓布利多" is not also read as "邓布利多". "@name" of an asset of the same
- * world counts too, even if it is not in the cast yet, in its first look.
+ * are matched first, so "老邓布利多" is not also read as "邓布利多"; Latin names match whole words
+ * in any case. "@name" of an asset of the same world counts too, in its first look.
  */
 export function castInText(
   text: string,
@@ -65,19 +109,16 @@ export function castInText(
     .map(asset => ({ asset, look: asset.looks[0], mentionOnly: true }));
   const names = [...members.map(member => ({ ...member, mentionOnly: false })), ...mentioned]
     .flatMap(member =>
-      [member.asset.name, ...member.asset.aliases].map(name => ({
-        member,
-        name: member.mentionOnly ? '@' + name : name,
-      })),
+      [member.asset.name, ...member.asset.aliases]
+        .filter(Boolean)
+        .map(name => ({ member, name: member.mentionOnly ? '@' + name : name })),
     )
-    .filter(({ name }) => name.replace('@', '').length > 0)
     .sort((a, b) => b.name.length - a.name.length);
+  const lower = text.toLowerCase();
   const taken: boolean[] = [];
   const found = new Map<string, { hit: CastHit; at: number }>();
   for (const { member, name } of names) {
-    let at = text.indexOf(name);
-    while (at >= 0 && taken.slice(at, at + name.length).some(Boolean))
-      at = text.indexOf(name, at + 1);
+    const at = findName(text, lower, name, taken);
     if (at < 0) continue;
     for (let i = at; i < at + name.length; i++) taken[i] = true;
     const known = found.get(member.asset.id);
@@ -87,54 +128,45 @@ export function castInText(
   return [...found.values()].sort((a, b) => a.at - b.at).map(({ hit }) => hit);
 }
 
-/** The pictures sent for these members, front view first, within the limits above. */
-function memberImages(hits: CastHit[]) {
-  const picked: { hit: CastHit; mediaId: string }[] = [];
-  for (const hit of hits) {
-    const images = [...hit.look.images].sort(
-      (a, b) => (VIEW_ORDER.indexOf(a.view) + 1 || 9) - (VIEW_ORDER.indexOf(b.view) + 1 || 9),
-    );
-    for (const image of images.slice(0, IMAGES_PER_MEMBER))
-      if (picked.length < MAX_IMAGES) picked.push({ hit, mediaId: image.mediaId });
-  }
-  return picked;
+/** A look's pictures, front first, then side and back, then any other. */
+const ordered = (look: AssetLook) =>
+  [...look.images].sort(
+    (a, b) => (SHEET_VIEWS.indexOf(a.view) + 1 || 9) - (SHEET_VIEWS.indexOf(b.view) + 1 || 9),
+  );
+
+export interface PicturePlan {
+  picked: { hit: CastHit; mediaId: string; view: string }[];
+  /** Named members that go without a picture this time (no sheet, or no room left). */
+  without: CastHit[];
 }
 
 /**
- * The members' pictures as reference cards (the role tells the model what each is for). Their
- * `src` is an object URL: call `release` once they are encoded.
+ * Which sheet pictures go, within `room` (what the request has left): first one picture for each
+ * member in the order they are named, then a second view for each, so nobody is left out while
+ * someone else gets two.
  */
-export async function castReferences(hits: CastHit[]) {
-  const urls: string[] = [];
-  const cards: Card[] = [];
-  for (const [index, { hit, mediaId }] of memberImages(hits).entries()) {
-    const blob = await getMedia(mediaId);
-    if (!blob?.size) continue;
-    const src = URL.createObjectURL(blob);
-    urls.push(src);
-    cards.push({
-      id: `cast:${hit.asset.id}:${hit.look.id}:${index}`,
-      x: 0,
-      y: 0,
-      name: hit.asset.name,
-      src,
-      kind: 'image',
-      role: hit.asset.kind,
-    });
-  }
-  return { cards, release: () => urls.forEach(url => URL.revokeObjectURL(url)) };
+export function planPictures(hits: CastHit[], room: number): PicturePlan {
+  const limit = Math.max(0, Math.min(room, MAX_SHEET));
+  const picked: PicturePlan['picked'] = [];
+  for (let round = 0; round < PER_MEMBER; round++)
+    for (const hit of hits) {
+      const image = ordered(hit.look)[round];
+      if (image && picked.length < limit)
+        picked.push({ hit, mediaId: image.mediaId, view: image.view });
+    }
+  const sent = new Set(picked.map(item => item.hit.asset.id));
+  return { picked, without: hits.filter(hit => !sent.has(hit.asset.id)) };
 }
 
-export const isCastReference = (card: Card) => card.id.startsWith('cast:');
+const memberName = ({ asset, look }: CastHit) =>
+  asset.looks.length > 1 ? `${asset.name}（${look.name}）` : asset.name;
 
-/** Who is who, in words, before the shot itself: names, looks and the descriptions kept for them. */
+/** Who is who, in words, before the shot: the world's rules, then names, looks and descriptions. */
 export function withCast(prompt: string, hits: CastHit[], setting = ''): string {
-  const lines = hits.map(({ asset, look }) => {
-    const parts = [asset.description, look.description].filter(Boolean).join(msg('；', '; '));
-    const name = asset.looks.length > 1 ? `${asset.name}（${look.name}）` : asset.name;
-    return parts ? `${name}：${parts}` : '';
+  const known = hits.flatMap(hit => {
+    const parts = [hit.asset.description, hit.look.description].filter(Boolean);
+    return parts.length ? [`${memberName(hit)}：${parts.join(msg('；', '; '))}`] : [];
   });
-  const known = lines.filter(Boolean);
   const head = [
     setting.trim() && msg(`世界设定：${setting.trim()}`, `World: ${setting.trim()}`),
     known.length && msg(`出场设定：${known.join('\n')}`, `Cast: ${known.join('\n')}`),
@@ -142,20 +174,103 @@ export function withCast(prompt: string, hits: CastHit[], setting = ''): string 
   return head.length ? `${head.join('\n')}\n\n${prompt}` : prompt;
 }
 
+/** Tells the model whose sheet each picture is, numbered from `first` in what is sent. */
+export function pictureLines(plan: PicturePlan, first: number): string {
+  return plan.picked
+    .map(({ hit, view }, index) =>
+      msg(
+        `参考图 ${first + index}：${memberName(hit)}${view ? `的${view}` : ''}，${REFERENCE_ROLES[hit.asset.kind].guide}`,
+        `Reference ${first + index}: ${memberName(hit)}${view ? ` (${view})` : ''}. ${REFERENCE_ROLES[hit.asset.kind].guide}`,
+      ),
+    )
+    .join(msg('；', '; '));
+}
+
 /** What a generated card records of the cast it was made with. */
 export const castEntries = (hits: CastHit[]): CastEntry[] =>
   hits.map(({ asset, look }) => ({ assetId: asset.id, lookId: look.id }));
 
-/** The cast a prompt names and the world's rules, for one generation; none when anything fails. */
-export async function castFor(text: string, world: ProjectWorld | undefined) {
-  if (!world) return { hits: [] as CastHit[], setting: '' };
+export const isCastReference = (card: Card) => card.id.startsWith('cast:');
+
+/** One generation's cast: who, which pictures go, and how the prompt says it. */
+export interface CastRequest {
+  hits: CastHit[];
+  plan: PicturePlan;
+  /** The pictures as reference cards (id `cast:<mediaId>`); `release` frees their addresses. */
+  cards: Card[];
+  release: () => void;
+  /** The prompt with the world, the cast and, after the shot, whose picture each one is. */
+  prompt: (text: string, firstPicture: number) => string;
+  /** For the generated card. */
+  record: { cast?: CastEntry[] };
+}
+
+const NONE: CastRequest = {
+  hits: [],
+  plan: { picked: [], without: [] },
+  cards: [],
+  release: () => {},
+  prompt: text => text,
+  record: {},
+};
+
+/**
+ * Gets a generation's cast ready: the members `entries` lists (a re-run keeps the looks it was
+ * made with) or else those the text names, and, when `room` allows pictures, their sheets.
+ * Never fails a generation: anything that cannot be read is simply left out.
+ */
+export async function prepareCast(options: {
+  text: string;
+  world: ProjectWorld | undefined;
+  entries?: CastEntry[];
+  /** How many more reference pictures this request can take; 0 for words only. */
+  room: number;
+}): Promise<CastRequest> {
+  const { world } = options;
+  if (!world) return NONE;
+  let library: WorldLibrary;
   try {
-    const library = await loadLibrary();
-    return {
-      hits: castInText(text, world, library),
-      setting: library.worlds.find(item => item.id === world.id)?.setting ?? '',
-    };
+    library = await loadLibrary();
   } catch {
-    return { hits: [] as CastHit[], setting: '' };
+    return NONE;
   }
+  const hits = options.entries?.length
+    ? castFromEntries(options.entries, library)
+    : castInText(options.text, world, library);
+  const setting = library.worlds.find(item => item.id === world.id)?.setting ?? '';
+  const urls: string[] = [];
+  const cards: Card[] = [];
+  const planned = planPictures(hits, options.room);
+  const sent: PicturePlan['picked'] = [];
+  for (const item of planned.picked) {
+    const blob = await getMedia(item.mediaId).catch(() => null);
+    if (!blob?.size) continue;
+    const src = URL.createObjectURL(blob);
+    urls.push(src);
+    sent.push(item);
+    cards.push({
+      id: `cast:${item.mediaId}`,
+      x: 0,
+      y: 0,
+      name: item.hit.asset.name,
+      src,
+      kind: 'image',
+    });
+  }
+  const plan = {
+    picked: sent,
+    without: hits.filter(hit => !sent.some(item => item.hit.asset.id === hit.asset.id)),
+  };
+  return {
+    hits,
+    plan,
+    cards,
+    release: () => urls.forEach(url => URL.revokeObjectURL(url)),
+    prompt: (text, first) => {
+      const named = withCast(text, hits, setting);
+      const lines = pictureLines(plan, first);
+      return lines ? `${named}\n\n${lines}` : named;
+    },
+    record: hits.length ? { cast: castEntries(hits) } : {},
+  };
 }

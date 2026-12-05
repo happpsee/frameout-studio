@@ -1,4 +1,4 @@
-import { castEntries, castFor, castReferences, isCastReference, withCast } from '../world/cast';
+import { isCastReference, pictureRoom, prepareCast, type CastEntry } from '../world/cast';
 import { displayProviderError } from './provider-error-text';
 import { msg } from '../../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -76,6 +76,8 @@ type GenerationRequest = {
   sounds?: { card: Card; from: number; length: number }[];
   /** Notes whose words are in the prompt; the new card keeps the lines from them. */
   textIds?: string[];
+  /** The cast a re-run keeps, in the looks the card was made with. */
+  cast?: CastEntry[];
   onCard?: (id: string) => void;
 };
 function wait(ms: number, signal: AbortSignal): Promise<void> {
@@ -274,7 +276,8 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
     }
   }
   function referenceData(card: Card, signal: AbortSignal): Promise<string> {
-    const key = `${card.id}\n${card.src}`;
+    // A cast picture's address is new each time; its media id (in the card id) names it.
+    const key = isCastReference(card) ? card.id : `${card.id}\n${card.src}`;
     let value = encoded.current.get(key);
     if (!value) {
       value = encodeReference(card, signal);
@@ -428,28 +431,31 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       const client = createClient(generationConfig);
       // Shot consistency: shared notes go with every prompt; reference images with images where supported.
       const project = getProject();
-      // The world's cast the shot names: their descriptions go in the prompt, their sheets with it.
-      const cast = await castFor(text, project.world);
-      const castCards = supportsReferences(generationConfig.provider)
-        ? await castReferences(cast.hits)
-        : { cards: [], release: () => {} };
-      releaseCast = castCards.release;
-      const prompted = withCast(
-        withNotes(text, project.consistency?.notes),
-        cast.hits,
-        cast.setting,
-      );
-      const castRecord = cast.hits.length ? { cast: castEntries(cast.hits) } : {};
-      if (!video) {
-        const sources = !supportsReferences(generationConfig.provider)
+      // The world's cast the shot names: who they are goes in the prompt, their sheets with it.
+      const base = video
+        ? (request?.references ?? [])
+        : !supportsReferences(generationConfig.provider)
           ? []
-          : [
-              ...(request?.references
-                ? request.references.filter(card => card.kind === 'image' && !card.missingMedia)
-                : referenceCards(project)),
-              ...castCards.cards,
-            ];
-        const linked = sources.filter(card => !isCastReference(card));
+          : request?.references
+            ? request.references.filter(card => card.kind === 'image' && !card.missingMedia)
+            : referenceCards(project);
+      const cast = await prepareCast({
+        text,
+        world: project.world,
+        entries: request?.cast,
+        room: pictureRoom({
+          provider: generationConfig.provider,
+          video,
+          base: base.length,
+          firstFrame: Boolean(source || request?.lastFrame),
+        }),
+      });
+      releaseCast = cast.release;
+      const prompted = cast.prompt(withNotes(text, project.consistency?.notes), base.length + 1);
+      const castRecord = cast.record;
+      if (!video) {
+        const sources = [...base, ...cast.cards];
+        const linked = base;
         const references = sources.length
           ? await Promise.all(sources.map(card => referenceData(card, task.controller.signal)))
           : [];
@@ -519,11 +525,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       const lastFrame = request?.lastFrame
         ? await reference(request.lastFrame, task.controller.signal)
         : undefined;
-      // A first frame and reference pictures cannot go together: with one, the cast is only words.
-      const referenceImages = [
-        ...(request?.references ?? []),
-        ...(source || request?.lastFrame ? [] : castCards.cards),
-      ];
+      const referenceImages = [...base, ...cast.cards];
       const soundClips = request?.sounds ?? [];
       const images = referenceImages.length
         ? await Promise.all(
@@ -723,7 +725,13 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       return Promise.resolve();
     }
     const replace = plan.replaces ? card.id : undefined;
-    return generate(plan.source, { prompt: plan.prompt, mode: plan.mode, near: card, replace });
+    return generate(plan.source, {
+      prompt: plan.prompt,
+      mode: plan.mode,
+      near: card,
+      replace,
+      cast: card.cast,
+    });
   }
   async function download(card: Card) {
     if (card.missingMedia || (card.job && card.job.status !== 'succeeded')) return;
