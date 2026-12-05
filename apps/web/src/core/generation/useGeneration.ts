@@ -1,3 +1,4 @@
+import { castEntries, castFor, castReferences, isCastReference, withCast } from '../world/cast';
 import { displayProviderError } from './provider-error-text';
 import { msg } from '../../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -422,17 +423,33 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
     if (!task) return;
     // Set once the submission is handed to the client, so earlier failures are known not to be sent.
     let sent = false;
+    let releaseCast = () => {};
     try {
       const client = createClient(generationConfig);
       // Shot consistency: shared notes go with every prompt; reference images with images where supported.
       const project = getProject();
-      const prompted = withNotes(text, project.consistency?.notes);
+      // The world's cast the shot names: their descriptions go in the prompt, their sheets with it.
+      const cast = await castFor(text, project.world);
+      const castCards = supportsReferences(generationConfig.provider)
+        ? await castReferences(cast.hits)
+        : { cards: [], release: () => {} };
+      releaseCast = castCards.release;
+      const prompted = withCast(
+        withNotes(text, project.consistency?.notes),
+        cast.hits,
+        cast.setting,
+      );
+      const castRecord = cast.hits.length ? { cast: castEntries(cast.hits) } : {};
       if (!video) {
         const sources = !supportsReferences(generationConfig.provider)
           ? []
-          : request?.references
-            ? request.references.filter(card => card.kind === 'image' && !card.missingMedia)
-            : referenceCards(project);
+          : [
+              ...(request?.references
+                ? request.references.filter(card => card.kind === 'image' && !card.missingMedia)
+                : referenceCards(project)),
+              ...castCards.cards,
+            ];
+        const linked = sources.filter(card => !isCastReference(card));
         const references = sources.length
           ? await Promise.all(sources.map(card => referenceData(card, task.controller.signal)))
           : [];
@@ -447,7 +464,8 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
               config: generationConfig,
               at: request?.position ?? position(request?.near),
               label,
-              referenceIds: sources.map(card => card.id),
+              referenceIds: linked.map(card => card.id),
+              ...castRecord,
               textIds: request?.textIds,
               replace: request?.replace,
               takeGroupId,
@@ -486,7 +504,8 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
           generationConfig: preferenceOnly(generationConfig),
           size: generationConfig.imageSize,
           label: sources.length ? `AI 生成图片 · 参考 ${sources.length}` : 'AI 生成图片',
-          ...(sources.length ? { referenceIds: sources.map(source => source.id) } : {}),
+          ...(linked.length ? { referenceIds: linked.map(source => source.id) } : {}),
+          ...castRecord,
           ...(request?.textIds?.length ? { textIds: request.textIds } : {}),
           generatedAt: new Date().toISOString(),
         };
@@ -500,7 +519,11 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       const lastFrame = request?.lastFrame
         ? await reference(request.lastFrame, task.controller.signal)
         : undefined;
-      const referenceImages = request?.references ?? [];
+      // A first frame and reference pictures cannot go together: with one, the cast is only words.
+      const referenceImages = [
+        ...(request?.references ?? []),
+        ...(source || request?.lastFrame ? [] : castCards.cards),
+      ];
       const soundClips = request?.sounds ?? [];
       const images = referenceImages.length
         ? await Promise.all(
@@ -514,7 +537,10 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
         : [];
       const videoInputs = {
         ...(request?.lastFrame ? { lastFrameId: request.lastFrame.id } : {}),
-        ...(images.length ? { referenceIds: referenceImages.map(card => card.id) } : {}),
+        ...(request?.references?.length
+          ? { referenceIds: request.references.map(card => card.id) }
+          : {}),
+        ...castRecord,
         ...(audios.length
           ? {
               soundReferences: soundClips.map(({ card, from, length }) => ({
@@ -622,6 +648,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
         notify('failed', displayProviderError(message));
       }
     } finally {
+      releaseCast();
       finish(task);
     }
   }

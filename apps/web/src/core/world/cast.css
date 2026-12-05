@@ -1,0 +1,147 @@
+/* 本集演员表 under the studio header, the drawer that fills it, and the 认出了 hint by the prompt. */
+.fo-cast-strip {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 20px;
+  font-size: var(--fo-t-xs);
+  color: var(--fo-text-1);
+  background: var(--fo-panel-deep);
+  border-bottom: 1px solid var(--fo-line);
+}
+.fo-cast-world {
+  color: var(--fo-text-faint);
+}
+.fo-cast-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--fo-text-faint);
+}
+.fo-cast-pick select,
+.fo-cast-row select {
+  padding: 3px 6px;
+  font: inherit;
+  font-size: var(--fo-t-xs);
+  color: var(--fo-text-1);
+  background: var(--fo-field);
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-s);
+}
+.fo-cast-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px 3px 3px;
+  background: var(--fo-card);
+  border: 1px solid var(--fo-line);
+  border-radius: 999px;
+}
+.fo-cast-strip .fo-cast-chip button {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  color: var(--fo-text-faint);
+  background: transparent;
+  border-radius: 50%;
+}
+.fo-cast-strip .fo-cast-chip button svg {
+  width: 12px;
+  height: 12px;
+}
+.fo-cast-strip .fo-cast-chip button:hover {
+  color: var(--fo-text-1);
+  background: var(--fo-hover);
+}
+.fo-cast-face {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--fo-text-3);
+  background: var(--fo-media-bg);
+  border-radius: 50%;
+}
+.fo-cast-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.fo-cast-strip .fo-cast-add {
+  margin-left: auto;
+  padding: 4px 12px;
+  color: var(--fo-text-2);
+  border: 1px dashed var(--fo-line-green-strong);
+  border-radius: 999px;
+}
+.fo-cast-drawer {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 16px;
+  z-index: 40;
+  width: 320px;
+  max-height: 70vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  background: var(--fo-raised);
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-l);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 40%);
+}
+.fo-cast-drawer header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--fo-t-sm);
+}
+.fo-cast-drawer h3 {
+  margin: 4px 0;
+  font-size: var(--fo-t-xs);
+  font-weight: 400;
+  color: var(--fo-text-faint);
+}
+.fo-cast-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px;
+  border-radius: var(--fo-radius-m);
+}
+.fo-cast-row:hover {
+  background: var(--fo-hover);
+}
+.fo-cast-row label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fo-t-sm);
+}
+.fo-cast-drawer .fo-cast-done {
+  padding: 8px;
+  font-weight: 600;
+  color: var(--fo-on-lime);
+  background: var(--fo-lime);
+  border-radius: var(--fo-radius-m);
+}
+.fo-cast-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fo-t-xs);
+  color: var(--fo-text-faint);
+}
+.fo-cast-hint .fo-cast-chip {
+  padding-right: 8px;
+  color: var(--fo-text-2);
+}

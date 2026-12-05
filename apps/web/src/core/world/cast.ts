@@ -4,7 +4,7 @@
 import { msg } from '../../i18n';
 import type { Card } from '../../types';
 import { getMedia } from '../project/media-store';
-import type { AssetLook, WorldAsset, WorldLibrary } from './world-library';
+import { loadLibrary, type AssetLook, type WorldAsset, type WorldLibrary } from './world-library';
 
 export interface CastEntry {
   assetId: string;
@@ -145,3 +145,17 @@ export function withCast(prompt: string, hits: CastHit[], setting = ''): string 
 /** What a generated card records of the cast it was made with. */
 export const castEntries = (hits: CastHit[]): CastEntry[] =>
   hits.map(({ asset, look }) => ({ assetId: asset.id, lookId: look.id }));
+
+/** The cast a prompt names and the world's rules, for one generation; none when anything fails. */
+export async function castFor(text: string, world: ProjectWorld | undefined) {
+  if (!world) return { hits: [] as CastHit[], setting: '' };
+  try {
+    const library = await loadLibrary();
+    return {
+      hits: castInText(text, world, library),
+      setting: library.worlds.find(item => item.id === world.id)?.setting ?? '',
+    };
+  } catch {
+    return { hits: [] as CastHit[], setting: '' };
+  }
+}

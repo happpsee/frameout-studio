@@ -1,3 +1,5 @@
+import CastHint from '../world/CastHint';
+import type { ProjectWorld } from '../world/cast';
 import { msg } from '../../i18n';
 import type { RefObject } from 'react';
 import type { Card, GenerationMode } from '../../types';
@@ -27,6 +29,8 @@ interface ComposerProps {
   onSettings: () => void;
   formRef: RefObject<HTMLFormElement | null>;
   promptRef: RefObject<HTMLTextAreaElement | null>;
+  /** The project's world: the cast the prompt names is shown under it. */
+  world?: ProjectWorld;
 }
 
 export default function Composer({
@@ -39,6 +43,7 @@ export default function Composer({
   onSettings,
   formRef,
   promptRef,
+  world,
 }: ComposerProps) {
   const desktop = isDesktop();
   const { config, mode } = generation;
@@ -97,6 +102,7 @@ export default function Composer({
           }
         }}
       />
+      <CastHint text={generation.prompt} world={world} />
       {desktop && (
         <DesktopGenerationSettings
           config={config}

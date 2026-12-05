@@ -1,3 +1,4 @@
+import CastStrip from './world/CastStrip';
 import { msg } from '../i18n';
 import { displayProjectTitle } from './project/project';
 import { editorText as t, assetCount } from './editor-text';
@@ -438,6 +439,7 @@ export default function Studio({
       onSettings={() => openSettings()}
       formRef={composerRef}
       promptRef={promptRef}
+      world={project.world}
     />
   );
   const canvasTools = (
@@ -520,6 +522,7 @@ export default function Studio({
           onExportVideo={openExport}
           onPreview={() => openPreview()}
         />
+        <CastStrip project={project} update={update} />
         <div className="fo-workspace-body">
           {desktop && (
             <nav className="fo-desktop-rail" aria-label={t('工作台工具')}>
@@ -669,6 +672,7 @@ export default function Studio({
                             onRun={(action, text) => runPrompt(card, action, text)}
                             onClose={() => prompts.close(card.id)}
                             toast={toast}
+                            world={project.world}
                             references={sentReferences(card, project)}
                             texts={linkedTexts(card, project.notes)}
                             prices={{

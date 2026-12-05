@@ -1,3 +1,5 @@
+import CastHint from '../world/CastHint';
+import type { ProjectWorld } from '../world/cast';
 import { msg } from '../../i18n';
 import { useState } from 'react';
 import type { Card, Note } from '../../types';
@@ -25,6 +27,8 @@ type Props = {
   onReorder: (ids: string[]) => void;
   onUnlink: (id: string) => void;
   toast: (message: string) => void;
+  /** The project's world: the cast the prompt names is shown under it. */
+  world?: ProjectWorld;
 };
 
 /**
@@ -107,6 +111,7 @@ export default function CardPrompt(props: Props) {
         />
         {mentions.menu}
       </div>
+      <CastHint text={text} world={props.world} />
       <div className="fo-card-prompt-actions">
         <span
           title={msg(
