@@ -45,6 +45,8 @@ export interface Card {
   takeGroupId?: string;
   /** Generated image: ids of the cards sent as reference images. */
   referenceIds?: string[];
+  /** Generated with these cast members of the project's world (see core/world/cast.ts). */
+  cast?: import('./core/world/cast').CastEntry[];
   /** Provider preferences used for this image, kept even after a desktop task completes. */
   generationConfig?: Omit<AIConfig, 'key'>;
   lastFrameId?: string;
@@ -141,6 +143,8 @@ export interface FilmMusic {
 }
 export interface WorkspaceSnapshot {
   production?: Production;
+  /** The world this project belongs to, and its cast. */
+  world?: import('./core/world/cast').ProjectWorld;
   reviews?: import('./core/film/reviews').ShotReview[];
   version: 1;
   title: string;

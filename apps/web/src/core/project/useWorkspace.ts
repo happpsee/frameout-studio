@@ -27,6 +27,7 @@ import { withUsage } from '../generation/usage-history';
  */
 const UNDOABLE = [
   'production',
+  'world',
   'title',
   'selected',
   'cards',
