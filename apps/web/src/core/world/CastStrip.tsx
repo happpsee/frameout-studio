@@ -3,10 +3,11 @@
 // Shown only to people who keep worlds: a one-off short keeps the studio as it was.
 import { useState } from 'react';
 import { msg } from '../../i18n';
-import type { ProjectState, UpdateProject } from '../../types';
+import type { AIConfig, ProjectState, UpdateProject } from '../../types';
 import Icon from '../../ui/Icon';
 import { castMembers, type CastHit } from './cast';
 import CastDrawer from './CastDrawer';
+import SheetButton from './SheetButton';
 import { useMediaUrl } from './useMediaUrl';
 import { useWorldLibrary } from './useWorldLibrary';
 import { SHEET_VIEWS } from './world-library';
@@ -44,10 +45,15 @@ export default function CastStrip({
   projectId,
   project,
   update,
+  config,
+  directorModel,
 }: {
   projectId: string;
   project: ProjectState;
   update: UpdateProject;
+  /** For drawing a sheet for someone who has none. */
+  config: AIConfig;
+  directorModel: string;
 }) {
   const library = useWorldLibrary();
   const [adding, setAdding] = useState(false);
@@ -97,6 +103,15 @@ export default function CastStrip({
         <span key={hit.asset.id} className="fo-cast-chip">
           <Face hit={hit} />
           {hit.asset.looks.length > 1 ? `${hit.asset.name} · ${hit.look.name}` : hit.asset.name}
+          {!hit.look.images.length && (
+            <SheetButton
+              asset={hit.asset}
+              look={hit.look}
+              config={config}
+              model={directorModel}
+              compact
+            />
+          )}
           <button
             type="button"
             aria-label={msg(`从演员表移除${hit.asset.name}`, `Remove ${hit.asset.name}`)}

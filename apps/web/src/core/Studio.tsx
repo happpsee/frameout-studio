@@ -547,7 +547,13 @@ export default function Studio({
           onExportVideo={openExport}
           onPreview={() => openPreview()}
         />
-        <CastStrip projectId={projectId} project={project} update={update} />
+        <CastStrip
+          projectId={projectId}
+          project={project}
+          update={update}
+          config={generation.config}
+          directorModel={directorModel(generation.config, project)}
+        />
         <div className="fo-workspace-body">
           {desktop && (
             <nav className="fo-desktop-rail" aria-label={t('工作台工具')}>
