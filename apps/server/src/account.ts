@@ -190,7 +190,14 @@ async function platformCall(
     const me = await backend(settings, fetchImpl, 'GET', '/me', { authorization });
     if (!me.ok) return reply(me);
   }
-  const result = await relay(call, settings, fetchImpl);
+  let result = await relay(call, settings, fetchImpl);
+  // The provider refused FRAMEOUT's own key: not the user's doing, and nothing was charged.
+  if (result.status === 401 || result.status === 403)
+    result = failure(
+      502,
+      'PLATFORM_KEY_REFUSED',
+      '帧外服务这边暂时出了问题，这次没有扣费。请稍后再试，或先改用自己的 Key',
+    );
   if (holdId !== null) {
     const done = result.status < 400;
     await backend(settings, fetchImpl, 'POST', `/holds/${holdId}/${done ? 'settle' : 'void'}`, {

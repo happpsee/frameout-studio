@@ -71,6 +71,9 @@ it('gives the hold back when the call fails, and never calls Ark without money',
   const failed = world(503);
   expect((await accountRelay(image, 'Bearer t', cloud, failed)).status).toBe(503);
   expect(failed.mock.calls.at(-1)?.[0]).toBe('http://api.internal/holds/7/void');
+  // Ark refusing FRAMEOUT's own key is not the user's key problem.
+  const refusedKey = await accountRelay(image, 'Bearer t', cloud, world(401));
+  expect(JSON.parse(refusedKey.body).error.code).toBe('PLATFORM_KEY_REFUSED');
 
   const poor = world(200, 402);
   const refused = await accountRelay(image, 'Bearer t', cloud, poor);
