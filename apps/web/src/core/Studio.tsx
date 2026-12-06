@@ -18,6 +18,7 @@ import { useWorkflow } from './generation/useWorkflow';
 import { useExampleImport } from '../shell/misc/useExampleImport';
 import { useNotes } from './canvas/useNotes';
 import { useStoryboard } from './storyboard/useStoryboard';
+import { gridSpacing } from './canvas/canvas-camera';
 import FineCut from './fine-cut/FineCut';
 import { directorModel } from './director/director-brain';
 import { modelSeconds } from './production/BoardEditor';
@@ -588,7 +589,7 @@ export default function Studio({
               className={`fo-viewport${canvas.tool === 'hand' || canvas.space ? ' is-hand' : ''}${canvas.panning ? ' is-panning' : ''}${canvas.fileDrop ? ' is-file-drop' : ''}${view === 'list' ? ' is-list' : ''}`}
               aria-label={t('无限创作画布')}
               style={{
-                backgroundSize: `${26 * canvas.camera.zoom}px ${26 * canvas.camera.zoom}px`,
+                backgroundSize: `${gridSpacing(canvas.camera.zoom)}px ${gridSpacing(canvas.camera.zoom)}px`,
                 backgroundPosition: `${canvas.camera.x}px ${canvas.camera.y}px`,
               }}
             >

@@ -1,10 +1,10 @@
 import { editorText as t } from '../editor-text';
 import { useEffect, useRef, useState } from 'react';
-import { clamp } from './canvas-camera';
+import { clamp, MAX_ZOOM, MIN_ZOOM } from './canvas-camera';
 import Icon from '../../ui/Icon';
 
-const MIN_ZOOM_PERCENT = 15;
-const MAX_ZOOM_PERCENT = 400;
+const MIN_ZOOM_PERCENT = MIN_ZOOM * 100;
+const MAX_ZOOM_PERCENT = MAX_ZOOM * 100;
 const ZOOM_STEP = 1.2;
 const ZOOM_PRESETS = [50, 100, 200];
 

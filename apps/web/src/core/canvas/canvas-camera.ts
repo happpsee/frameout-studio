@@ -12,6 +12,20 @@ type Options = {
 };
 export const clamp = (n: number, low: number, high: number) => Math.min(high, Math.max(low, n));
 
+/**
+ * How far the canvas zooms. Out to 1%, where a card is a few pixels, so even a project of
+ * hundreds of cards fits on one screen; in to 400%.
+ */
+export const MIN_ZOOM = 0.01;
+export const MAX_ZOOM = 4;
+
+/** Background grid spacing at this zoom: 26 canvas px, made 5× wider whenever it gets too dense to see. */
+export function gridSpacing(zoom: number) {
+  let spacing = 26 * zoom;
+  while (spacing < 10) spacing *= 5;
+  return spacing;
+}
+
 /** Size of a card on the canvas at zoom 1. Keep in step with `.fo-card` in styles/studio.css. */
 export const CARD_WIDTH = 270;
 export const CARD_HEIGHT = 219;
@@ -86,7 +100,7 @@ export function createCamera(options: Options) {
     const target = {
       x: Number.isFinite(next.x) ? next.x : current.x,
       y: Number.isFinite(next.y) ? next.y : current.y,
-      zoom: Number.isFinite(next.zoom) ? clamp(next.zoom, 0.15, 4) : current.zoom,
+      zoom: Number.isFinite(next.zoom) ? clamp(next.zoom, MIN_ZOOM, MAX_ZOOM) : current.zoom,
     };
     if (settings.animate && !options.reducedMotion?.())
       animation = { from: get(), target, start: now() };
@@ -100,7 +114,7 @@ export function createCamera(options: Options) {
   function zoomTo(zoom: number, point: Point, settings: { animate?: boolean } = {}) {
     if (!Number.isFinite(zoom)) return;
     const base = settings.animate ? getTarget() : get();
-    const next = clamp(zoom, 0.15, 4);
+    const next = clamp(zoom, MIN_ZOOM, MAX_ZOOM);
     const world = { x: (point.x - base.x) / base.zoom, y: (point.y - base.y) / base.zoom };
     set({ x: point.x - world.x * next, y: point.y - world.y * next, zoom: next }, settings);
   }
