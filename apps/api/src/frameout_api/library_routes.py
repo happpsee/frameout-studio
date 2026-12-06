@@ -36,6 +36,7 @@ class AssetContent(BaseModel):
     description: str = Field(max_length=1000)
     world: Short = ""
     looks: list[LookIn] = Field(min_length=1, max_length=20)
+    voice: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_]{3,80}$")
 
 
 class PublishIn(BaseModel):

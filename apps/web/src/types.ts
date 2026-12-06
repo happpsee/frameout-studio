@@ -106,6 +106,8 @@ export interface SoundClip {
   mode: 'replace' | 'mix';
   /** A narration take attached with the shot voiceover tool. */
   narration?: true;
+  /** A storyboard line read aloud in its speaker's voice (台词配音). */
+  line?: true;
   /** 0 to 1. */
   volume: number;
   /**
@@ -165,6 +167,8 @@ export interface WorkspaceSnapshot {
   consistency?: Consistency;
   /** Lines of text shown over the film, burned into the exported picture. */
   subtitles?: Subtitle[];
+  /** Voices of speakers who are not characters in the world library, by name (台词配音). */
+  voices?: Record<string, string>;
   /** Yuan spent on generated cards that were deleted since, so the total spend still counts them. */
   discardedCost?: number;
 }

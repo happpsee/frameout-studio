@@ -1,0 +1,89 @@
+/* 配音: the key field, the voice picker, and the sheet that reads a film's lines. */
+.fo-voice-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  background: var(--fo-card);
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-l);
+}
+.fo-voice-section > span {
+  font-size: var(--fo-t-xs);
+  line-height: 1.6;
+  color: var(--fo-text-faint);
+}
+.fo-voice-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.fo-voice-key > label:first-child {
+  display: flex;
+  flex: 1 1 240px;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fo-t-xs);
+  color: var(--fo-text-faint);
+}
+.fo-voice-key a {
+  color: var(--fo-lime);
+}
+.fo-voice-key input:not([type='checkbox']),
+.fo-voice-picker select {
+  padding: 7px 10px;
+  font: inherit;
+  font-size: var(--fo-t-sm);
+  color: var(--fo-text-1);
+  background: var(--fo-field);
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-s);
+}
+.fo-voice-remember {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fo-t-xs);
+  color: var(--fo-text-faint);
+}
+.fo-voice-key button,
+.fo-voice-picker button {
+  padding: 7px 12px;
+  font-size: var(--fo-t-sm);
+  color: var(--fo-text-1);
+  background: var(--fo-field);
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-m);
+}
+.fo-voice-key button:disabled,
+.fo-voice-picker button:disabled {
+  opacity: 0.5;
+}
+.fo-voice-picker {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.fo-voice-picker small {
+  flex-basis: 100%;
+  font-size: var(--fo-t-xs);
+  color: var(--fo-danger, #f87171);
+}
+.fo-dub-speaker {
+  display: grid;
+  grid-template-columns: minmax(80px, 140px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  font-size: var(--fo-t-sm);
+  background: var(--fo-card);
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-m);
+}
+.fo-dub-speaker small {
+  font-size: var(--fo-t-xs);
+  color: var(--fo-text-faint);
+}

@@ -264,6 +264,7 @@ export default function Studio({
     toast,
     needSettings: openSettings,
     addToSequence,
+    importFiles,
   });
   const linked = linkedIds(project, project.selected, notes.selected);
   const original = wantsOriginal(canvas.camera.zoom, window.devicePixelRatio);

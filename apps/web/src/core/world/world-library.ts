@@ -43,6 +43,8 @@ export interface WorldAsset {
   aliases: string[];
   description: string;
   looks: AssetLook[];
+  /** A character's 豆包语音 voice, so it sounds the same in every shot and episode. */
+  voice?: string;
   createdAt: number;
   /** The team assets this one was published as: the next publish there is a new version. */
   publishedTo?: TeamLink[];
@@ -114,6 +116,9 @@ function cleanAsset(raw: unknown, worlds: Set<string>): WorldAsset | null {
       : [],
     description: text(asset.description),
     looks: looks.length ? looks : [newLook(msg('默认', 'Default'))],
+    ...(typeof asset.voice === 'string' && /^[a-z0-9_]{3,80}$/i.test(asset.voice)
+      ? { voice: asset.voice }
+      : {}),
     createdAt: Number(asset.createdAt) || 0,
     ...(cleanLink(asset.fromTeam) && {
       fromTeam: {
@@ -297,7 +302,7 @@ export async function createAsset(
 
 export function updateAsset(
   id: string,
-  patch: Partial<Pick<WorldAsset, 'name' | 'aliases' | 'description' | 'kind'>>,
+  patch: Partial<Pick<WorldAsset, 'name' | 'aliases' | 'description' | 'kind' | 'voice'>>,
 ) {
   return editLibrary(draft => {
     const asset = draft.assets.find(item => item.id === id);
@@ -307,6 +312,8 @@ export function updateAsset(
       asset.aliases = patch.aliases.map(alias => text(alias, 40)).filter(Boolean);
     if (patch.description !== undefined) asset.description = text(patch.description);
     if (patch.kind !== undefined) asset.kind = patch.kind;
+    if (patch.voice === '') delete asset.voice;
+    else if (patch.voice !== undefined) asset.voice = patch.voice;
   });
 }
 

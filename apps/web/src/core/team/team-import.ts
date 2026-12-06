@@ -36,6 +36,8 @@ const fields = (content: TeamAssetContent) => ({
   name: content.name,
   aliases: content.aliases,
   description: content.description,
+  // A version without a voice clears the one the copy had.
+  voice: content.voice ?? undefined,
 });
 
 /** The world a team project's imports go to when the project has none: one per team. */

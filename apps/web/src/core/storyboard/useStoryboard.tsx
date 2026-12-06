@@ -23,6 +23,7 @@ export function useStoryboard(o: {
   toast: (message: string) => void;
   needSettings: (message: string) => void;
   addToSequence: (ids: string[]) => void;
+  importFiles: (files: File[], point?: { x: number; y: number }) => Promise<string[]>;
 }) {
   const [reading, setReading] = useState<string | null>(null);
   const [result, setResult] = useState<{ noteId: string; breakdown: Breakdown } | null>(null);
@@ -102,6 +103,8 @@ export function useStoryboard(o: {
     bar: (
       <ShotBar
         project={o.project}
+        projectRef={o.projectRef}
+        importFiles={o.importFiles}
         update={o.update}
         model={directorModel(o.config, o.project)}
         addToSequence={o.addToSequence}

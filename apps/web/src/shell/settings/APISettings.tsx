@@ -5,6 +5,7 @@ import Icon from '../../ui/Icon';
 import ModelSection from './APIModelSection';
 import APIConnectionSection from './APIConnectionSection';
 import AccountSection from './AccountSection';
+import { VoiceSection } from '../../core/voice/VoiceParts';
 import useAPISettings, { type APISettingsProps } from './useAPISettings';
 import { closeOnBackdropClick } from '../../ui/dialog';
 
@@ -68,6 +69,8 @@ export default function APISettings(props: APISettingsProps) {
           <AccountSection />
           <APIConnectionSection settings={settings} keyField={keyField} />
           <ModelSection draft={draft} patch={patch} />
+          {/* Read afresh each time the dialog opens: the key may have been added elsewhere. */}
+          <VoiceSection key={String(open)} />
           <div className="fo-api-connection">
             <button
               type="button"

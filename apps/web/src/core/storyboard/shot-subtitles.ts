@@ -11,17 +11,25 @@ export function spokenLine(dialogue: string) {
   return said.replace(/^[“"「『]+|[”"」』]+$/g, '').trim();
 }
 
-/** Shots in the film whose picture came from a storyboard shot with a line and no subtitle yet. */
-export function linesWithoutSubtitles(
-  project: Pick<ProjectState, 'cards' | 'sequence' | 'subtitles'>,
-) {
+/** The film's shots whose picture came from a storyboard shot with a line, and that line. */
+export function filmLines(project: Pick<ProjectState, 'cards' | 'sequence'>) {
   const byId = new Map(project.cards.map(card => [card.id, card]));
-  const captioned = new Set((project.subtitles ?? []).map(item => item.follow?.shotId));
   return project.sequence.flatMap(shot => {
     const card = byId.get(shot.cardId);
     // The shot's card is the video made from a storyboard picture, or the picture itself.
     const source: Card | undefined = card?.storyboard ? card : byId.get(card?.sourceId ?? '');
-    const line = source?.storyboard?.dialogue ? spokenLine(source.storyboard.dialogue) : '';
+    const dialogue = source?.storyboard?.dialogue?.trim() ?? '';
+    return dialogue ? [{ shot, dialogue }] : [];
+  });
+}
+
+/** Shots in the film whose picture came from a storyboard shot with a line and no subtitle yet. */
+export function linesWithoutSubtitles(
+  project: Pick<ProjectState, 'cards' | 'sequence' | 'subtitles'>,
+) {
+  const captioned = new Set((project.subtitles ?? []).map(item => item.follow?.shotId));
+  return filmLines(project).flatMap(({ shot, dialogue }) => {
+    const line = spokenLine(dialogue);
     return line && !captioned.has(shot.id) ? [{ shot, line }] : [];
   });
 }
