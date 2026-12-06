@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { msg } from '../../i18n';
 import type { AIConfig } from '../../types';
 import Icon from '../../ui/Icon';
 import { optimizePrompt, type OptimizeInput, type Optimized } from './prompt-optimizer';
@@ -11,7 +12,10 @@ type State =
   | { status: 'error'; target: Target; message: string }
   | { status: 'ready'; target: Target; result: Optimized };
 
-const TARGET_LABEL: Record<Target, string> = { image: 'Seedream 图片', video: 'Seedance 视频' };
+const targetLabel = (target: Target) =>
+  target === 'image'
+    ? msg('Seedream 图片', 'Seedream image')
+    : msg('Seedance 视频', 'Seedance video');
 
 /** The prompt split into plain runs and the phrases the rewrite added, for highlighting. */
 export function highlight(prompt: string, added: string[]) {
@@ -56,7 +60,11 @@ export function usePromptOptimizer({ config, model, targets, input, facts, onUse
   const run = (target: Target, previous?: string) => {
     const request = { ...input(target), ...(previous ? { previous } : {}) };
     if (!request.idea.trim())
-      return setState({ status: 'error', target, message: '先写一句想法，再让导演改' });
+      return setState({
+        status: 'error',
+        target,
+        message: msg('先写一句想法，再让导演改', 'Write an idea first.'),
+      });
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
@@ -65,7 +73,10 @@ export function usePromptOptimizer({ config, model, targets, input, facts, onUse
       result => setState({ status: 'ready', target, result }),
       (error: unknown) => {
         if (controller.signal.aborted) return;
-        const message = error instanceof Error ? error.message : '导演没有回复，请稍后再试';
+        const message =
+          error instanceof Error
+            ? error.message
+            : msg('导演没有回复，请稍后再试', 'The director did not answer. Try again.');
         setState({ status: 'error', target, message });
       },
     );
@@ -81,11 +92,14 @@ export function usePromptOptimizer({ config, model, targets, input, facts, onUse
       type="button"
       className="fo-optimize-button"
       disabled={loading}
-      title="导演按 Seedream / Seedance 的写法改写，认得世界观里的人物；按次计费，很便宜"
+      title={msg(
+        '导演按 Seedream / Seedance 的写法改写，认得世界观里的人物；按次计费，很便宜',
+        'The director rewrites it the way Seedream and Seedance read best, knowing the world’s cast. Billed per use, very cheap.',
+      )}
       onClick={() => run(state.status === 'idle' ? targets[0] : state.target)}
     >
       <Icon name="sparkles" />
-      {loading ? '导演在改…' : '导演改写'}
+      {loading ? msg('导演在改…', 'Rewriting…') : msg('导演改写', 'Director rewrite')}
     </button>
   );
   if (state.status === 'idle') return { button, panel: null };
@@ -94,19 +108,27 @@ export function usePromptOptimizer({ config, model, targets, input, facts, onUse
   const other = targets.find(item => item !== target);
   const fact = facts?.(target);
   const panel = (
-    <section className="fo-suggestion" aria-label="导演建议" aria-busy={loading}>
+    <section
+      className="fo-suggestion"
+      aria-label={msg('导演建议', 'Director suggestion')}
+      aria-busy={loading}
+    >
       <header>
         <span>
-          <Icon name="sparkles" /> 导演建议 · {TARGET_LABEL[target]}
+          <Icon name="sparkles" /> {msg('导演建议', 'Director suggestion')} · {targetLabel(target)}
         </span>
         {other && !loading && (
           <button type="button" className="fo-suggestion-link" onClick={() => run(other)}>
-            改按{other === 'video' ? '视频' : '图片'}写
+            {other === 'video'
+              ? msg('改按视频写', 'Write for video')
+              : msg('改按图片写', 'Write for an image')}
           </button>
         )}
         {fact && <span>{fact}</span>}
       </header>
-      {state.status === 'loading' && <p className="fo-suggestion-note">正在改写…</p>}
+      {state.status === 'loading' && (
+        <p className="fo-suggestion-note">{msg('正在改写…', 'Rewriting…')}</p>
+      )}
       {state.status === 'error' && (
         <p className="fo-suggestion-note" role="alert">
           {state.message}
@@ -120,7 +142,10 @@ export function usePromptOptimizer({ config, model, targets, input, facts, onUse
             )}
           </p>
           {state.result.changes.length > 0 && (
-            <p className="fo-suggestion-note">改了什么：{state.result.changes.join(' · ')}</p>
+            <p className="fo-suggestion-note">
+              {msg('改了什么：', 'What changed: ')}
+              {state.result.changes.join(' · ')}
+            </p>
           )}
         </>
       )}
@@ -134,7 +159,7 @@ export function usePromptOptimizer({ config, model, targets, input, facts, onUse
               close();
             }}
           >
-            用这个
+            {msg('用这个', 'Use this')}
           </button>
         )}
         {state.status !== 'loading' && (
@@ -142,11 +167,11 @@ export function usePromptOptimizer({ config, model, targets, input, facts, onUse
             type="button"
             onClick={() => run(target, state.status === 'ready' ? state.result.prompt : undefined)}
           >
-            {state.status === 'ready' ? '再改改' : '重试'}
+            {state.status === 'ready' ? msg('再改改', 'Another version') : msg('重试', 'Retry')}
           </button>
         )}
         <button type="button" className="fo-suggestion-dismiss" onClick={close}>
-          不用
+          {msg('不用', 'Dismiss')}
         </button>
       </div>
     </section>

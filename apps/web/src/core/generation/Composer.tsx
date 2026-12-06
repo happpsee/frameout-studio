@@ -63,7 +63,8 @@ function useComposerDirector(
         ? { firstFrame: false, duration: config.duration, ratio: config.videoRatio }
         : {}),
     }),
-    facts: target => (target === 'video' ? `${config.duration} 秒` : ''),
+    facts: target =>
+      target === 'video' ? msg(`${config.duration} 秒`, `${config.duration}s`) : '',
     onUse: generation.setPrompt,
   });
 }
