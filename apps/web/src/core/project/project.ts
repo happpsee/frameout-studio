@@ -10,7 +10,7 @@ import type {
 import { restoreWorkflow } from '../generation/workflow';
 import { normalizeConsistency, validRole } from '../generation/consistency';
 import { restoreNotes } from '../canvas/notes';
-import { clamp } from '../canvas/canvas-camera';
+import { clamp, MAX_ZOOM, MIN_ZOOM } from '../canvas/canvas-camera';
 import { randomId } from './random-id';
 import { restoreSounds } from '../film/sound-clips';
 import { MIN_SHOT } from '../film/film-commands';
@@ -339,7 +339,7 @@ function restoreWorkspace(input: unknown): WorkspaceSnapshot {
       x: Number.isFinite(saved.camera?.x) ? saved.camera!.x : fallback.camera.x,
       y: Number.isFinite(saved.camera?.y) ? saved.camera!.y : fallback.camera.y,
       zoom: Number.isFinite(saved.camera?.zoom)
-        ? clamp(saved.camera!.zoom, 0.15, 4)
+        ? clamp(saved.camera!.zoom, MIN_ZOOM, MAX_ZOOM)
         : fallback.camera.zoom,
     },
   };

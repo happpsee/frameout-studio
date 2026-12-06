@@ -1,6 +1,7 @@
 import type { Card, Note, ProjectState } from '../../types';
 import { addReference, DRAFT_LABEL } from '../canvas/card-links';
 import { NOTE_LIMIT, NOTE_TEXT_MAX, NOTE_TITLE_MAX } from '../canvas/notes';
+import { MAX_ZOOM, MIN_ZOOM } from '../canvas/canvas-camera';
 import { initialState, PENDING_MEDIA } from './project';
 import { randomId } from './random-id';
 
@@ -183,7 +184,11 @@ export function parseForeignCanvas(input: unknown, filename?: string) {
     Number.isFinite(view.zoom) &&
     view.zoom > 0
   )
-    state.camera = { x: view.x, y: view.y, zoom: Math.min(4, Math.max(0.15, view.zoom)) };
+    state.camera = {
+      x: view.x,
+      y: view.y,
+      zoom: Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, view.zoom)),
+    };
   else {
     const points = Array.from(ids.values());
     const left = points.reduce((v, p) => Math.min(v, p.x), Infinity);

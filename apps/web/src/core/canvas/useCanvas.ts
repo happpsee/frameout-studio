@@ -3,7 +3,7 @@ import { useHotkeys } from 'react-hotkeys-hook';
 import type { ReactFlowInstance } from '@xyflow/react';
 import type { Camera, ProjectState, UpdateProject } from '../../types';
 import { NOTE_HEIGHT, NOTE_WIDTH } from './notes';
-import { CARD_HEIGHT, CARD_WIDTH, clamp } from './canvas-camera';
+import { CARD_HEIGHT, CARD_WIDTH, clamp, MAX_ZOOM, MIN_ZOOM } from './canvas-camera';
 import { visualOrder } from './canvas-selection';
 import { useMultiSelection } from './useMultiSelection';
 import { useClipboardImport } from './useClipboardImport';
@@ -19,8 +19,7 @@ type Options = {
   onFiles: (files: FileList, position?: Point) => void;
   onBackgroundDoubleClick: () => void;
 };
-export const MIN_ZOOM = 0.15;
-export const MAX_ZOOM = 4;
+export { MAX_ZOOM, MIN_ZOOM };
 const ANIMATION_MS = 220;
 
 /**
