@@ -744,3 +744,76 @@ html[data-desktop-platform='darwin'] .fo-lobby-header :is(button, input) {
   color: var(--fo-text-1);
   background: color-mix(in srgb, var(--fo-paper) 10%, transparent);
 }
+
+/* Personal and team projects. */
+.fo-lobby .fo-lobby-owner-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  margin-left: -6px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border-radius: var(--fo-radius-s);
+}
+.fo-lobby .fo-lobby-owner-switch:hover {
+  background: var(--fo-hover);
+}
+.fo-lobby .fo-lobby-owner-switch > span {
+  font-size: var(--fo-t-xs);
+  color: var(--fo-text-faint);
+}
+.fo-lobby .fo-lobby-owner-menu {
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-width: 180px;
+  padding: 4px;
+  background: var(--fo-menu);
+  border: 1px solid var(--fo-line-2);
+  border-radius: var(--fo-radius-m);
+  box-shadow: var(--fo-elevation-2);
+}
+.fo-lobby .fo-lobby-owner-menu [role='menuitemradio'] {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  cursor: pointer;
+  user-select: none;
+  outline: none;
+  padding: 8px 10px;
+  font-size: var(--fo-t-sm);
+  color: var(--fo-text-2);
+  border-radius: var(--fo-radius-s);
+}
+.fo-lobby .fo-lobby-owner-menu [role='menuitemradio'][data-highlighted] {
+  background: var(--fo-hover);
+}
+.fo-lobby .fo-lobby-owner-menu [role='menuitemradio'][data-state='checked'] {
+  color: var(--fo-lime);
+}
+.fo-lobby .fo-lobby-owner-menu [role='menuitemradio'] > span {
+  color: var(--fo-text-faint);
+}
+.fo-lobby .fo-lobby-team {
+  color: var(--fo-lime);
+}
+.fo-lobby .fo-lobby-owner-choice {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 0;
+  font-size: var(--fo-t-xs);
+  color: var(--fo-text-7);
+}
+.fo-lobby .fo-lobby-owner-choice select {
+  padding: 3px 6px;
+  font: inherit;
+  color: var(--fo-text-1);
+  background: var(--fo-field);
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-s);
+}

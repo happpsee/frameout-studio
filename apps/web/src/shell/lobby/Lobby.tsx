@@ -19,7 +19,17 @@ import WorldsPage from '../../core/world/WorldsPage';
 import ReviewInbox from './ReviewInbox';
 import UsageReport from './UsageReport';
 import ProjectCard, { ExampleCard, NewProjectCard } from './ProjectCard';
-import { type ProjectStage, projectStage } from './format';
+import ProjectsToolbar, { type Filter } from './ProjectsToolbar';
+import {
+  ALL,
+  OwnerChoice,
+  OwnerSwitch,
+  ownerOf,
+  PERSONAL,
+  useOwners,
+  type Owner,
+} from './ProjectOwners';
+import { projectStage } from './format';
 import '../../styles/lobby.css';
 
 interface LobbyProps {
@@ -27,14 +37,6 @@ interface LobbyProps {
   onOpenProject: (id: string) => void;
   onShowIntro: () => void;
 }
-
-type Filter = 'all' | ProjectStage;
-const projectFilters = (): { id: Filter; label: string }[] => [
-  { id: 'all', label: msg('全部', 'All') },
-  { id: 'film', label: msg('有成片', 'With a sequence') },
-  { id: 'material', label: msg('只有素材', 'Assets only') },
-  { id: 'blank', label: msg('空白', 'Empty') },
-];
 
 type Pending =
   { kind: 'rename' | 'delete'; project: ProjectSummary } | { kind: 'trash' | 'usage' | 'reviews' };
@@ -70,23 +72,42 @@ export default function Lobby({ onOpenProject, onShowIntro, onOpenReview }: Lobb
   const now = useNow();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
+  const [owner, setOwner] = useState<Owner>(ALL);
+  const teams = useOwners(projects);
+  // A new project goes where the list is looking, personal when it shows everything.
+  const [newOwner, setNewOwner] = useState<Owner>(PERSONAL);
   const [pending, setPending] = useState<Pending | null>(null);
   const [section, setSection] = useState<LobbySection>('projects');
   const searchRef = useRef<HTMLInputElement>(null);
 
+  const owned = useMemo(
+    () => (owner === ALL ? projects : projects.filter(project => ownerOf(project) === owner)),
+    [projects, owner],
+  );
   const counts = useMemo(() => {
-    const result: Record<Filter, number> = { all: projects.length, film: 0, material: 0, blank: 0 };
-    for (const project of projects) result[projectStage(project)]++;
+    const result: Record<Filter, number> = { all: owned.length, film: 0, material: 0, blank: 0 };
+    for (const project of owned) result[projectStage(project)]++;
     return result;
-  }, [projects]);
+  }, [owned]);
   const needle = query.trim().toLocaleLowerCase();
-  const visible = projects.filter(
+  const visible = owned.filter(
     project =>
       (filter === 'all' || projectStage(project) === filter) &&
       (!needle || displayProjectTitle(project.title).toLocaleLowerCase().includes(needle)),
   );
 
-  const create = (title?: string) => onOpenProject(createProject(title).id);
+  const create = (title?: string) =>
+    onOpenProject(
+      createProject(
+        title,
+        undefined,
+        teams.find(team => team.id === newOwner),
+      ).id,
+    );
+  const chooseOwner = (next: Owner) => {
+    setOwner(next);
+    setNewOwner(next === ALL ? PERSONAL : next);
+  };
   const startExample = (example: StudioExample) => {
     requestExample(example.id);
     create(example.name);
@@ -110,48 +131,26 @@ export default function Lobby({ onOpenProject, onShowIntro, onOpenReview }: Lobb
         <WorldsPage onOpenProject={onOpenProject} />
       ) : (
         <main className="fo-lobby-main">
-          <div className="fo-lobby-toolbar">
-            <h1>{msg('全部项目', 'All projects')}</h1>
-            <div
-              className="fo-lobby-filters"
-              role="group"
-              aria-label={msg('按状态筛选', 'Filter by status')}
-            >
-              {projectFilters().map(({ id, label }) => (
-                <button
-                  key={id}
-                  type="button"
-                  aria-pressed={filter === id}
-                  onClick={() => setFilter(id)}
-                >
-                  {label}
-                  <span>{counts[id]}</span>
-                </button>
-              ))}
-            </div>
-            <span className="fo-lobby-sort">
-              {projects.length
-                ? msg('按最近更新排序', 'Recently updated first')
-                : msg(
-                    '还没有项目：新建一个，或者打开示例试试',
-                    'Create your first project or explore an example.',
-                  )}
-            </span>
-            <button
-              type="button"
-              className="fo-text-button"
-              onClick={() => setPending({ kind: 'reviews' })}
-            >
-              {msg('审片待办', 'Review inbox')}
-            </button>
-            <button
-              type="button"
-              className="fo-text-button"
-              onClick={() => setPending({ kind: 'usage' })}
-            >
-              {msg('生成用量', 'Generation usage')}
-            </button>
-          </div>
+          <ProjectsToolbar
+            title={
+              teams.length > 0 ? (
+                <OwnerSwitch
+                  owner={owner}
+                  teams={teams}
+                  projects={projects}
+                  onOwner={chooseOwner}
+                />
+              ) : (
+                msg('全部项目', 'All projects')
+              )
+            }
+            filter={filter}
+            onFilter={setFilter}
+            counts={counts}
+            empty={!projects.length}
+            onReviews={() => setPending({ kind: 'reviews' })}
+            onUsage={() => setPending({ kind: 'usage' })}
+          />
           {projects.length && !visible.length ? (
             <div className="fo-lobby-no-match" role="status">
               <p>
@@ -168,6 +167,7 @@ export default function Lobby({ onOpenProject, onShowIntro, onOpenReview }: Lobb
                 onClick={() => {
                   setQuery('');
                   setFilter('all');
+                  setOwner(ALL);
                 }}
               >
                 {msg('显示全部项目', 'Show all projects')}
@@ -175,7 +175,14 @@ export default function Lobby({ onOpenProject, onShowIntro, onOpenReview }: Lobb
             </div>
           ) : (
             <ul className="fo-lobby-grid" aria-label={msg('项目', 'Projects')}>
-              <NewProjectCard onCreate={() => create()} />
+              <NewProjectCard
+                onCreate={() => create()}
+                where={
+                  teams.length > 0 && (
+                    <OwnerChoice value={newOwner} teams={teams} onChange={setNewOwner} />
+                  )
+                }
+              />
               {visible.map((project, index) => (
                 <ProjectCard
                   key={project.id}

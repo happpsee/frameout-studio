@@ -112,7 +112,7 @@ describe('project lobby', () => {
     const { onOpenProject } = renderLobby();
     expect(cards()).toEqual(['新建项目', '森林来信', '潮汐之后', '夜游计划']);
     await user.click(screen.getByRole('button', { name: '新建项目' }));
-    expect(projects.createProject).toHaveBeenCalledWith(undefined);
+    expect(projects.createProject).toHaveBeenCalledWith(undefined, undefined, undefined);
     expect(onOpenProject).toHaveBeenCalledWith('new-1');
   });
 
