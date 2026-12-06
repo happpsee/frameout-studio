@@ -4,7 +4,15 @@ import { scriptShots } from '../canvas/notes';
 import { preferenceOnly, uid } from '../project/project';
 import { readInput, stepDependencies } from './workflow-inputs';
 
-export type PlannedShot = { duration: number; references?: string[] };
+export type PlannedShot = {
+  duration: number;
+  references?: string[];
+  /** The empty shot card the image fills. */
+  replace?: string;
+};
+/** Shots in one plan: a few typed by hand, more when they come from an AI breakdown. */
+const TYPED_SHOTS = 8;
+export const PLANNED_SHOTS = 40;
 export function createWorkflow(
   text: string,
   withVideo: boolean,
@@ -12,7 +20,7 @@ export function createWorkflow(
   settings?: PlannedShot[],
 ): Workflow {
   const prompts = scriptShots(text);
-  if (!prompts.length || prompts.length > 8)
+  if (!prompts.length || prompts.length > (settings ? PLANNED_SHOTS : TYPED_SHOTS))
     throw new Error(msg('请输入 1 到 8 个镜头，每行一个', 'Enter 1 to 8 shots, one per line.'));
   const steps: WorkflowStep[] = [];
   if (settings && settings.length !== prompts.length) throw new Error('镜头描述与分镜数量不一致');
@@ -26,6 +34,7 @@ export function createWorkflow(
       );
     const image: WorkflowStep = { id: uid(), prompt, mode: 'image', status: 'queued' };
     const shot = settings?.[index];
+    if (shot?.replace) image.replace = shot.replace;
     if (shot?.references?.length)
       image.inputs = shot.references.map(id => ({ id, source: 'card', role: 'reference' }));
     steps.push(image);
@@ -72,7 +81,7 @@ export function restoreWorkflow(input: Workflow | undefined, recover = true): Wo
   const ids = new Set<string>();
   const statuses = new Set(['queued', 'running', 'paused', 'failed', 'succeeded', 'cancelled']);
   const steps = input.steps
-    .slice(0, 16)
+    .slice(0, PLANNED_SHOTS * 2)
     .filter(step => {
       if (
         !step ||
@@ -107,6 +116,7 @@ export function restoreWorkflow(input: Workflow | undefined, recover = true): Wo
             ),
           }
         : {}),
+      ...(typeof step.replace === 'string' ? { replace: step.replace } : {}),
       outputCardId: typeof step.outputCardId === 'string' ? step.outputCardId : undefined,
       error: typeof step.error === 'string' ? step.error.slice(0, 600) : undefined,
     }));

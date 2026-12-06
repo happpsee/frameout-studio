@@ -1,0 +1,113 @@
+/* The "优化" button and the suggestion it opens under a prompt box (card box and composer). */
+.fo-optimize-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border: 1px solid var(--fo-line-3);
+  border-radius: var(--fo-radius-s);
+  background: none;
+  color: var(--fo-text-2);
+  font: inherit;
+  font-size: var(--fo-t-xs);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.fo-optimize-button:hover:not(:disabled) {
+  background: var(--fo-hover);
+}
+.fo-optimize-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.fo-optimize-button svg,
+.fo-suggestion header svg {
+  width: 13px;
+  height: 13px;
+}
+
+.fo-suggestion {
+  margin-top: 8px;
+  padding: 8px 9px;
+  border: 1px solid var(--fo-line-3);
+  border-radius: var(--fo-radius-s);
+  background: var(--fo-panel-alt);
+  color: var(--fo-text-2);
+  font-size: var(--fo-t-xs);
+  line-height: 1.6;
+}
+.fo-suggestion header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--fo-text-faint);
+}
+.fo-suggestion header > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: auto;
+}
+.fo-suggestion-text {
+  margin: 4px 0 6px;
+  color: var(--fo-text-1);
+  white-space: pre-wrap;
+}
+.fo-suggestion-text mark {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: var(--fo-accent-tint);
+  color: inherit;
+}
+.fo-suggestion-note {
+  margin: 4px 0 0;
+  color: var(--fo-text-faint);
+}
+.fo-suggestion-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+.fo-suggestion-actions button {
+  padding: 4px 10px;
+  border: 1px solid var(--fo-line-3);
+  border-radius: var(--fo-radius-s);
+  background: none;
+  color: var(--fo-text-2);
+  font: inherit;
+  cursor: pointer;
+}
+.fo-suggestion-actions button:hover {
+  background: var(--fo-hover);
+}
+.fo-suggestion-actions .is-primary {
+  border-color: var(--fo-lime);
+  background: var(--fo-lime);
+  color: var(--fo-on-lime);
+  font-weight: 600;
+}
+.fo-suggestion-actions .is-primary:hover {
+  background: var(--fo-lime);
+}
+.fo-suggestion-actions .fo-suggestion-dismiss {
+  margin-left: auto;
+  border-color: transparent;
+  color: var(--fo-text-faint);
+}
+.fo-suggestion-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fo-text-3);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* In the composer it sits right before the generate button. */
+.fo-composer-bottom .fo-optimize-button {
+  margin-left: auto;
+}
+.is-desktop .fo-composer-bottom .fo-optimize-button {
+  align-self: flex-end;
+}

@@ -1,0 +1,322 @@
+// The world library: characters, props, scenes and styles that several projects share, grouped
+// by world ("哈利波特宇宙"). Kept once for the whole app, like the local asset shelf; a project
+// only records which world it belongs to and who is in its cast (see cast.ts).
+import { msg } from '../../i18n';
+import { loadDesktopKeys, readStoredValue, writeStoredValue } from '../project/desktop-storage';
+import { discardImportedMedia, putMedia } from '../project/media-store';
+import { randomId } from '../project/random-id';
+
+export const WORLDS_KEY = 'frameout-worlds-v1';
+
+/** The same four words as a reference's role, so an asset's images go to the model with that role. */
+export type AssetKind = 'character' | 'prop' | 'scene' | 'style';
+export const ASSET_KINDS: AssetKind[] = ['character', 'prop', 'scene', 'style'];
+export const kindLabel = (kind: AssetKind) =>
+  ({
+    character: msg('人物', 'Characters'),
+    prop: msg('物品', 'Props'),
+    scene: msg('场景', 'Scenes'),
+    style: msg('风格', 'Styles'),
+  })[kind];
+/** The sides a character sheet shows; any other picture goes under 其他. */
+export const SHEET_VIEWS = ['正面', '侧面', '背面'];
+
+export interface AssetImage {
+  mediaId: string;
+  /** Which side it shows (正面 / 侧面 / 背面), or '' for any other picture. */
+  view: string;
+}
+/** One version of an asset: young or old, a costume, a season. Generation uses one look at a time. */
+export interface AssetLook {
+  id: string;
+  name: string;
+  /** What this look adds to the asset's own description. */
+  description: string;
+  images: AssetImage[];
+}
+export interface WorldAsset {
+  id: string;
+  worldId: string;
+  kind: AssetKind;
+  name: string;
+  /** Other names a prompt may use for it ("校长" for 邓布利多). */
+  aliases: string[];
+  description: string;
+  looks: AssetLook[];
+  createdAt: number;
+}
+export interface World {
+  id: string;
+  name: string;
+  /** Rules of the world every shot keeps to (era, magic, tone). */
+  setting: string;
+  createdAt: number;
+}
+export interface WorldLibrary {
+  worlds: World[];
+  assets: WorldAsset[];
+}
+
+const MAX_TEXT = 1000;
+const text = (value: unknown, max = MAX_TEXT) =>
+  typeof value === 'string' ? value.trim().slice(0, max) : '';
+const isId = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
+
+export const newLook = (name: string): AssetLook => ({
+  id: randomId(),
+  name: name.trim() || msg('默认', 'Default'),
+  description: '',
+  images: [],
+});
+
+function cleanLook(raw: unknown): AssetLook | null {
+  const look = raw as Partial<AssetLook> | null;
+  if (!look || !isId(look.id)) return null;
+  const images = Array.isArray(look.images)
+    ? look.images.filter(
+        (image): image is AssetImage =>
+          Boolean(image) && /^media-[\w-]+$/.test(image.mediaId) && typeof image.view === 'string',
+      )
+    : [];
+  return { id: look.id, name: text(look.name, 40), description: text(look.description), images };
+}
+
+function cleanAsset(raw: unknown, worlds: Set<string>): WorldAsset | null {
+  const asset = raw as Partial<WorldAsset> | null;
+  if (!asset || !isId(asset.id) || !isId(asset.worldId) || !worlds.has(asset.worldId)) return null;
+  if (!ASSET_KINDS.includes(asset.kind as AssetKind) || !text(asset.name, 40)) return null;
+  const looks = (Array.isArray(asset.looks) ? asset.looks : [])
+    .map(cleanLook)
+    .filter((look): look is AssetLook => Boolean(look));
+  return {
+    id: asset.id,
+    worldId: asset.worldId,
+    kind: asset.kind as AssetKind,
+    name: text(asset.name, 40),
+    aliases: Array.isArray(asset.aliases)
+      ? asset.aliases.map(alias => text(alias, 40)).filter(Boolean)
+      : [],
+    description: text(asset.description),
+    looks: looks.length ? looks : [newLook(msg('默认', 'Default'))],
+    createdAt: Number(asset.createdAt) || 0,
+  };
+}
+
+/** Whatever was saved, made safe to use; a damaged index reads as empty rather than failing. */
+export function cleanLibrary(raw: unknown): WorldLibrary {
+  const value = raw as Partial<WorldLibrary> | null;
+  const worlds = (Array.isArray(value?.worlds) ? value.worlds : [])
+    .filter(world => world && isId(world.id) && text(world.name, 40))
+    .map(world => ({
+      id: world.id,
+      name: text(world.name, 40),
+      setting: text(world.setting),
+      createdAt: Number(world.createdAt) || 0,
+    }));
+  const ids = new Set(worlds.map(world => world.id));
+  const assets = (Array.isArray(value?.assets) ? value.assets : [])
+    .map(asset => cleanAsset(asset, ids))
+    .filter((asset): asset is WorldAsset => Boolean(asset));
+  return { worlds, assets };
+}
+
+// ---- The store: one copy in memory, saved on every change, watched by the screens that show it.
+
+let library: WorldLibrary | null = null;
+let loading: Promise<WorldLibrary> | null = null;
+const listeners = new Set<() => void>();
+const DAMAGED_KEY = `${WORLDS_KEY}-damaged`;
+
+/** What is saved now. A copy that cannot be read is kept aside, never silently written over. */
+function readSaved(): WorldLibrary {
+  const raw = readStoredValue(WORLDS_KEY);
+  if (!raw) return { worlds: [], assets: [] };
+  try {
+    return cleanLibrary(JSON.parse(raw));
+  } catch {
+    if (!readStoredValue(DAMAGED_KEY)) void writeStoredValue(DAMAGED_KEY, raw);
+    return { worlds: [], assets: [] };
+  }
+}
+
+function settle(next: WorldLibrary) {
+  library = next;
+  listeners.forEach(listener => listener());
+  return next;
+}
+
+export function loadLibrary(): Promise<WorldLibrary> {
+  if (library) return Promise.resolve(library);
+  loading ??= loadDesktopKeys([WORLDS_KEY, DAMAGED_KEY]).then(
+    () => settle(readSaved()),
+    (error: unknown) => {
+      // Try again next time rather than staying stuck on one failed read.
+      loading = null;
+      throw error;
+    },
+  );
+  return loading;
+}
+
+let problem = '';
+/** The last change that could not be saved, for the world page to say until it is dismissed. */
+export const problemSnapshot = () => problem;
+export function reportProblem(error?: unknown) {
+  problem =
+    error instanceof Error && error.message
+      ? msg(`没能保存：${error.message}`, `Could not save: ${error.message}`)
+      : error === undefined
+        ? ''
+        : msg('没能保存到世界观', 'Could not save to the world');
+  listeners.forEach(listener => listener());
+}
+/** Runs a change from a screen; a failure is said on the world page instead of being lost. */
+export const attempt = (change: Promise<unknown>) => void change.catch(reportProblem);
+
+/** For React's useSyncExternalStore: null until loaded. */
+export const librarySnapshot = () => library;
+export function subscribeLibrary(listener: () => void) {
+  listeners.add(listener);
+  void loadLibrary().catch(() => {});
+  return () => void listeners.delete(listener);
+}
+
+// Another tab changed the library: show what it saved.
+if (typeof window !== 'undefined')
+  window.addEventListener('storage', event => {
+    if (event.key === WORLDS_KEY && library) settle(readSaved());
+  });
+
+let lastWrite = Promise.resolve();
+/**
+ * Applies a change to what is saved now and saves it. Changes go one after another, across tabs
+ * too, so two windows editing at once both keep their changes.
+ */
+export function editLibrary(change: (draft: WorldLibrary) => void): Promise<WorldLibrary> {
+  async function commit() {
+    await loadLibrary();
+    const draft = readSaved();
+    change(draft);
+    await writeStoredValue(WORLDS_KEY, JSON.stringify(draft));
+    return settle(draft);
+  }
+  const write = lastWrite.then(async () =>
+    navigator.locks ? await navigator.locks.request(WORLDS_KEY, commit) : await commit(),
+  );
+  lastWrite = write.then(
+    () => {},
+    () => {},
+  );
+  return write;
+}
+
+/** Tests only: forget what is in memory, as if the app had just started. */
+export function resetLibraryForTests() {
+  library = null;
+  loading = null;
+}
+
+// ---- Changes the screens make.
+
+export async function createWorld(name: string, setting = ''): Promise<World> {
+  const world: World = {
+    id: randomId(),
+    name: text(name, 40) || msg('未命名世界观', 'Untitled world'),
+    setting: text(setting),
+    createdAt: Date.now(),
+  };
+  await editLibrary(draft => void draft.worlds.push(world));
+  return world;
+}
+
+export function updateWorld(id: string, patch: Partial<Pick<World, 'name' | 'setting'>>) {
+  return editLibrary(draft => {
+    const world = draft.worlds.find(item => item.id === id);
+    if (!world) return;
+    if (patch.name !== undefined) world.name = text(patch.name, 40) || world.name;
+    if (patch.setting !== undefined) world.setting = text(patch.setting);
+  });
+}
+
+export async function createAsset(
+  worldId: string,
+  kind: AssetKind,
+  name: string,
+  firstImage?: Blob,
+): Promise<WorldAsset> {
+  const look = newLook(msg('默认', 'Default'));
+  // A character's first picture is the front of its sheet; anything else's is just a picture.
+  const view = kind === 'character' ? SHEET_VIEWS[0] : '';
+  if (firstImage) look.images.push({ mediaId: await putMedia(firstImage), view });
+  const asset: WorldAsset = {
+    id: randomId(),
+    worldId,
+    kind,
+    name: text(name, 40) || msg('未命名', 'Untitled'),
+    aliases: [],
+    description: '',
+    looks: [look],
+    createdAt: Date.now(),
+  };
+  await editLibrary(draft => void draft.assets.push(asset));
+  return asset;
+}
+
+export function updateAsset(
+  id: string,
+  patch: Partial<Pick<WorldAsset, 'name' | 'aliases' | 'description' | 'kind'>>,
+) {
+  return editLibrary(draft => {
+    const asset = draft.assets.find(item => item.id === id);
+    if (!asset) return;
+    if (patch.name !== undefined) asset.name = text(patch.name, 40) || asset.name;
+    if (patch.aliases !== undefined)
+      asset.aliases = patch.aliases.map(alias => text(alias, 40)).filter(Boolean);
+    if (patch.description !== undefined) asset.description = text(patch.description);
+    if (patch.kind !== undefined) asset.kind = patch.kind;
+  });
+}
+
+export async function removeAsset(id: string) {
+  const asset = (await loadLibrary()).assets.find(item => item.id === id);
+  await editLibrary(draft => void (draft.assets = draft.assets.filter(item => item.id !== id)));
+  for (const look of asset?.looks ?? [])
+    for (const image of look.images) await discardImportedMedia(image.mediaId).catch(() => {});
+}
+
+export async function addLook(assetId: string, name: string): Promise<AssetLook> {
+  const look = newLook(name);
+  await editLibrary(draft => {
+    draft.assets.find(item => item.id === assetId)?.looks.push(look);
+  });
+  return look;
+}
+
+export function updateLook(
+  assetId: string,
+  lookId: string,
+  patch: Partial<Pick<AssetLook, 'name' | 'description'>>,
+) {
+  return editLibrary(draft => {
+    const look = draft.assets.find(item => item.id === assetId)?.looks.find(l => l.id === lookId);
+    if (!look) return;
+    if (patch.name !== undefined) look.name = text(patch.name, 40) || look.name;
+    if (patch.description !== undefined) look.description = text(patch.description);
+  });
+}
+
+/** Puts a picture on a look, in place of the one it had for that view, if any. */
+export async function setLookImage(assetId: string, lookId: string, view: string, image: Blob) {
+  const mediaId = await putMedia(image);
+  let replaced: string | undefined;
+  await editLibrary(draft => {
+    const look = draft.assets.find(item => item.id === assetId)?.looks.find(l => l.id === lookId);
+    if (!look) return;
+    const index = view ? look.images.findIndex(item => item.view === view) : -1;
+    if (index >= 0) {
+      replaced = look.images[index].mediaId;
+      look.images[index] = { mediaId, view };
+    } else look.images.push({ mediaId, view });
+  });
+  if (replaced) await discardImportedMedia(replaced).catch(() => {});
+}

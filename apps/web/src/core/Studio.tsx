@@ -1,3 +1,5 @@
+import CastStrip from './world/CastStrip';
+import SaveToWorld from './world/SaveToWorld';
 import { msg } from '../i18n';
 import { displayProjectTitle } from './project/project';
 import { editorText as t, assetCount } from './editor-text';
@@ -15,12 +17,15 @@ import { useSelectionLayout } from './canvas/useSelectionLayout';
 import { useWorkflow } from './generation/useWorkflow';
 import { useExampleImport } from '../shell/misc/useExampleImport';
 import { useNotes } from './canvas/useNotes';
+import { useStoryboard } from './storyboard/useStoryboard';
+import { directorModel } from './director/director-brain';
+import { modelSeconds } from './production/BoardEditor';
 import { linkedIds } from './canvas/notes';
 import { nextRole } from './generation/consistency';
 import { thumbnails, wantsOriginal } from './canvas/thumbnails';
 import { CanvasNote } from './canvas/CanvasNote';
 import CardPrompt from './generation/CardPrompt';
-import { formatYuan, projectCost, quote, totalCost } from './generation/pricing';
+import { formatYuan, projectCost, totalCost } from './generation/pricing';
 import { mentionNames, resolveMentions } from './generation/mentions';
 import { useOpenPrompts } from './generation/useOpenPrompts';
 import { cardPrompt, type PromptAction } from './generation/card-prompt';
@@ -131,6 +136,8 @@ export default function Studio({
   const [zoomOpen, setZoomOpen] = useState(false);
   /** The video being cut into a new card, while its dialog is open. */
   const [trimming, setTrimming] = useState<Card | null>(null);
+  /** The card being kept in a world, while 存入世界观 is open. */
+  const [savingToWorld, setSavingToWorld] = useState<Card | null>(null);
   const [consistencyOpen, setConsistencyOpen] = useState(false);
   const [panelTab, setPanelTab] = useState<PanelTab | null>(null);
   const [assetsOpen, setAssetsOpen] = useState(false);
@@ -243,6 +250,17 @@ export default function Studio({
     workflow,
     clearCards: () => canvas.selection.select(null),
     toast,
+  });
+  const storyboard = useStoryboard({
+    project,
+    projectRef,
+    update,
+    config: generation.config,
+    workflow,
+    busy: active,
+    toast,
+    needSettings: openSettings,
+    addToSequence,
   });
   const linked = linkedIds(project, project.selected, notes.selected);
   const original = wantsOriginal(canvas.camera.zoom, window.devicePixelRatio);
@@ -387,7 +405,9 @@ export default function Studio({
         draft.cards = draft.cards.filter(item => item.id !== card.id);
       });
       void generation.generate(first, { prompt, mode: 'video', position: card });
-    } else if (action.kind === 'video') void generation.generate(card, { prompt, mode: 'video' });
+    } else if (action.kind === 'video')
+      // A storyboard shot runs as long as the breakdown said.
+      void generation.generate(card, { prompt, mode: 'video', config: shotConfig(card) });
     else if (action.kind === 'redo')
       void generation.generate(action.source, { prompt, mode: 'video', near: card });
     else
@@ -401,6 +421,11 @@ export default function Studio({
         textIds,
       });
   };
+  const shotConfig = (card: Card) =>
+    card.storyboard && {
+      ...generation.config,
+      duration: modelSeconds(card.storyboard.seconds, generation.config.provider),
+    };
   const taskNote =
     selected?.job && pending(selected)
       ? jobNote(selected)
@@ -430,6 +455,7 @@ export default function Studio({
   const composer = (
     <Composer
       generation={generation}
+      directorModel={directorModel(generation.config, project)}
       busy={active}
       notes={project.consistency?.notes ?? ''}
       references={references}
@@ -438,6 +464,7 @@ export default function Studio({
       onSettings={() => openSettings()}
       formRef={composerRef}
       promptRef={promptRef}
+      world={project.world}
     />
   );
   const canvasTools = (
@@ -520,6 +547,7 @@ export default function Studio({
           onExportVideo={openExport}
           onPreview={() => openPreview()}
         />
+        <CastStrip projectId={projectId} project={project} update={update} />
         <div className="fo-workspace-body">
           {desktop && (
             <nav className="fo-desktop-rail" aria-label={t('工作台工具')}>
@@ -663,22 +691,17 @@ export default function Studio({
                         {plan && (
                           <CardPrompt
                             key={card.id}
+                            directorModel={directorModel(generation.config, project)}
                             card={card}
                             plan={plan}
                             busy={active}
                             onRun={(action, text) => runPrompt(card, action, text)}
                             onClose={() => prompts.close(card.id)}
                             toast={toast}
+                            world={project.world}
                             references={sentReferences(card, project)}
                             texts={linkedTexts(card, project.notes)}
-                            prices={{
-                              image: quote(
-                                generation.config,
-                                'image',
-                                sentReferences(card, project).cards.length,
-                              ),
-                              video: quote(generation.config, 'video'),
-                            }}
+                            config={generation.config}
                             onReorder={ids =>
                               update(draft => reorderReferences(draft, card.id, ids))
                             }
@@ -709,6 +732,8 @@ export default function Studio({
                         toast(t('已填入生成框'));
                       }}
                       onPlan={notes.plan}
+                      onBreakdown={storyboard.run}
+                      breakingDown={storyboard.reading === note.id}
                       onStart={() => void workflow.start()}
                       onPause={workflow.pause}
                       onSelectCard={selectCard}
@@ -747,6 +772,7 @@ export default function Studio({
               )}
 
               {!desktop && canvasTools}
+              {storyboard.bar}
               {selected && (
                 <SelectionActions
                   card={selected}
@@ -770,6 +796,7 @@ export default function Studio({
                   onRegenerate={() => void generation.regenerate(selected)}
                   onResume={() => void generation.resume(selected)}
                   onToggleReference={() => toggleReference(selected.id)}
+                  onSaveToWorld={() => setSavingToWorld(selected)}
                   onCycleRole={() =>
                     update(draft => {
                       const card = draft.cards.find(item => item.id === selected.id);
@@ -908,6 +935,16 @@ export default function Studio({
             return projectRef.current;
           }}
           onClose={() => setBackupOpen(false)}
+        />
+      )}
+      {isActive && storyboard.dialog}
+      {isActive && savingToWorld && (
+        <SaveToWorld
+          card={savingToWorld}
+          project={project}
+          update={update}
+          toast={toast}
+          onClose={() => setSavingToWorld(null)}
         />
       )}
       {isActive && trimming && (

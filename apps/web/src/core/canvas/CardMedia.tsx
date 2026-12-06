@@ -4,6 +4,7 @@ import { getLocale } from '../../i18n';
 import { MISSING_MEDIA, PENDING_MEDIA, placeholder } from '../project/project';
 import { DRAFT_LABEL } from './card-links';
 import { thumbnails } from './thumbnails';
+import ShotDraft from '../storyboard/ShotDraft';
 
 // Projects keep stable placeholder URLs. Localize their display without rewriting stored media.
 const englishPlaceholders = new Map([
@@ -37,6 +38,9 @@ export function CardMedia({
     objectPosition: card.crop ?? '50% 50%',
     objectFit: card.provider ? ('contain' as const) : ('cover' as const),
   };
+  // A shot the AI broke a script into says what it will show until it is generated.
+  if (card.label === DRAFT_LABEL && card.storyboard && card.prompt)
+    return <ShotDraft card={card} />;
   const placeholderUrl = englishPlaceholders.get(card.src);
   if (placeholderUrl)
     return (

@@ -27,8 +27,10 @@ const VIDEO: Record<string, Record<string, number>> = {
 /** Model ids carry a date suffix (…-260628); prices are listed by the name before it. */
 const family = (model: string) => model.replace(/-\d{6}$/, '');
 
+// The label says how many references were sent, the world's cast pictures included; reference
+// lines can be removed later, so they only count when the label says nothing.
 const referencesIn = (card: Card) =>
-  card.referenceIds?.length ?? Number(/参考 (\d+)/.exec(card.label ?? '')?.[1] ?? 0);
+  Math.max(card.referenceIds?.length ?? 0, Number(/参考 (\d+)/.exec(card.label ?? '')?.[1] ?? 0));
 
 /** About what one image would cost, or null when its model has no listed price. */
 export function imagePrice(o: {

@@ -1,3 +1,5 @@
+import { isCastReference, pictureRoom, prepareCast, type CastEntry } from '../world/cast';
+import { shotVideoName, shotVideoSpot } from '../storyboard/shot-cards';
 import { displayProviderError } from './provider-error-text';
 import { msg } from '../../i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -75,6 +77,8 @@ type GenerationRequest = {
   sounds?: { card: Card; from: number; length: number }[];
   /** Notes whose words are in the prompt; the new card keeps the lines from them. */
   textIds?: string[];
+  /** The cast a re-run keeps, in the looks the card was made with. */
+  cast?: CastEntry[];
   onCard?: (id: string) => void;
 };
 function wait(ms: number, signal: AbortSignal): Promise<void> {
@@ -273,7 +277,8 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
     }
   }
   function referenceData(card: Card, signal: AbortSignal): Promise<string> {
-    const key = `${card.id}\n${card.src}`;
+    // A cast picture's address is new each time; its media id (in the card id) names it.
+    const key = isCastReference(card) ? card.id : `${card.id}\n${card.src}`;
     let value = encoded.current.get(key);
     if (!value) {
       value = encodeReference(card, signal);
@@ -422,17 +427,36 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
     if (!task) return;
     // Set once the submission is handed to the client, so earlier failures are known not to be sent.
     let sent = false;
+    let releaseCast = () => {};
     try {
       const client = createClient(generationConfig);
       // Shot consistency: shared notes go with every prompt; reference images with images where supported.
       const project = getProject();
-      const prompted = withNotes(text, project.consistency?.notes);
-      if (!video) {
-        const sources = !supportsReferences(generationConfig.provider)
+      // The world's cast the shot names: who they are goes in the prompt, their sheets with it.
+      const base = video
+        ? (request?.references ?? [])
+        : !supportsReferences(generationConfig.provider)
           ? []
           : request?.references
             ? request.references.filter(card => card.kind === 'image' && !card.missingMedia)
             : referenceCards(project);
+      const cast = await prepareCast({
+        text,
+        world: project.world,
+        entries: request?.cast,
+        room: pictureRoom({
+          provider: generationConfig.provider,
+          video,
+          base: base.length,
+          firstFrame: Boolean(source || request?.lastFrame),
+        }),
+      });
+      releaseCast = cast.release;
+      const prompted = cast.prompt(withNotes(text, project.consistency?.notes), base.length + 1);
+      const castRecord = cast.record;
+      if (!video) {
+        const sources = [...base, ...cast.cards];
+        const linked = base;
         const references = sources.length
           ? await Promise.all(sources.map(card => referenceData(card, task.controller.signal)))
           : [];
@@ -447,7 +471,8 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
               config: generationConfig,
               at: request?.position ?? position(request?.near),
               label,
-              referenceIds: sources.map(card => card.id),
+              referenceIds: linked.map(card => card.id),
+              ...castRecord,
               textIds: request?.textIds,
               replace: request?.replace,
               takeGroupId,
@@ -486,7 +511,8 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
           generationConfig: preferenceOnly(generationConfig),
           size: generationConfig.imageSize,
           label: sources.length ? `AI 生成图片 · 参考 ${sources.length}` : 'AI 生成图片',
-          ...(sources.length ? { referenceIds: sources.map(source => source.id) } : {}),
+          ...(linked.length ? { referenceIds: linked.map(source => source.id) } : {}),
+          ...castRecord,
           ...(request?.textIds?.length ? { textIds: request.textIds } : {}),
           generatedAt: new Date().toISOString(),
         };
@@ -500,7 +526,11 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       const lastFrame = request?.lastFrame
         ? await reference(request.lastFrame, task.controller.signal)
         : undefined;
-      const referenceImages = request?.references ?? [];
+      const referenceImages = [...base, ...cast.cards];
+      // A storyboard shot's video goes under its picture; others where asked, or beside the source.
+      const videoSpot = source?.storyboard
+        ? shotVideoSpot(source, getProject().cards)
+        : (request?.position ?? position(request?.near ?? source));
       const soundClips = request?.sounds ?? [];
       const images = referenceImages.length
         ? await Promise.all(
@@ -514,7 +544,10 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
         : [];
       const videoInputs = {
         ...(request?.lastFrame ? { lastFrameId: request.lastFrame.id } : {}),
-        ...(images.length ? { referenceIds: referenceImages.map(card => card.id) } : {}),
+        ...(request?.references?.length
+          ? { referenceIds: request.references.map(card => card.id) }
+          : {}),
+        ...castRecord,
         ...(audios.length
           ? {
               soundReferences: soundClips.map(({ card, from, length }) => ({
@@ -540,7 +573,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
             source,
             takeGroupId,
             config: generationConfig,
-            at: request?.position ?? position(request?.near ?? source),
+            at: videoSpot,
             onCard: request?.onCard,
           },
           task.controller.signal,
@@ -557,8 +590,8 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       task.cardId = id;
       const card: Card = {
         id,
-        ...(request?.position ?? position(request?.near ?? source)),
-        name: text.slice(0, 18) + msg(' · 视频', ' · Video'),
+        ...videoSpot,
+        name: shotVideoName(source, text),
         prompt: text,
         sourceId: source?.id ?? '',
         ...videoInputs,
@@ -622,6 +655,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
         notify('failed', displayProviderError(message));
       }
     } finally {
+      releaseCast();
       finish(task);
     }
   }
@@ -696,7 +730,13 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       return Promise.resolve();
     }
     const replace = plan.replaces ? card.id : undefined;
-    return generate(plan.source, { prompt: plan.prompt, mode: plan.mode, near: card, replace });
+    return generate(plan.source, {
+      prompt: plan.prompt,
+      mode: plan.mode,
+      near: card,
+      replace,
+      cast: card.cast,
+    });
   }
   async function download(card: Card) {
     if (card.missingMedia || (card.job && card.job.status !== 'succeeded')) return;

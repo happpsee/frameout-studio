@@ -7,6 +7,7 @@ import { AgentCommandError, setAgentHandler } from './agent-bridge';
 import { frameFile, viewCard } from './media-view';
 import { checkVideo } from './video-check';
 import { projectSummary } from './project-summary';
+import { loadLibrary, type WorldLibrary } from '../world/world-library';
 import { applyOperations, projectVersion } from './edit-project';
 import { exportStatus, startExport } from './export-command';
 import { cardStatus, generateImage, generateVideo, type GenerateDeps } from './generate-commands';
@@ -64,7 +65,7 @@ export function useAgentCommands(options: Options) {
         case 'card_status':
           return cardStatus(projectRef.current, args.cardId);
         case 'get_project':
-          return versionedSummary(projectRef.current);
+          return versionedSummary(projectRef.current, await loadLibrary().catch(() => undefined));
         case 'edit_project': {
           const version = projectVersion(projectRef.current);
           if (args.version !== version)
@@ -183,6 +184,6 @@ export function useAgentCommands(options: Options) {
   }, [options.active, options.projectId]);
 }
 
-function versionedSummary(project: ProjectState) {
-  return { version: projectVersion(project), ...projectSummary(project) };
+function versionedSummary(project: ProjectState, library?: WorldLibrary) {
+  return { version: projectVersion(project), ...projectSummary(project, library) };
 }

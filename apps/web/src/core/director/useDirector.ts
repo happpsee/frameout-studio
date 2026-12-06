@@ -4,6 +4,8 @@ import type { AIConfig, Card, Note, ProjectState, UpdateProject } from '../../ty
 import { encodeReference } from '../generation/consistency';
 import { CRITIQUE_QUESTION, critiqueRequest, critiqueText, parseCritique } from './critique';
 import { randomId } from '../project/random-id';
+import { useWorldLibrary } from '../world/useWorldLibrary';
+import { DIRECTOR_MODEL, worldBrief } from './director-brain';
 import {
   directorContext,
   directorNotes,
@@ -31,7 +33,12 @@ export function useDirector({ project, update, cards, note, config }: DirectorPr
   const [edit, setEdit] = useState<{ scope: string; value: string }>();
   const savedModel =
     session?.provider === config.provider && session.origin === origin ? session.model : '';
-  const model = edit?.scope === scope ? edit.value : savedModel;
+  // On Ark the director's own fast model, until the user sets another.
+  const model =
+    edit?.scope === scope
+      ? edit.value
+      : savedModel || (config.provider === 'ark' ? DIRECTOR_MODEL : '');
+  const library = useWorldLibrary();
   const setModel = (value: string) => setEdit({ scope, value });
   const [question, setQuestion] = useState('');
   const [attach, setAttach] = useState(true);
@@ -78,10 +85,17 @@ export function useDirector({ project, update, cards, note, config }: DirectorPr
           question: questionWithContext(t.question, t.context),
           answer: critiqueText(t.answer, t.regions).slice(0, 8000),
         })),
-        prompt: questionWithContext(
-          critique ? critiqueRequest(question.trim()) : question.trim(),
-          context,
-        ),
+        // The director knows the world and its cast, as everywhere else in the studio.
+        prompt: [
+          worldBrief(project.world, library),
+          questionWithContext(
+            critique ? critiqueRequest(question.trim()) : question.trim(),
+            context,
+          ),
+        ]
+          .filter(Boolean)
+          .join('\n\n'),
+        quick: true,
         images: encoded,
         signal: controller.signal,
       });

@@ -1,3 +1,4 @@
+import type { ProjectWorld } from '../world/cast';
 import { editorText as t } from '../editor-text';
 import type { Card, ProjectState } from '../../types';
 import {
@@ -278,7 +279,8 @@ export function findProject(id: string): ProjectSummary | undefined {
   return findStored(id);
 }
 
-export function createProject(title?: string): ProjectSummary {
+/** A new project; with `world`, the first episode of a world's next part starts in it. */
+export function createProject(title?: string, world?: ProjectWorld): ProjectSummary {
   const now = Date.now();
   const entry: ProjectSummary = {
     id: newId(),
@@ -289,7 +291,11 @@ export function createProject(title?: string): ProjectSummary {
     shotCount: 0,
     durationSeconds: 0,
   };
-  const project = serializeProject({ ...initialState(), title: entry.title });
+  const project = serializeProject({
+    ...initialState(),
+    title: entry.title,
+    ...(world && { world }),
+  });
   void writeStoredValue(projectDataKeys(entry.id).project, JSON.stringify(project))?.catch(
     () => {},
   );

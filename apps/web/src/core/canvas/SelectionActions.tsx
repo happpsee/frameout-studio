@@ -25,6 +25,8 @@ interface SelectionActionsProps {
   onRegenerate: () => void;
   onResume: () => void;
   onToggleReference: () => void;
+  /** Keeps the picture in a world, as a character, prop, scene or style. */
+  onSaveToWorld?: () => void;
   /** Steps a reference through 角色 / 场景 / 道具 / 风格 / unset. */
   onCycleRole?: () => void;
   onAddShot: () => void;
@@ -53,6 +55,7 @@ export default function SelectionActions({
   onRegenerate,
   onResume,
   onToggleReference,
+  onSaveToWorld,
   onCycleRole,
   onAddShot,
   onAddSound,
@@ -107,6 +110,17 @@ export default function SelectionActions({
         >
           <Icon name="copy" />
           <span>{isReference ? t('取消参考') : t('设为参考')}</span>
+        </button>
+      )}
+      {card.kind === 'image' && !failed && onSaveToWorld && (
+        <button
+          type="button"
+          className="fo-small-button"
+          disabled={!usableReference(card)}
+          onClick={onSaveToWorld}
+        >
+          <Icon name="folder" />
+          <span>{msg('存入世界观', 'Save to a world')}</span>
         </button>
       )}
       {isReference && onCycleRole && (

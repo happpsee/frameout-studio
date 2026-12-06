@@ -4,6 +4,7 @@ import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Note, Workflow } from '../../types';
 import { SCRIPT_SHOT_MAX, scriptProgress, scriptShots } from './notes';
 import Icon from '../../ui/Icon';
+import { DENSITIES, densityLabel, type Density } from '../storyboard/breakdown-ai';
 import './CanvasNote.css';
 
 const shotStatus = {
@@ -38,6 +39,10 @@ type Props = {
   onRemove: (id: string) => void;
   onUsePrompt: (text: string) => void;
   onPlan: (id: string, withVideo: boolean) => void;
+  /** AI 拆分镜: has the AI read the note as a script and break it into shots. */
+  onBreakdown: (id: string, density: Density) => void;
+  /** The AI is reading this note now. */
+  breakingDown: boolean;
   onStart: () => void;
   onPause: () => void;
   onSelectCard: (id: string) => void;
@@ -250,6 +255,7 @@ function NoteActions(
           </button>
         </>
       )}
+      <BreakdownButton {...props} running={running} />
       <button
         type="button"
         className="fo-note-remove"
@@ -260,5 +266,52 @@ function NoteActions(
         <Icon name="trash" />
       </button>
     </footer>
+  );
+}
+
+const DENSITY_KEY = 'frameout-breakdown-density';
+function savedDensity(): Density {
+  try {
+    const value = localStorage.getItem(DENSITY_KEY);
+    return DENSITIES.includes(value as Density) ? (value as Density) : 'normal';
+  } catch {
+    return 'normal';
+  }
+}
+
+/** AI 拆成镜头, with how finely to cut; the choice is remembered for the next script. */
+function BreakdownButton(props: Props & { running: boolean }) {
+  const { note } = props;
+  const [density, setDensity] = useState(savedDensity);
+  return (
+    <span className="fo-note-breakdown">
+      <button
+        type="button"
+        disabled={props.breakingDown || !note.text.trim() || props.running}
+        title={t('AI 读剧本，拆成一个个镜头，认出世界观里的人物')}
+        onClick={() => props.onBreakdown(note.id, density)}
+      >
+        {props.breakingDown ? t('正在拆…') : t('AI 拆成镜头')}
+      </button>
+      <select
+        aria-label={msg('镜头多少', 'How many shots')}
+        value={density}
+        onChange={event => {
+          const value = event.target.value as Density;
+          setDensity(value);
+          try {
+            localStorage.setItem(DENSITY_KEY, value);
+          } catch {
+            /* Remembered for this note only. */
+          }
+        }}
+      >
+        {DENSITIES.map(item => (
+          <option key={item} value={item}>
+            {densityLabel(item)}
+          </option>
+        ))}
+      </select>
+    </span>
   );
 }

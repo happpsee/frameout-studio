@@ -1,5 +1,7 @@
+import type { CastEntry } from '../world/cast';
 import { displayProviderError } from './provider-error-text';
 import { msg } from '../../i18n';
+import { shotVideoName } from '../storyboard/shot-cards';
 import { useEffect, useRef } from 'react';
 import { PROVIDERS } from '@frameout/shared';
 import type { AIConfig, Card, ProjectState, UpdateProject } from '../../types';
@@ -36,6 +38,8 @@ export interface EngineImageRequest {
   referenceIds?: string[];
   textIds?: string[];
   takeGroupId?: string;
+  /** The cast of the project's world it is made with. */
+  cast?: CastEntry[];
   replace?: string;
   onCard?: (id: string) => void;
 }
@@ -58,6 +62,8 @@ export interface EngineVideoRequest {
   referenceIds?: string[];
   source?: Card;
   takeGroupId?: string;
+  /** The cast of the project's world it is made with. */
+  cast?: CastEntry[];
   config: AIConfig;
   at: { x: number; y: number };
   onCard?: (id: string) => void;
@@ -138,6 +144,7 @@ function imagePlaceholder(request: EngineImageRequest, cardId: string, taskId: s
     generationConfig: preferenceOnly(config),
     label: ENGINE_IMAGE_LABEL,
     ...(request.takeGroupId && { takeGroupId: request.takeGroupId }),
+    ...(request.cast?.length && { cast: request.cast }),
     ...(request.referenceIds?.length ? { referenceIds: request.referenceIds } : {}),
     ...(request.textIds?.length ? { textIds: request.textIds } : {}),
     job: {
@@ -155,13 +162,14 @@ function videoPlaceholder(request: EngineVideoRequest, cardId: string, taskId: s
   return {
     id: cardId,
     ...request.at,
-    name: request.text.slice(0, 18) + msg(' · 视频', ' · Video'),
+    name: shotVideoName(request.source, request.text),
     prompt: request.text,
     sourceId: request.source?.id ?? '',
     lastFrameId: request.lastFrameId,
     soundReferences: request.soundReferences,
     textIds: request.textIds,
     ...(request.takeGroupId && { takeGroupId: request.takeGroupId }),
+    ...(request.cast?.length && { cast: request.cast }),
     ...(request.referenceIds?.length ? { referenceIds: request.referenceIds } : {}),
     src: request.source?.src || PENDING_MEDIA,
     kind: 'image',

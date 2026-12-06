@@ -45,6 +45,8 @@ export interface Card {
   takeGroupId?: string;
   /** Generated image: ids of the cards sent as reference images. */
   referenceIds?: string[];
+  /** Generated with these cast members of the project's world (see core/world/cast.ts). */
+  cast?: import('./core/world/cast').CastEntry[];
   /** Provider preferences used for this image, kept even after a desktop task completes. */
   generationConfig?: Omit<AIConfig, 'key'>;
   lastFrameId?: string;
@@ -57,6 +59,8 @@ export interface Card {
   role?: ReferenceRole;
   /** Id of the script note whose shot plan made this card. */
   noteId?: string;
+  /** A shot the AI broke a script into: how it is framed and timed, and what is said in it. */
+  storyboard?: import('./core/storyboard/shot-cards').StoryboardShot;
   model?: string;
   mimeType?: string;
   requestId?: string;
@@ -141,6 +145,8 @@ export interface FilmMusic {
 }
 export interface WorkspaceSnapshot {
   production?: Production;
+  /** The world this project belongs to, and its cast. */
+  world?: import('./core/world/cast').ProjectWorld;
   reviews?: import('./core/film/reviews').ShotReview[];
   version: 1;
   title: string;
@@ -184,6 +190,8 @@ export interface WorkflowStep {
   inputs?: WorkflowInput[];
   config?: Omit<AIConfig, 'key'>;
   textIds?: string[];
+  /** An empty shot card on the canvas that the image takes the place of. */
+  replace?: string;
   outputCardId?: string;
   error?: string;
 }

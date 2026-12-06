@@ -27,6 +27,7 @@ import { withUsage } from '../generation/usage-history';
  */
 const UNDOABLE = [
   'production',
+  'world',
   'title',
   'selected',
   'cards',
@@ -175,6 +176,8 @@ export function useWorkspace(projectId: string) {
         });
         // Versions saved before references were kept in them leave the current ones as they are.
         if (restored.consistency) draft.consistency = restored.consistency;
+        // Likewise the world and cast: older versions without them keep the current ones.
+        if (restored.world) draft.world = restored.world;
         if (draft.workflow) {
           draft.workflow.status = 'paused';
           for (const step of draft.workflow.steps) {
