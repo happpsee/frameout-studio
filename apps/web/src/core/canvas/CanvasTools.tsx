@@ -45,6 +45,8 @@ interface CanvasToolsProps {
   onAddNote: (kind: 'text' | 'script') => void;
   onTidy: () => void;
   onDirector: () => void;
+  assistantOpen: boolean;
+  onAssistant: () => void;
   /** Desktop only: the header has no view tabs there. */
   listView: boolean;
   onToggleList: () => void;
@@ -133,6 +135,16 @@ export default function CanvasTools(props: CanvasToolsProps) {
         label={t('整理画布')}
         title={t('整理画布：脚本和它的结果排在一起 · ⌥ ⇧ F')}
         onClick={props.onTidy}
+      />
+      <ToolButton
+        icon="assistant"
+        label={msg('助手', 'Assistant')}
+        title={msg(
+          '助手：从剧本一步步做到成片',
+          'Assistant: from a script to the film, step by step',
+        )}
+        expanded={props.assistantOpen}
+        onClick={props.onAssistant}
       />
       <ToolButton
         icon="sparkles"

@@ -1,0 +1,132 @@
+/* 助手: a panel at the canvas's right, the road to the film above, what to do now below. */
+.fo-assistant {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 35;
+  width: 340px;
+  max-height: calc(100% - 120px);
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px 16px;
+  font-size: var(--fo-t-sm);
+  color: var(--fo-text-1);
+  background: var(--fo-raised);
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-l);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 40%);
+}
+.fo-assistant header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.fo-assistant header button {
+  padding: 2px 8px;
+  background: none;
+  border: 0;
+  font-size: 18px;
+  color: var(--fo-text-faint);
+}
+.fo-assistant-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fo-assistant-steps li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  color: var(--fo-text-faint);
+}
+.fo-assistant-steps li.is-done {
+  color: var(--fo-text-3);
+}
+.fo-assistant-steps li.is-now {
+  font-weight: 600;
+  color: var(--fo-text-1);
+}
+.fo-assistant-steps li > span {
+  width: 14px;
+  color: var(--fo-lime);
+}
+.fo-assistant-steps small {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.fo-assistant section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--fo-line);
+}
+.fo-assistant p {
+  margin: 0;
+  line-height: 1.6;
+  color: var(--fo-text-3);
+}
+.fo-assistant-intake,
+.fo-assistant-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.fo-assistant textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  resize: vertical;
+  color: var(--fo-text-1);
+  background: var(--fo-field);
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-m);
+}
+.fo-assistant-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.fo-assistant-row > span {
+  color: var(--fo-text-faint);
+}
+.fo-assistant button {
+  padding: 7px 12px;
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-m);
+}
+.fo-assistant button.is-primary {
+  font-weight: 600;
+  color: var(--fo-on-lime);
+  background: var(--fo-lime);
+  border-color: transparent;
+}
+.fo-assistant button:disabled {
+  opacity: 0.5;
+}
+.fo-assistant small {
+  color: var(--fo-text-faint);
+}
+.fo-assistant small[role='alert'] {
+  color: var(--fo-warn, #f5a524);
+}
+/* The storyboard's bar, inside the panel instead of over the canvas. */
+.fo-assistant .fo-shot-bar {
+  position: static;
+  transform: none;
+  flex-wrap: wrap;
+  padding: 0;
+  white-space: normal;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+.fo-assistant .fo-shot-bar .fo-shot-bar-go {
+  border-color: transparent;
+}

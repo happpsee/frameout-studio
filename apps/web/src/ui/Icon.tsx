@@ -45,6 +45,7 @@ const paths: Record<string, ReactNode> = {
       <path d="M16 8V3H3v13h5" />
     </>
   ),
+  assistant: <path d="M4 4h16v12H9l-5 4V4Zm4 5h8m-8 3h5" />,
   sparkles: <path d="m12 2 3 7 7 3-7 3-3 7-3-7-7-3 7-3 3-7ZM20 1v4m-2-2h4" />,
   settings: (
     <>
