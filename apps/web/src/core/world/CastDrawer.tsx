@@ -4,6 +4,9 @@ import type { ProjectState, UpdateProject } from '../../types';
 import Icon from '../../ui/Icon';
 import { Face } from './CastStrip';
 import { ASSET_KINDS, kindLabel, type World, type WorldLibrary } from './world-library';
+import TeamCastSection from '../team/TeamCastSection';
+import type { TeamVersion } from '../team/team-library';
+import type { Team } from '../team/teams';
 
 export default function CastDrawer({
   world,
@@ -11,12 +14,17 @@ export default function CastDrawer({
   project,
   update,
   onClose,
+  team,
+  teamAssets = [],
 }: {
   world: World;
   library: WorldLibrary;
   project: ProjectState;
   update: UpdateProject;
   onClose: () => void;
+  /** A team project's team: its published assets can be brought in. */
+  team?: Team;
+  teamAssets?: TeamVersion[];
 }) {
   const cast = project.world?.cast ?? [];
   const assets = library.assets.filter(asset => asset.worldId === world.id);
@@ -37,7 +45,7 @@ export default function CastDrawer({
           <Icon name="x" />
         </button>
       </header>
-      {!assets.length && (
+      {!assets.length && !team && (
         <p className="fo-cast-world">
           {msg(
             '这个世界观里还没有人物和道具：到项目列表的「世界观」里添加。',
@@ -84,6 +92,15 @@ export default function CastDrawer({
           </section>
         );
       })}
+      {team && (
+        <TeamCastSection
+          team={team}
+          world={world}
+          library={library}
+          assets={teamAssets}
+          onImported={asset => setCast(asset.id, asset.looks[0].id)}
+        />
+      )}
       <button type="button" className="fo-cast-done" onClick={onClose}>
         {msg('完成', 'Done')}
       </button>

@@ -19,7 +19,7 @@ interface LobbyHeaderProps {
   onSection: (section: LobbySection) => void;
 }
 
-export type LobbySection = 'projects' | 'worlds';
+export type LobbySection = 'projects' | 'worlds' | 'teams';
 
 /** ⌘K / Ctrl+K focuses the search field from anywhere in the lobby. */
 function useSearchShortcut(searchRef: RefObject<HTMLInputElement | null>) {
@@ -77,6 +77,13 @@ export default function LobbyHeader({
           onClick={() => onSection('worlds')}
         >
           {msg('世界观', 'Worlds')}
+        </button>
+        <button
+          type="button"
+          aria-current={section === 'teams' ? 'page' : undefined}
+          onClick={() => onSection('teams')}
+        >
+          {msg('团队', 'Teams')}
         </button>
       </nav>
       <div className="fo-lobby-search" role="search">

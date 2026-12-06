@@ -44,6 +44,20 @@ export interface WorldAsset {
   description: string;
   looks: AssetLook[];
   createdAt: number;
+  /** The team assets this one was published as: the next publish there is a new version. */
+  publishedTo?: TeamLink[];
+  /** A team asset brought in, fixed at one version until the user switches. */
+  fromTeam?: PinnedTeamAsset;
+}
+export interface PinnedTeamAsset extends TeamLink {
+  /** The version it was switched from, to go back to. */
+  before?: number;
+}
+/** A version of an asset in a team's library. */
+export interface TeamLink {
+  teamId: string;
+  assetId: string;
+  version: number;
 }
 export interface World {
   id: string;
@@ -51,6 +65,8 @@ export interface World {
   /** Rules of the world every shot keeps to (era, magic, tone). */
   setting: string;
   createdAt: number;
+  /** The team whose assets were brought in here, for a team project with no world of its own. */
+  teamId?: string;
 }
 export interface WorldLibrary {
   worlds: World[];
@@ -99,7 +115,23 @@ function cleanAsset(raw: unknown, worlds: Set<string>): WorldAsset | null {
     description: text(asset.description),
     looks: looks.length ? looks : [newLook(msg('默认', 'Default'))],
     createdAt: Number(asset.createdAt) || 0,
+    ...(cleanLink(asset.fromTeam) && {
+      fromTeam: {
+        ...cleanLink(asset.fromTeam)!,
+        ...(Number(asset.fromTeam?.before) > 0 && { before: Number(asset.fromTeam?.before) }),
+      },
+    }),
+    ...(Array.isArray(asset.publishedTo) && {
+      publishedTo: asset.publishedTo.map(cleanLink).filter((link): link is TeamLink => !!link),
+    }),
   };
+}
+
+export function cleanLink(raw: unknown): TeamLink | undefined {
+  const link = raw as Partial<TeamLink> | null;
+  return link && isId(link.teamId) && isId(link.assetId) && Number(link.version) > 0
+    ? { teamId: link.teamId, assetId: link.assetId, version: Number(link.version) }
+    : undefined;
 }
 
 /** Whatever was saved, made safe to use; a damaged index reads as empty rather than failing. */
@@ -112,6 +144,7 @@ export function cleanLibrary(raw: unknown): WorldLibrary {
       name: text(world.name, 40),
       setting: text(world.setting),
       createdAt: Number(world.createdAt) || 0,
+      ...(isId(world.teamId) && { teamId: world.teamId }),
     }));
   const ids = new Set(worlds.map(world => world.id));
   const assets = (Array.isArray(value?.assets) ? value.assets : [])
@@ -319,4 +352,14 @@ export async function setLookImage(assetId: string, lookId: string, view: string
     } else look.images.push({ mediaId, view });
   });
   if (replaced) await discardImportedMedia(replaced).catch(() => {});
+}
+
+/** Records that this asset is now `link.version` of a team asset. */
+export function markPublished(assetId: string, link: TeamLink) {
+  return editLibrary(draft => {
+    const asset = draft.assets.find(item => item.id === assetId);
+    if (!asset) return;
+    const others = (asset.publishedTo ?? []).filter(item => item.teamId !== link.teamId);
+    asset.publishedTo = [...others, link];
+  });
 }

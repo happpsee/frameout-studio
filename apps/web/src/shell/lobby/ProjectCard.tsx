@@ -142,6 +142,11 @@ export default function ProjectCard({
           </button>
         </h3>
         <p className="fo-lobby-meta">
+          {project.team && (
+            <span className="fo-lobby-team">
+              {project.team.name || msg('未命名团队', 'Untitled team')}
+            </span>
+          )}
           <span>{projectStatus(project)}</span>
           <span>{timeAgo(project.updatedAt, now)}</span>
         </p>

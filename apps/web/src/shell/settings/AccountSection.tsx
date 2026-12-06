@@ -17,7 +17,7 @@ import {
 import { canRememberKeys } from './secrets';
 import './account.css';
 
-function SignIn() {
+export function SignIn() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [remember, setRemember] = useState(true);

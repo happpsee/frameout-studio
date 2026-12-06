@@ -137,6 +137,17 @@ describe('project list', () => {
     expect(first.id).not.toBe(second.id);
   });
 
+  it('keeps a team project’s team in the list, and personal projects have none', () => {
+    const team = createProject('第 1 集', undefined, { id: 'team-1', name: '雨夜组' });
+    createProject('我的草稿');
+    const listed = listProjects();
+    expect(listed.find(project => project.id === team.id)?.team).toEqual({
+      id: 'team-1',
+      name: '雨夜组',
+    });
+    expect(listed.find(project => project.id !== team.id)?.team).toBeUndefined();
+  });
+
   it('moves projects to 已删除项目 and back, and forgets the last opened one when deleted', () => {
     vi.useFakeTimers({ now: 10_000 });
     const a = createProject('甲');

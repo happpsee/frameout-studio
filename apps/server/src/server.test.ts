@@ -189,3 +189,63 @@ test('a request over the size limit is refused before reaching a provider', asyn
     assert.equal(response.json().error.code, 'BODY_TOO_LARGE');
   });
 });
+
+test('account routes forward team calls with their method, and refuse odd paths', async () => {
+  const seen: string[] = [];
+  const backend: FetchImpl = async (url, init) => {
+    seen.push(`${init?.method} ${String(url)} ${String(init?.body ?? '')}`);
+    return json(200, { ok: true });
+  };
+  const accountApi = { url: 'http://api.internal', token: 'internal' };
+  await withServer({ accountApi }, backend, async base => {
+    const call = (method: string, path: string, body?: unknown) =>
+      fetch(`${base}/api/account${path}`, {
+        method,
+        headers: { authorization: 'Bearer t', 'content-type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    assert.equal((await call('PATCH', '/teams/ab12/members/3', { can_publish: true })).status, 200);
+    assert.equal((await call('DELETE', '/teams/ab12/invites/9')).status, 200);
+    assert.equal((await call('GET', '/teams/ab12/assets/cd34/versions')).status, 200);
+    assert.equal((await call('GET', '/teams/..%2f..%2fholds')).status, 404);
+    assert.equal((await call('PUT', '/teams/ab12')).status, 404);
+  });
+  assert.deepEqual(seen, [
+    'PATCH http://api.internal/teams/ab12/members/3 {"can_publish":true}',
+    'DELETE http://api.internal/teams/ab12/invites/9 ',
+    'GET http://api.internal/teams/ab12/assets/cd34/versions ',
+  ]);
+});
+
+test('team pictures pass through as bytes, both ways', async () => {
+  const hash = 'a'.repeat(64);
+  const seen: { method?: string; type?: string; size: number }[] = [];
+  const backend: FetchImpl = async (_url, init) => {
+    const headers = init?.headers as Record<string, string>;
+    seen.push({
+      method: init?.method,
+      type: headers['content-type'],
+      size: init?.body ? (init.body as Uint8Array).byteLength : 0,
+    });
+    return init?.method === 'GET'
+      ? new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/png' } })
+      : new Response(null, { status: 204 });
+  };
+  const accountApi = { url: 'http://api.internal', token: 'internal' };
+  await withServer({ accountApi }, backend, async base => {
+    const url = `${base}/api/account/teams/ab12/media/${hash}`;
+    const put = await fetch(url, {
+      method: 'PUT',
+      headers: { authorization: 'Bearer t', 'content-type': 'image/png' },
+      body: new Uint8Array(40_000),
+    });
+    assert.equal(put.status, 204);
+    const got = await fetch(url, { headers: { authorization: 'Bearer t' } });
+    assert.deepEqual([...new Uint8Array(await got.arrayBuffer())], [1, 2, 3]);
+    assert.equal(got.headers.get('content-type'), 'image/png');
+  });
+  assert.deepEqual(seen, [
+    { method: 'PUT', type: 'image/png', size: 40_000 },
+    { method: 'GET', type: undefined, size: 0 },
+  ]);
+});

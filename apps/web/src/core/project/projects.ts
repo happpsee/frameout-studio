@@ -1,6 +1,7 @@
 import type { ProjectWorld } from '../world/cast';
+import { cleanTeam, type Team } from '../team/teams';
 import { editorText as t } from '../editor-text';
-import type { Card, ProjectState } from '../../types';
+import type { ProjectState } from '../../types';
 import {
   CHECKPOINTS_STORAGE_KEY,
   PROJECT_STORAGE_KEY,
@@ -19,6 +20,9 @@ import {
   serializeProject,
 } from './project';
 import { randomId } from './random-id';
+import { summarizeProject } from './project-summary';
+
+export { summarizeProject };
 
 export interface ProjectSummary {
   /** Stable, lowercase letters and digits; used inside storage keys. */
@@ -38,6 +42,8 @@ export interface ProjectSummary {
   coverKind?: 'image' | 'video';
   /** Set while the project is in 已删除项目. */
   deletedAt?: number;
+  /** The team whose assets it uses; none for a personal project. Its canvas is still the owner's alone. */
+  team?: Team;
 }
 /** `storage: 'legacy'` keeps a migrated project in the pre-project keys (browser storage was full). */
 type StoredProject = ProjectSummary & { storage?: 'legacy' };
@@ -46,7 +52,6 @@ interface ProjectIndex {
   lastOpenedId?: string;
   projects: StoredProject[];
 }
-type Summary = Omit<ProjectSummary, 'id' | 'createdAt' | 'updatedAt' | 'deletedAt'>;
 
 /** Deleted projects are kept this long before purgeDeletedProjects drops them. */
 export const DELETED_PROJECT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
@@ -98,6 +103,7 @@ function cleanEntry(value: unknown): StoredProject | null {
   if (typeof raw.deletedAt === 'number' && Number.isFinite(raw.deletedAt))
     entry.deletedAt = raw.deletedAt;
   if (raw.storage === 'legacy') entry.storage = 'legacy';
+  if (cleanTeam(raw.team)) entry.team = cleanTeam(raw.team);
   return entry;
 }
 
@@ -179,34 +185,6 @@ function newId(): string {
   return randomId().slice(0, 16);
 }
 
-function coverOf(card: Card): Pick<Summary, 'coverMediaId' | 'coverSrc' | 'coverKind'> | null {
-  if (card.kind === 'audio' || (card.job && card.job.status !== 'succeeded')) return null;
-  if (card.mediaId) return { coverMediaId: card.mediaId, coverKind: card.kind };
-  const src = card.src || '';
-  const lasting =
-    src.startsWith('/assets/') ||
-    (src.startsWith('https://') && !card.remoteTemporary && src.length <= 2048);
-  return lasting ? { coverSrc: src, coverKind: card.kind } : null;
-}
-
-/** What the lobby shows for a project, worked out from its contents. */
-export function summarizeProject(project: Pick<ProjectState, 'title' | 'cards' | 'sequence'>) {
-  const cards = project.cards.filter(card => !card.sessionOnly);
-  const byId = new Map(cards.map(card => [card.id, card]));
-  const shots = project.sequence.filter(shot => byId.has(shot.cardId));
-  const candidates = [...shots.map(shot => byId.get(shot.cardId)!), ...cards.slice().reverse()];
-  let cover: ReturnType<typeof coverOf> = null;
-  for (const card of candidates) if ((cover = coverOf(card))) break;
-  const summary: Summary = {
-    title: project.title || DEFAULT_PROJECT_TITLE,
-    cardCount: cards.length,
-    shotCount: shots.length,
-    durationSeconds: shots.reduce((total, shot) => total + finite(shot.duration), 0),
-    ...cover,
-  };
-  return summary;
-}
-
 /**
  * Before projects there was one workspace. On the first start without an index it becomes a
  * project (a copy; the old keys stay as a backup). Returns the index that was stored.
@@ -279,8 +257,11 @@ export function findProject(id: string): ProjectSummary | undefined {
   return findStored(id);
 }
 
-/** A new project; with `world`, the first episode of a world's next part starts in it. */
-export function createProject(title?: string, world?: ProjectWorld): ProjectSummary {
+/**
+ * A new project; with `world`, the first episode of a world's next part starts in it; with `team`,
+ * it belongs to that team and can use its assets.
+ */
+export function createProject(title?: string, world?: ProjectWorld, team?: Team): ProjectSummary {
   const now = Date.now();
   const entry: ProjectSummary = {
     id: newId(),
@@ -290,6 +271,7 @@ export function createProject(title?: string, world?: ProjectWorld): ProjectSumm
     cardCount: 0,
     shotCount: 0,
     durationSeconds: 0,
+    ...(team && { team: { id: team.id, name: team.name } }),
   };
   const project = serializeProject({
     ...initialState(),

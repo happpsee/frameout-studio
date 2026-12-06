@@ -64,7 +64,8 @@ export function loadAccount() {
   if (token) void refreshAccount();
 }
 
-async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+/** A request to the 帧外账号 service as the signed-in user. */
+export async function accountCall<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(ACCOUNT_PATH + path, {
     ...init,
     headers: {
@@ -74,14 +75,32 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
     credentials: 'omit',
   });
   const reply = (await response.json().catch(() => null)) as
-    (T & { error?: { message?: string } }) | null;
+    (T & { error?: { message?: string; code?: string } }) | null;
   if (!response.ok) {
     if (response.status === 401 && token) await forget();
-    throw new Error(
-      reply?.error?.message || msg('帧外账号服务没有响应', 'The account service did not answer'),
+    throw Object.assign(
+      new Error(
+        reply?.error?.message || msg('帧外账号服务没有响应', 'The account service did not answer'),
+      ),
+      { code: reply?.error?.code },
     );
   }
   return reply as T;
+}
+
+/** Bytes to or from the 帧外账号 service (a team picture), as the signed-in user. */
+export async function accountBytes(path: string, upload?: Blob): Promise<Blob> {
+  const response = await fetch(ACCOUNT_PATH + path, {
+    method: upload ? 'PUT' : 'GET',
+    headers: {
+      ...(upload ? { 'Content-Type': upload.type || 'image/png' } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: upload,
+    credentials: 'omit',
+  });
+  if (!response.ok) throw new Error(msg('图片没能传输', 'The picture did not transfer'));
+  return response.blob();
 }
 
 type Signed = { account: { email: string; balance_fen: number }; token: string };
@@ -92,7 +111,7 @@ async function signIn(
   password: string,
   remember: boolean,
 ) {
-  const signed = await call<Signed>(path, {
+  const signed = await accountCall<Signed>(path, {
     method: 'POST',
     body: JSON.stringify({ email, password }),
   });
@@ -115,14 +134,14 @@ async function forget() {
 }
 
 export async function logout() {
-  await call('/logout', { method: 'POST' }).catch(() => {});
+  await accountCall('/logout', { method: 'POST' }).catch(() => {});
   await forget();
 }
 
 /** The balance as the account backend has it now, after a call has been paid, say. */
 export async function refreshAccount() {
   if (!token) return;
-  const me = await call<{ email: string; balance_fen: number }>('/me').catch(() => null);
+  const me = await accountCall<{ email: string; balance_fen: number }>('/me').catch(() => null);
   if (me) {
     view = { email: me.email, balanceFen: me.balance_fen };
     changed();

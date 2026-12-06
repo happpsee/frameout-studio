@@ -10,7 +10,11 @@ import CastDrawer from './CastDrawer';
 import SheetButton from './SheetButton';
 import { useMediaUrl } from './useMediaUrl';
 import { useWorldLibrary } from './useWorldLibrary';
-import { SHEET_VIEWS } from './world-library';
+import { attempt, SHEET_VIEWS } from './world-library';
+import { listProjects } from '../project/projects';
+import { teamWorld } from '../team/team-import';
+import { useTeamAssets } from '../team/TeamCastSection';
+import { TeamBadge } from '../team/TeamVersionDialog';
 import './cast.css';
 
 export function Face({ hit, size = 24 }: { hit: CastHit; size?: number }) {
@@ -58,30 +62,48 @@ export default function CastStrip({
   const library = useWorldLibrary();
   const [adding, setAdding] = useState(false);
   const [hidden, setHidden] = useState(() => declined().includes(projectId));
-  if (!library?.worlds.length) return null;
+  // A team project can bring in its team's assets, even before the user keeps worlds.
+  const [team] = useState(() => listProjects().find(item => item.id === projectId)?.team);
+  const teamAssets = useTeamAssets(team?.id);
+  if (!library || (!library.worlds.length && !team)) return null;
   const world = library.worlds.find(item => item.id === project.world?.id);
+  const startWithTeam = () =>
+    team &&
+    attempt(
+      teamWorld(team).then(made => {
+        update(draft => void (draft.world = { id: made.id, cast: [] }));
+        setAdding(true);
+      }),
+    );
   if (!world && hidden) return null;
   if (!world)
     return (
       <div className="fo-cast-strip" role="region" aria-label={msg('世界观', 'World')}>
-        <label className="fo-cast-pick">
-          <span>{msg('把这个项目放进世界观', 'Put this project in a world')}</span>
-          <select
-            value=""
-            onChange={event =>
-              update(draft => void (draft.world = { id: event.target.value, cast: [] }))
-            }
-          >
-            <option value="" disabled>
-              {msg('选择…', 'Choose…')}
-            </option>
-            {library.worlds.map(item => (
-              <option key={item.id} value={item.id}>
-                {item.name}
+        {library.worlds.length > 0 && (
+          <label className="fo-cast-pick">
+            <span>{msg('把这个项目放进世界观', 'Put this project in a world')}</span>
+            <select
+              value=""
+              onChange={event =>
+                update(draft => void (draft.world = { id: event.target.value, cast: [] }))
+              }
+            >
+              <option value="" disabled>
+                {msg('选择…', 'Choose…')}
               </option>
-            ))}
-          </select>
-        </label>
+              {library.worlds.map(item => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {team && !library.worlds.some(item => item.teamId === team.id) && (
+          <button type="button" className="fo-cast-add" onClick={startWithTeam}>
+            + {msg(`用团队「${team.name}」的资产`, `Use ${team.name}’s assets`)}
+          </button>
+        )}
         <button
           type="button"
           className="fo-cast-decline"
@@ -103,6 +125,12 @@ export default function CastStrip({
         <span key={hit.asset.id} className="fo-cast-chip">
           <Face hit={hit} />
           {hit.asset.looks.length > 1 ? `${hit.asset.name} · ${hit.look.name}` : hit.asset.name}
+          <TeamBadge
+            asset={hit.asset}
+            newest={
+              teamAssets.find(version => version.assetId === hit.asset.fromTeam?.assetId)?.number
+            }
+          />
           {!hit.look.images.length && (
             <SheetButton
               asset={hit.asset}
@@ -135,7 +163,10 @@ export default function CastStrip({
         </span>
       )}
       <button type="button" className="fo-cast-add" onClick={() => setAdding(true)}>
-        + {msg('从世界观加人', 'Add from the world')}
+        +{' '}
+        {team
+          ? msg('加人（世界观或团队）', 'Add (world or team)')
+          : msg('从世界观加人', 'Add from the world')}
       </button>
       {adding && (
         <CastDrawer
@@ -144,6 +175,8 @@ export default function CastStrip({
           project={project}
           update={update}
           onClose={() => setAdding(false)}
+          team={team}
+          teamAssets={teamAssets}
         />
       )}
     </div>

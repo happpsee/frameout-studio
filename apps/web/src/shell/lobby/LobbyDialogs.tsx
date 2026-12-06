@@ -14,7 +14,7 @@ interface LobbyDialogProps {
 }
 
 /** A modal that is open while mounted. Esc and a backdrop click close it. */
-function LobbyDialog({ title, onClose, className, children }: LobbyDialogProps) {
+export function LobbyDialog({ title, onClose, className, children }: LobbyDialogProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const headingId = useId();
 

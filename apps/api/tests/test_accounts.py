@@ -1,3 +1,6 @@
+import hashlib
+from pathlib import Path
+
 from fastapi.testclient import TestClient
 from sqlalchemy.pool import StaticPool
 
@@ -58,3 +61,102 @@ def test_accounts_balance_and_holds_never_overdraw() -> None:
 def test_sqlite_memory_pool_is_shared() -> None:
     # The in-memory database must be one database for the whole app, not one per connection.
     assert isinstance(client()[1].engine.pool, StaticPool)
+
+
+def test_teams_invites_and_publishing() -> None:
+    api, _store = client()
+
+    def sign_up(email: str) -> dict[str, str]:
+        made = api.post(
+            "/accounts", json={"email": email, "password": "12345678"}, headers=INTERNAL
+        )
+        return {**INTERNAL, "Authorization": f"Bearer {made.json()['token']}"}
+
+    owner, ann = sign_up("owner@x.co"), sign_up("ann@x.co")
+    team = api.post("/teams", json={"name": "雨夜组"}, headers=owner).json()
+    assert (team["role"], team["can_publish"]) == ("owner", True)
+    tid = team["id"]
+    # A registered email joins at once; an unregistered one waits and joins when it signs up.
+    api.post(f"/teams/{tid}/invites", json={"email": "Ann@x.co"}, headers=owner)
+    pending = api.post(f"/teams/{tid}/invites", json={"email": "bo@x.co"}, headers=owner).json()
+    assert [i["email"] for i in pending["invites"]] == ["bo@x.co"]
+    bo = sign_up("bo@x.co")
+    assert [t["name"] for t in api.get("/teams", headers=bo).json()["teams"]] == ["雨夜组"]
+    shown = api.get(f"/teams/{tid}", headers=ann).json()
+    assert shown["invites"] == [] and len(shown["members"]) == 3
+
+    # Only the owner invites and grants publishing; a member can leave, the owner cannot.
+    ann_id = next(m["user_id"] for m in shown["members"] if m["email"] == "ann@x.co")
+    refused = api.post(f"/teams/{tid}/invites", json={"email": "c@x.co"}, headers=ann)
+    assert refused.status_code == 403
+    granted = api.patch(f"/teams/{tid}/members/{ann_id}", json={"can_publish": True}, headers=owner)
+    assert next(m for m in granted.json()["members"] if m["user_id"] == ann_id)["can_publish"]
+    owner_id = team["members"][0]["user_id"]
+    assert api.delete(f"/teams/{tid}/members/{owner_id}", headers=owner).status_code == 409
+    assert api.delete(f"/teams/{tid}/members/{ann_id}", headers=ann).status_code == 204
+    # Out of the team, it is not there to see.
+    assert api.get(f"/teams/{tid}", headers=ann).status_code == 404
+
+
+def test_team_library_versions_and_media(tmp_path: Path) -> None:
+    app = create_app("sqlite://", "internal", tmp_path)
+    api = TestClient(app)
+
+    def sign_up(email: str) -> dict[str, str]:
+        made = api.post(
+            "/accounts", json={"email": email, "password": "12345678"}, headers=INTERNAL
+        )
+        return {**INTERNAL, "Authorization": f"Bearer {made.json()['token']}"}
+
+    owner, ann = sign_up("owner@x.co"), sign_up("ann@x.co")
+    tid = api.post("/teams", json={"name": "雨夜组"}, headers=owner).json()["id"]
+    api.post(f"/teams/{tid}/invites", json={"email": "ann@x.co"}, headers=owner)
+    picture = b"\x89PNG fixture"
+    digest = hashlib.sha256(picture).hexdigest()
+    look = {
+        "id": "l1",
+        "name": "默认",
+        "description": "",
+        "images": [{"hash": digest, "view": "正面"}],
+    }
+    content = {
+        "kind": "character",
+        "name": "阿青",
+        "aliases": [],
+        "description": "短发",
+        "looks": [look],
+    }
+
+    # A version's pictures must be uploaded first; a member without publishing cannot do either.
+    missing = api.post(f"/teams/{tid}/assets", json={"content": content}, headers=owner)
+    assert (missing.status_code, missing.json()["error"]["message"]) == (409, digest)
+    png = {"content-type": "image/png"}
+    assert (
+        api.put(f"/teams/{tid}/media/{digest}", content=picture, headers={**ann, **png}).status_code
+        == 403
+    )
+    wrong = api.put(f"/teams/{tid}/media/{'0' * 64}", content=picture, headers={**owner, **png})
+    assert wrong.status_code == 400
+    assert (
+        api.put(
+            f"/teams/{tid}/media/{digest}", content=picture, headers={**owner, **png}
+        ).status_code
+        == 204
+    )
+
+    first = api.post(f"/teams/{tid}/assets", json={"content": content}, headers=owner).json()
+    assert (first["number"], first["published_by"]) == (1, "owner@x.co")
+    changed = {**content, "description": "长发"}
+    again = {"asset_id": first["asset_id"], "content": changed}
+    assert api.post(f"/teams/{tid}/assets", json=again, headers=owner).json()["number"] == 2
+    assert api.post(f"/teams/{tid}/assets", json=again, headers=ann).status_code == 403
+
+    # Members see the newest version, every older one unchanged, and the pictures.
+    latest = api.get(f"/teams/{tid}/assets", headers=ann).json()["assets"]
+    assert [(a["number"], a["content"]["description"]) for a in latest] == [(2, "长发")]
+    history = api.get(f"/teams/{tid}/assets/{first['asset_id']}/versions", headers=ann).json()
+    assert [v["content"]["description"] for v in history["versions"]] == ["长发", "短发"]
+    got = api.get(f"/teams/{tid}/media/{digest}", headers=ann)
+    assert (got.content, got.headers["content-type"]) == (picture, "image/png")
+    outsider = sign_up("out@x.co")
+    assert api.get(f"/teams/{tid}/media/{digest}", headers=outsider).status_code == 404

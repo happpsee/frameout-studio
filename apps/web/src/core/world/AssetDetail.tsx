@@ -20,6 +20,8 @@ import {
 import { assetUsage, type WorldProject } from './world-projects';
 import { useMediaUrl } from './useMediaUrl';
 import SheetButton from './SheetButton';
+import PublishToTeam from '../team/PublishToTeam';
+import { TeamPinned } from '../team/TeamVersionDialog';
 import { initialConfig } from '../../shell/settings/preferences';
 import { directorModel } from '../director/director-brain';
 
@@ -136,87 +138,96 @@ export default function AssetDetail({
   );
   return (
     <section className="fo-world-detail" aria-label={asset.name} key={asset.id}>
-      <div className="fo-world-detail-head">
-        <input
-          className="fo-world-name"
-          aria-label={msg('名字', 'Name')}
-          {...field(asset.name, name => attempt(updateAsset(asset.id, { name })))}
-        />
-        <select
-          aria-label={msg('类别', 'Kind')}
-          value={asset.kind}
-          onChange={event =>
-            attempt(updateAsset(asset.id, { kind: event.target.value as AssetKind }))
-          }
-        >
-          {ASSET_KINDS.map(kind => (
-            <option key={kind} value={kind}>
-              {kindLabel(kind)}
-            </option>
-          ))}
-        </select>
-      </div>
-      <label className="fo-world-field">
-        <span>
-          {msg('别名（写镜头时用这些名字也能认出来，用逗号隔开）', 'Other names (comma-separated)')}
-        </span>
-        <input
-          {...field(asset.aliases.join('，'), value =>
-            attempt(updateAsset(asset.id, { aliases: value.split(/[,，、]/) })),
-          )}
-        />
-      </label>
-      <div className="fo-world-looks" role="tablist" aria-label={msg('造型', 'Looks')}>
-        {asset.looks.map(item => (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            aria-selected={item.id === look.id}
-            onClick={() => setLookId(item.id)}
+      <TeamPinned asset={asset} />
+      <fieldset className="fo-world-fields" disabled={Boolean(asset.fromTeam)}>
+        <div className="fo-world-detail-head">
+          <input
+            className="fo-world-name"
+            aria-label={msg('名字', 'Name')}
+            {...field(asset.name, name => attempt(updateAsset(asset.id, { name })))}
+          />
+          <select
+            aria-label={msg('类别', 'Kind')}
+            value={asset.kind}
+            onChange={event =>
+              attempt(updateAsset(asset.id, { kind: event.target.value as AssetKind }))
+            }
           >
-            {item.name}
+            {ASSET_KINDS.map(kind => (
+              <option key={kind} value={kind}>
+                {kindLabel(kind)}
+              </option>
+            ))}
+          </select>
+        </div>
+        <label className="fo-world-field">
+          <span>
+            {msg(
+              '别名（写镜头时用这些名字也能认出来，用逗号隔开）',
+              'Other names (comma-separated)',
+            )}
+          </span>
+          <input
+            {...field(asset.aliases.join('，'), value =>
+              attempt(updateAsset(asset.id, { aliases: value.split(/[,，、]/) })),
+            )}
+          />
+        </label>
+        <div className="fo-world-looks" role="tablist" aria-label={msg('造型', 'Looks')}>
+          {asset.looks.map(item => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={item.id === look.id}
+              onClick={() => setLookId(item.id)}
+            >
+              {item.name}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="fo-world-add-look"
+            onClick={() =>
+              attempt(
+                addLook(asset.id, msg('新造型', 'New look')).then(added => setLookId(added.id)),
+              )
+            }
+          >
+            + {msg('造型', 'Look')}
           </button>
-        ))}
-        <button
-          type="button"
-          className="fo-world-add-look"
-          onClick={() =>
-            attempt(addLook(asset.id, msg('新造型', 'New look')).then(added => setLookId(added.id)))
-          }
-        >
-          + {msg('造型', 'Look')}
-        </button>
-      </div>
-      <label className="fo-world-field">
-        <span>{msg('造型名', 'Look name')}</span>
-        <input
-          key={look.id}
-          {...field(look.name, name => attempt(updateLook(asset.id, look.id, { name })))}
-        />
-      </label>
-      <LookSheet asset={asset} look={look} affected={lookShots.length} shots={lookShots} />
-      <div className="fo-world-texts">
+        </div>
         <label className="fo-world-field">
-          <span>{msg('设定（每次生成都会带上）', 'Description (sent with every shot)')}</span>
-          <textarea
-            rows={4}
-            {...field(asset.description, description =>
-              attempt(updateAsset(asset.id, { description })),
-            )}
-          />
-        </label>
-        <label className="fo-world-field">
-          <span>{msg('这个造型的补充', 'What this look adds')}</span>
-          <textarea
+          <span>{msg('造型名', 'Look name')}</span>
+          <input
             key={look.id}
-            rows={4}
-            {...field(look.description, description =>
-              attempt(updateLook(asset.id, look.id, { description })),
-            )}
+            {...field(look.name, name => attempt(updateLook(asset.id, look.id, { name })))}
           />
         </label>
-      </div>
+        <LookSheet asset={asset} look={look} affected={lookShots.length} shots={lookShots} />
+        <div className="fo-world-texts">
+          <label className="fo-world-field">
+            <span>{msg('设定（每次生成都会带上）', 'Description (sent with every shot)')}</span>
+            <textarea
+              rows={4}
+              {...field(asset.description, description =>
+                attempt(updateAsset(asset.id, { description })),
+              )}
+            />
+          </label>
+          <label className="fo-world-field">
+            <span>{msg('这个造型的补充', 'What this look adds')}</span>
+            <textarea
+              key={look.id}
+              rows={4}
+              {...field(look.description, description =>
+                attempt(updateLook(asset.id, look.id, { description })),
+              )}
+            />
+          </label>
+        </div>
+      </fieldset>
+      {!asset.fromTeam && <PublishToTeam asset={asset} />}
       <div className="fo-world-usage">
         <span>{msg('出场', 'Appears in')}</span>
         {usage.length ? (

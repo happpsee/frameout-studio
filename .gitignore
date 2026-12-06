@@ -19,8 +19,9 @@ output/
 *.tar.gz
 *.zip
 
-# Local databases (the account backend's SQLite in development)
+# Local databases (the account backend's SQLite in development) and team pictures
 *.db
+team-media/
 
 # Local settings
 .env
