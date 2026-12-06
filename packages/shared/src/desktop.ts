@@ -37,6 +37,10 @@ export interface DesktopBridge {
     transcribe(wav: ArrayBuffer): Promise<string>;
     cancel(): Promise<void>;
   };
+  /** Puts a 剪映 draft into 剪映's draft folder; answers with the draft's name, or '' if the user gave up choosing the folder. */
+  jianying?: {
+    save(name: string, files: { name: string; data: ArrayBuffer }[]): Promise<string>;
+  };
   storage: {
     read(key: string): Promise<ArrayBuffer | null>;
     write(key: string, data: ArrayBuffer): Promise<void>;
@@ -67,6 +71,7 @@ export const DESKTOP_CHANNELS = {
   speechNarrate: 'frameout:speech:narrate',
   speechTranscribe: 'frameout:speech:transcribe',
   speechCancel: 'frameout:speech:cancel',
+  jianyingSave: 'frameout:jianying:save',
   storageRead: 'frameout:storage:read',
   storageWrite: 'frameout:storage:write',
   openTemporaryDownload: 'frameout:open-temporary-download',
@@ -77,3 +82,6 @@ export const DESKTOP_CHANNELS = {
   prepareClose: 'frameout:prepare-close',
   closeReady: 'frameout:close-ready',
 } as const;
+
+/** Stands in a 剪映 draft's JSON for the folder the draft lands in; the desktop app fills it in. */
+export const JIANYING_DRAFT_ROOT = '{{FRAMEOUT_JIANYING_DRAFT}}';
