@@ -8,7 +8,7 @@ import {
   PROVIDER_KEY_PAGES,
   type ProviderId,
 } from './providers.ts';
-import { RELAY_PATH, type RelayEnvelope } from './relay.ts';
+import { ACCOUNT_KEY_PREFIX, isAccountKey, RELAY_PATH, type RelayEnvelope } from './relay.ts';
 
 type Provider = ProviderId;
 type ProviderPreset = {
@@ -180,7 +180,11 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
   if (!found) throw new AIError('不支持的供应商', { code: 'CONFIG_PROVIDER' });
   const preset = found;
   const baseUrl = validateBaseUrl(config.baseUrl || preset.baseUrl);
-  const transport: Transport = config.transport || (provider === 'compatible' ? 'direct' : 'proxy');
+  // A 帧外账号 call always goes through FRAMEOUT's relay, which holds the provider key.
+  const account = isAccountKey(config.key);
+  const transport: Transport = account
+    ? 'proxy'
+    : config.transport || (provider === 'compatible' ? 'direct' : 'proxy');
   if (transport !== 'direct' && transport !== 'proxy')
     throw new AIError('不支持的请求方式', { code: 'CONFIG_TRANSPORT' });
   if (transport === 'proxy' && (provider === 'compatible' || baseUrl !== preset.baseUrl)) {
@@ -276,10 +280,15 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
         url = proxyPath;
         init.method = 'POST';
         init.headers = { 'Content-Type': 'application/json' };
+        if (account)
+          init.headers = {
+            ...init.headers,
+            Authorization: 'Bearer ' + key.slice(ACCOUNT_KEY_PREFIX.length),
+          };
         const envelope: RelayEnvelope = {
           provider,
           baseUrl,
-          apiKey: key,
+          ...(account ? { account: true as const } : { apiKey: key }),
           path,
           method,
           ...(body === undefined ? {} : { body }),

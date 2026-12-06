@@ -1,0 +1,116 @@
+/* 帧外账号 at the top of API 设置. */
+.fo-account {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  background: var(--fo-card);
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-l);
+}
+.fo-account header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.fo-account header span,
+.fo-account > small {
+  font-size: var(--fo-t-xs);
+  line-height: 1.6;
+  color: var(--fo-text-faint);
+}
+.fo-account-sign {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.fo-account-sign label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fo-t-xs);
+  color: var(--fo-text-faint);
+}
+.fo-account-sign input:not([type='checkbox']) {
+  padding: 7px 10px;
+  font: inherit;
+  font-size: var(--fo-t-sm);
+  color: var(--fo-text-1);
+  background: var(--fo-field);
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-m);
+}
+.fo-account-sign .fo-account-remember {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.fo-account-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 8px;
+}
+.fo-account button {
+  padding: 6px 12px;
+  font-size: var(--fo-t-sm);
+  color: var(--fo-text-2);
+  background: transparent;
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-m);
+}
+.fo-account button.is-primary {
+  font-weight: 600;
+  color: var(--fo-on-lime);
+  background: var(--fo-lime);
+  border-color: var(--fo-lime);
+}
+.fo-account button:disabled {
+  opacity: 0.45;
+}
+.fo-account-sign small[role='alert'] {
+  grid-column: 1 / -1;
+  color: var(--fo-danger);
+}
+.fo-account-me {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--fo-t-sm);
+}
+.fo-account-me strong {
+  margin-right: auto;
+}
+.fo-account-sources {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fo-account-sources li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: var(--fo-t-sm);
+}
+.fo-account-sources [role='radiogroup'] {
+  display: inline-flex;
+  padding: 2px;
+  background: var(--fo-field);
+  border: 1px solid var(--fo-line);
+  border-radius: 999px;
+}
+.fo-account-sources [role='radio'] {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: 999px;
+}
+.fo-account-sources [role='radio'][aria-checked='true'] {
+  color: var(--fo-text-1);
+  background: var(--fo-hover);
+}

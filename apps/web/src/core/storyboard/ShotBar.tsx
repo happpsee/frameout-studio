@@ -12,6 +12,7 @@ import { modelSeconds } from '../production/BoardEditor';
 import { castInText, pictureRoom, planPictures } from '../world/cast';
 import { useWorldLibrary } from '../world/useWorldLibrary';
 import { waitingShots } from './shot-cards';
+import { addLineSubtitles, linesWithoutSubtitles } from './shot-subtitles';
 import { shotsForVideo, videoPlan, writeVideoPrompts } from './shot-videos';
 import { PROVIDER_CAPABILITIES } from '@frameout/shared';
 
@@ -212,21 +213,44 @@ export default function ShotBar(props: Props) {
     : [];
   if (ready.length) return <Videos props={props} shots={ready} library={library} />;
   const videos = videosForFilm(project);
-  if (!videos.length) return null;
+  if (videos.length)
+    return (
+      <div className="fo-shot-bar" role="status">
+        <strong>
+          {msg(
+            `${videos.length} 段镜头视频还没进成片`,
+            `${videos.length} shot videos not in the film`,
+          )}
+        </strong>
+        <button
+          type="button"
+          className="fo-shot-bar-go"
+          onClick={() => {
+            props.addToSequence(videos.map(card => card.id));
+            // The shots' lines come along as subtitles, each tied to its shot.
+            props.update(draft => void addLineSubtitles(draft));
+          }}
+        >
+          {msg('按镜头顺序放进成片，台词变字幕', 'Add in shot order, lines as subtitles')}
+        </button>
+      </div>
+    );
+  const lines = linesWithoutSubtitles(project);
+  if (!lines.length) return null;
   return (
     <div className="fo-shot-bar" role="status">
       <strong>
         {msg(
-          `${videos.length} 段镜头视频还没进成片`,
-          `${videos.length} shot videos not in the film`,
+          `成片里 ${lines.length} 句台词还没有字幕`,
+          `${lines.length} lines in the film have no subtitle`,
         )}
       </strong>
       <button
         type="button"
         className="fo-shot-bar-go"
-        onClick={() => props.addToSequence(videos.map(card => card.id))}
+        onClick={() => props.update(draft => void addLineSubtitles(draft))}
       >
-        {msg('按镜头顺序放进成片', 'Add to the film in shot order')}
+        {msg('台词变字幕', 'Add them as subtitles')}
       </button>
     </div>
   );

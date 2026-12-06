@@ -3,7 +3,10 @@
 import json
 from pathlib import Path
 
-from frameout_api.main import app
+from frameout_api.main import create_app
+
+# The schema only: an in-memory database, nothing written to disk.
+app = create_app("sqlite://", "schema-only")
 
 output = Path(__file__).resolve().parent.parent / "dist" / "openapi.json"
 output.parent.mkdir(exist_ok=True)

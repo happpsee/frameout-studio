@@ -2,11 +2,22 @@
 export interface RelayEnvelope {
   provider: string;
   baseUrl: string;
-  apiKey: string;
+  /** The user's own key; absent for a call paid from a 帧外账号. */
+  apiKey?: string;
+  /** Paid from the 帧外账号 whose sign-in goes in the Authorization header. */
+  account?: true;
   path: string;
   method: 'GET' | 'POST';
   body?: unknown;
 }
+
+/**
+ * A 帧外账号 sign-in carried where a key would go, so code that asks "is there a key?" works for
+ * both. createClient sends it as the account's Authorization, never as a provider key.
+ */
+export const ACCOUNT_KEY_PREFIX = 'frameout-account:';
+export const isAccountKey = (key: string | undefined) =>
+  Boolean(key?.startsWith(ACCOUNT_KEY_PREFIX));
 
 /** Error body every non-2xx `/api` response uses. */
 export interface ApiErrorBody {

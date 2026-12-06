@@ -19,6 +19,9 @@ import {
 } from './world-library';
 import { assetUsage, type WorldProject } from './world-projects';
 import { useMediaUrl } from './useMediaUrl';
+import SheetButton from './SheetButton';
+import { initialConfig } from '../../shell/settings/preferences';
+import { directorModel } from '../director/director-brain';
 
 const viewName = (view: string) =>
   ({ 正面: msg('正面', 'Front'), 侧面: msg('侧面', 'Side'), 背面: msg('背面', 'Back') })[view] ??
@@ -50,8 +53,11 @@ function LookSheet(props: {
   const others = look.images.filter(image => !SHEET_VIEWS.includes(image.view));
   const put = (target: string, file: File) =>
     attempt(setLookImage(asset.id, look.id, target, file).then(() => setPending(null)));
+  // The project list has no generation box: the settings saved on this computer are used.
+  const [config] = useState(initialConfig);
   return (
     <>
+      <SheetButton asset={asset} look={look} config={config} model={directorModel(config, {})} />
       <div className="fo-world-sheet">
         {[...SHEET_VIEWS, ''].map(target => (
           <Slot

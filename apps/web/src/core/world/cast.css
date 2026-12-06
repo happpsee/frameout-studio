@@ -203,3 +203,41 @@
 .fo-cast-strip .fo-cast-decline:hover {
   color: var(--fo-text-1);
 }
+/* AI 生成设定图: on a cast chip (icon and price) and on the world page (with words). */
+.fo-sheet-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.fo-sheet-button button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  font-size: var(--fo-t-xs);
+  color: var(--fo-text-2);
+  background: transparent;
+  border: 1px dashed var(--fo-line-green-strong);
+  border-radius: 999px;
+}
+.fo-sheet-button button svg {
+  width: 12px;
+  height: 12px;
+}
+.fo-sheet-button button small {
+  color: var(--fo-text-faint);
+}
+.fo-sheet-button button:disabled {
+  opacity: 0.5;
+}
+.fo-cast-strip .fo-sheet-button.is-compact button {
+  display: inline-flex;
+  width: auto;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+}
+.fo-sheet-error {
+  max-width: 260px;
+  color: var(--fo-danger);
+}

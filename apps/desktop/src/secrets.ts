@@ -1,5 +1,5 @@
 import type { SafeStorage } from 'electron';
-import { isProviderId, PROVIDER_IDS, queue, type ProviderId } from '@frameout/shared';
+import { isSecretId, queue, SECRET_IDS, type SecretId } from '@frameout/shared';
 import { nativeText } from './language.ts';
 import { createStorage } from './storage.ts';
 
@@ -9,7 +9,7 @@ export type KeyStore = Pick<
   SafeStorage,
   'isEncryptionAvailable' | 'encryptString' | 'decryptString'
 >;
-export type SavedKeys = Partial<Record<ProviderId, string>>;
+export type SavedKeys = Partial<Record<SecretId, string>>;
 
 export interface Secrets {
   available(): boolean;
@@ -22,7 +22,7 @@ const validKey = (value: string) =>
   value.length > 0 && value.length <= 4096 && /^[\x21-\x7e]+$/.test(value);
 
 /**
- * API keys the user chose to remember. They are encrypted with Electron safeStorage
+ * API keys the user chose to remember: the providers' and other services' (see SECRET_IDS). They are encrypted with Electron safeStorage
  * using the macOS Keychain or Windows DPAPI and never stored in plain text.
  */
 export function createSecrets(directory: string, safeStorage: KeyStore): Secrets {
@@ -39,9 +39,9 @@ export function createSecrets(directory: string, safeStorage: KeyStore): Secrets
       return {};
     }
     const keys: SavedKeys = {};
-    for (const provider of PROVIDER_IDS) {
-      const value = saved?.[provider];
-      if (typeof value === 'string' && validKey(value)) keys[provider] = value;
+    for (const id of SECRET_IDS) {
+      const value = saved?.[id];
+      if (typeof value === 'string' && validKey(value)) keys[id] = value;
     }
     return keys;
   }
@@ -50,7 +50,7 @@ export function createSecrets(directory: string, safeStorage: KeyStore): Secrets
     available: () => safeStorage.isEncryptionAvailable(),
     read,
     write(provider, key) {
-      if (!isProviderId(provider)) throw new TypeError('Unknown provider');
+      if (!isSecretId(provider)) throw new TypeError('Unknown provider');
       if (key !== null && (typeof key !== 'string' || !validKey(key)))
         throw new TypeError('Invalid API key');
       if (!safeStorage.isEncryptionAvailable())

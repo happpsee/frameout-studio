@@ -5,6 +5,7 @@ description = "帧外后端：账号、项目、Key 保险箱、任务与用量�
 requires-python = ">=3.12"
 dependencies = [
   "fastapi>=0.115",
+  "sqlalchemy>=2.0",
   "uvicorn>=0.34",
 ]
 

@@ -84,6 +84,13 @@ const paths: Record<string, ReactNode> = {
   tidy: <path d="M4 5h6v6H4zM14 5h6v6h-6zM4 15h6v4H4zM14 15h6v4h-6z" />,
   text: <path d="M5 6h14M5 11h14M5 16h9" />,
   list: <path d="M9 6h11M9 12h11M9 18h11M4 6h.1M4 12h.1M4 18h.1" />,
+  scissors: (
+    <>
+      <circle cx="6" cy="6" r="3" />
+      <circle cx="6" cy="18" r="3" />
+      <path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12" />
+    </>
+  ),
 };
 
 /** React SVGs keep the existing icon styling without injecting markup. */

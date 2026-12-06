@@ -23,6 +23,8 @@ import {
   withReferenceRoles,
 } from './consistency';
 import { initialConfig, redact, saveProfile } from '../../shell/settings/preferences';
+import { refreshAccount, sourced } from '../../shell/settings/account';
+import { isAccountKey } from '@frameout/shared';
 import { desktopBridge } from '../../platform';
 import { CARD_CENTER } from '../canvas/canvas-camera';
 import { freeSpot, STEP_X } from '../canvas/canvas-layout';
@@ -388,7 +390,9 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
   }
   async function generate(source?: Card, request?: GenerationRequest): Promise<void> {
     if (taskRef.current) return;
-    const generationConfig = request?.config ?? config;
+    const video = Boolean(source) || (request?.mode ?? mode) === 'video';
+    // The user's own key, or the 帧外账号, as chosen for images and for videos.
+    const generationConfig = sourced(request?.config ?? config, video ? 'video' : 'image');
     const text = (request?.prompt ?? prompt).trim();
     if (!text) {
       toast(
@@ -401,7 +405,6 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       );
       return;
     }
-    const video = Boolean(source) || (request?.mode ?? mode) === 'video';
     const previous = request?.near ?? source;
     const takeGroupId = previous && takeGroup(previous);
     if (!generationConfig.key) {
@@ -656,6 +659,8 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       }
     } finally {
       releaseCast();
+      // A call paid from the 帧外账号 changed its balance.
+      if (isAccountKey(generationConfig.key)) void refreshAccount();
       finish(task);
     }
   }
@@ -679,7 +684,9 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       );
       return;
     }
-    if (!config.key) {
+    // Videos are checked on the key, or the 帧外账号, that videos are made with now.
+    const resumeConfig = sourced(config, 'video');
+    if (!resumeConfig.key) {
       needSettings(
         msg(
           '补填该供应商的密钥后，再继续查询原任务。',
@@ -690,8 +697,8 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
     }
     const previous = card.job.config;
     if (
-      config.provider !== previous.provider ||
-      config.baseUrl.replace(/\/+$/, '') !== previous.baseUrl.replace(/\/+$/, '')
+      resumeConfig.provider !== previous.provider ||
+      resumeConfig.baseUrl.replace(/\/+$/, '') !== previous.baseUrl.replace(/\/+$/, '')
     ) {
       toast(
         msg(
@@ -705,9 +712,9 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
     if (!task) return;
     task.cardId = card.id;
     try {
-      await poll(card.id, createClient({ ...previous, key: config.key }), task);
+      await poll(card.id, createClient({ ...previous, key: resumeConfig.key }), task);
     } catch (error) {
-      const message = redact(error instanceof Error ? error.message : error, config.key);
+      const message = redact(error instanceof Error ? error.message : error, resumeConfig.key);
       if (mounted.current && ownsTask(task)) {
         const latest = getProject().cards.find(c => c.id === card.id);
         if (latest?.job && !['failed', 'succeeded'].includes(latest.job.status))

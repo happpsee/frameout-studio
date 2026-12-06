@@ -1,0 +1,210 @@
+// 帧外账号: a user can sign in to FRAMEOUT and pay from a balance instead of bringing a key.
+//
+// The same server runs in two places. On the user's computer (desktop sidecar, local web) it has
+// no platform keys and no account backend: it forwards account requests and 帧外账号 calls to the
+// FRAMEOUT cloud (cloudUrl). In the cloud it has both: it asks the account backend (FastAPI) who is
+// signed in, holds the call's estimated cost, calls the provider with FRAMEOUT's own key, then
+// settles the hold when the call succeeds and voids it when it fails.
+import express, { type Router } from 'express';
+import {
+  imagePrice,
+  OFFICIAL_BASE_URLS,
+  RELAY_PATH,
+  videoPrice,
+  type OfficialProvider,
+} from '@frameout/shared';
+import type { Settings } from './config.ts';
+import {
+  failure,
+  relay,
+  RelayError,
+  send,
+  validateTarget,
+  type FetchImpl,
+  type Reply,
+  type Target,
+} from './relay.ts';
+
+export const ACCOUNT_PATH = '/api/account';
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The browser's account routes, and where each goes on the account backend. */
+const BACKEND: Record<string, { method: string; path: string }> = {
+  'POST /register': { method: 'POST', path: '/accounts' },
+  'POST /login': { method: 'POST', path: '/sessions' },
+  'POST /logout': { method: 'DELETE', path: '/sessions' },
+  'GET /me': { method: 'GET', path: '/me' },
+  'GET /entries': { method: 'GET', path: '/me/entries' },
+};
+
+const OFF = () => failure(503, 'ACCOUNT_OFF', '这台帧外还没连上帧外账号服务，请先用自己的 API Key');
+
+async function reply(response: Response): Promise<Reply> {
+  return { status: response.status, body: (await response.text()) || '{}' };
+}
+
+/** One request to the account backend, as the user (`authorization`) when given. */
+function backend(
+  settings: Settings,
+  fetchImpl: FetchImpl,
+  method: string,
+  path: string,
+  o: { body?: unknown; authorization?: string } = {},
+) {
+  const api = settings.accountApi!;
+  return fetchImpl(api.url + path, {
+    method,
+    headers: {
+      'x-internal-token': api.token,
+      ...(o.authorization ? { authorization: o.authorization } : {}),
+      ...(o.body === undefined ? {} : { 'content-type': 'application/json' }),
+    },
+    body: o.body === undefined ? undefined : JSON.stringify(o.body),
+    redirect: 'error',
+    signal: AbortSignal.timeout(15_000),
+  });
+}
+
+export function accountRoutes(settings: Settings, fetchImpl: FetchImpl): Router {
+  const router = express.Router();
+  router.use(express.json({ limit: '16kb' }));
+  router.all('/{*path}', async (req, res) => {
+    const authorization = req.headers.authorization;
+    try {
+      if (settings.accountApi) {
+        const route = BACKEND[`${req.method} ${req.path}`];
+        if (!route) return send(res, failure(404, 'NOT_FOUND', '接口不存在'));
+        const body = req.method === 'POST' && req.path !== '/logout' ? req.body : undefined;
+        return send(
+          res,
+          await reply(
+            await backend(settings, fetchImpl, route.method, route.path, { body, authorization }),
+          ),
+        );
+      }
+      if (settings.cloudUrl) {
+        const forwarded = await fetchImpl(settings.cloudUrl + ACCOUNT_PATH + req.path, {
+          method: req.method,
+          headers: {
+            ...(authorization ? { authorization } : {}),
+            ...(req.method === 'POST' ? { 'content-type': 'application/json' } : {}),
+          },
+          body: req.method === 'POST' ? JSON.stringify(req.body ?? {}) : undefined,
+          redirect: 'error',
+          signal: AbortSignal.timeout(15_000),
+        });
+        return send(res, await reply(forwarded));
+      }
+      send(res, OFF());
+    } catch {
+      send(res, failure(502, 'ACCOUNT_UNREACHABLE', '连不上帧外账号服务，请稍后重试'));
+    }
+  });
+  return router;
+}
+
+/** What a call costs a 帧外账号, in fen; 0 for queries; null when there is no price for it. */
+export function priceFen(target: Target, provider: OfficialProvider, markup: number) {
+  if (target.method === 'GET') return 0;
+  const path = new URL(target.url).pathname;
+  const body = target.body ?? {};
+  let yuan: number | null;
+  if (target.image) {
+    const image = body.image;
+    yuan = imagePrice({
+      provider,
+      model: typeof body.model === 'string' ? body.model : undefined,
+      size: typeof body.size === 'string' ? body.size : undefined,
+      references: Array.isArray(image) ? image.length : image ? 1 : 0,
+    });
+  } else if (path.endsWith('/contents/generations/tasks')) {
+    yuan = videoPrice({
+      provider,
+      model: typeof body.model === 'string' ? body.model : undefined,
+      resolution: typeof body.resolution === 'string' ? body.resolution : undefined,
+      seconds: Number(body.duration) || 0,
+    });
+  } else if (path.endsWith('/chat/completions')) yuan = 0.01;
+  else yuan = null;
+  return yuan === null ? null : Math.ceil(yuan * 100 * markup);
+}
+
+/** A 帧外账号 call, paid from the signed-in user's balance. */
+export async function accountRelay(
+  envelope: unknown,
+  authorization: string | undefined,
+  settings: Settings,
+  fetchImpl: FetchImpl,
+): Promise<Reply> {
+  if (!authorization) return failure(401, 'SIGNED_OUT', '先登录帧外账号');
+  try {
+    if (!settings.accountApi) {
+      if (!settings.cloudUrl) return OFF();
+      return await reply(
+        await fetchImpl(settings.cloudUrl + RELAY_PATH, {
+          method: 'POST',
+          headers: { authorization, 'content-type': 'application/json' },
+          body: JSON.stringify(envelope),
+          redirect: 'error',
+          signal: AbortSignal.timeout(settings.imageTimeout + 30_000),
+        }),
+      );
+    }
+    return await platformCall(envelope, authorization, settings, fetchImpl);
+  } catch (error) {
+    if (error instanceof RelayError) return failure(error.status, error.code, error.message);
+    return failure(502, 'ACCOUNT_UNREACHABLE', '连不上帧外账号服务，请稍后重试');
+  }
+}
+
+async function platformCall(
+  envelope: unknown,
+  authorization: string,
+  settings: Settings,
+  fetchImpl: FetchImpl,
+): Promise<Reply> {
+  if (!isObject(envelope) || !Object.hasOwn(OFFICIAL_BASE_URLS, String(envelope.provider)))
+    return failure(400, 'UNSUPPORTED_PROVIDER', '帧外账号只支持火山方舟和 OpenAI');
+  const provider = envelope.provider as OfficialProvider;
+  const key = settings.platformKeys[provider];
+  if (!key)
+    return failure(503, 'PLATFORM_UNAVAILABLE', '帧外账号暂时不支持这个服务商，请用自己的 Key');
+  // FRAMEOUT's key and the official address; nothing the page sent can point the call elsewhere.
+  const call = { ...envelope, apiKey: key, baseUrl: OFFICIAL_BASE_URLS[provider] };
+  const target = validateTarget(call);
+  const fen = priceFen(target, provider, settings.markup);
+  if (fen === null) return failure(400, 'NO_PRICE', '这个模型还没有帧外价格，请改用自己的 Key');
+  let holdId: number | null = null;
+  if (fen > 0) {
+    const path = new URL(target.url).pathname;
+    const detail = target.image ? '生成图片' : path.endsWith('/tasks') ? '生成视频' : '导演';
+    const held = await backend(settings, fetchImpl, 'POST', '/holds', {
+      body: { amount_fen: fen, detail },
+      authorization,
+    });
+    if (!held.ok) return reply(held);
+    holdId = ((await held.json()) as { hold_id: number }).hold_id;
+  } else {
+    // A query costs nothing, but only a signed-in user may make it.
+    const me = await backend(settings, fetchImpl, 'GET', '/me', { authorization });
+    if (!me.ok) return reply(me);
+  }
+  let result = await relay(call, settings, fetchImpl);
+  // The provider refused FRAMEOUT's own key: not the user's doing, and nothing was charged.
+  if (result.status === 401 || result.status === 403)
+    result = failure(
+      502,
+      'PLATFORM_KEY_REFUSED',
+      '帧外服务这边暂时出了问题，这次没有扣费。请稍后再试，或先改用自己的 Key',
+    );
+  if (holdId !== null) {
+    const done = result.status < 400;
+    await backend(settings, fetchImpl, 'POST', `/holds/${holdId}/${done ? 'settle' : 'void'}`, {
+      body: done ? {} : undefined,
+    }).catch(() => {
+      /* The hold stays open and is reconciled later; the user's call already has its answer. */
+    });
+  }
+  return result;
+}

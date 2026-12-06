@@ -25,6 +25,8 @@ export interface ImageExecutorOptions {
   /** Milliseconds, for each request to the provider. */
   timeoutMs: number;
   fetchImpl?: (url: string, init: RequestInit) => Promise<Response>;
+  /** The FRAMEOUT cloud's relay, for tasks paid from a 帧外账号 (whose key is the sign-in). */
+  accountRelayUrl?: string;
 }
 
 export const UNKNOWN_MESSAGE =
@@ -82,6 +84,7 @@ export function createImageExecutor({
   directory,
   timeoutMs,
   fetchImpl = globalThis.fetch,
+  accountRelayUrl,
 }: ImageExecutorOptions): Execute {
   // createClient only ever calls it with a URL string.
   const fetcher = fetchImpl as typeof fetch;
@@ -98,7 +101,7 @@ export function createImageExecutor({
           imageSize: size,
           transport: 'direct',
         },
-        { fetchImpl: fetcher, timeoutMs },
+        { fetchImpl: fetcher, timeoutMs, ...(accountRelayUrl && { proxyPath: accountRelayUrl }) },
       );
       ({ src } = await withRetry(() => client.generateImage({ prompt, references }), {
         retries: 2,

@@ -9,6 +9,8 @@ import { createFileStore } from './engine/file-store.ts';
 import { taskRoutes } from './engine/routes.ts';
 import { agentRoutes } from './agent/routes.ts';
 import { failure, relay, send, type FetchImpl } from './relay.ts';
+import { MEDIAKIT_PROXY, mediakitRoutes } from './mediakit.ts';
+import { ACCOUNT_PATH, accountRelay, accountRoutes } from './account.ts';
 
 // The page is small and names the current build's files, so it is always revalidated.
 const HTML_HEADERS = { 'cache-control': 'no-cache' };
@@ -48,12 +50,31 @@ export function createApp(
     res.json({ status: 'ok', service: 'frameout-api' });
   });
   app.post(RELAY_PATH, express.json({ limit: settings.requestLimit }), async (req, res) => {
-    send(res, await relay(req.body, settings, fetchImpl));
+    // A call paid from a 帧外账号 carries the user's sign-in instead of a key.
+    const paidByAccount = (req.body as { account?: unknown } | undefined)?.account === true;
+    send(
+      res,
+      paidByAccount
+        ? await accountRelay(req.body, req.headers.authorization, settings, fetchImpl)
+        : await relay(req.body, settings, fetchImpl),
+    );
   });
+  app.use(ACCOUNT_PATH, accountRoutes(settings, fetchImpl));
   if (settings.tasksDirectory) {
     const directory = settings.tasksDirectory;
-    const image = createImageExecutor({ directory, timeoutMs: settings.imageTimeout, fetchImpl });
-    const video = createVideoExecutor({ directory, timeoutMs: settings.queryTimeout, fetchImpl });
+    const accountRelayUrl = settings.cloudUrl ? settings.cloudUrl + RELAY_PATH : undefined;
+    const image = createImageExecutor({
+      directory,
+      timeoutMs: settings.imageTimeout,
+      fetchImpl,
+      accountRelayUrl,
+    });
+    const video = createVideoExecutor({
+      directory,
+      timeoutMs: settings.queryTimeout,
+      fetchImpl,
+      accountRelayUrl,
+    });
     const engine = new Engine({
       store: createFileStore(directory),
       execute: (task, execution) => (task.kind === 'video' ? video : image)(task, execution),
@@ -64,6 +85,8 @@ export function createApp(
     app.use('/api/tasks', express.json({ limit }), router);
   }
   if (settings.agentToken) app.use('/api/agent', agentRoutes(settings.agentToken));
+  // 精剪: clips and edits go to AI MediaKit with the user's own key.
+  app.use(MEDIAKIT_PROXY, mediakitRoutes(fetchImpl, settings.requestLimit));
   app.use('/api', (_req, res) => {
     send(res, failure(404, 'NOT_FOUND', '接口不存在'));
   });

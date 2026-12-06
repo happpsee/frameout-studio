@@ -14,11 +14,23 @@ export {
 export { MAX_MEDIA_BYTES, MEDIA_HEADER_MAX_BYTES } from './limits.ts';
 export {
   isProviderId,
+  isSecretId,
+  SECRET_IDS,
+  SERVICE_KEY_IDS,
   OFFICIAL_BASE_URLS,
   PROVIDER_CAPABILITIES,
   PROVIDER_IDS,
   PROVIDER_KEY_PAGES,
   type OfficialProvider,
   type ProviderId,
+  type SecretId,
+  type ServiceKeyId,
 } from './providers.ts';
-export { RELAY_PATH, type ApiErrorBody, type RelayEnvelope } from './relay.ts';
+export {
+  ACCOUNT_KEY_PREFIX,
+  isAccountKey,
+  RELAY_PATH,
+  type ApiErrorBody,
+  type RelayEnvelope,
+} from './relay.ts';
+export { imagePrice, videoPrice } from './pricing.ts';

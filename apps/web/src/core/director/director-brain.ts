@@ -1,7 +1,8 @@
 // The one AI director behind every helper in the studio: breaking a script into shots, rewriting
 // a prompt, writing the videos of a storyboard and the 导演 chat. One chat model, one way to ask
 // it, and one account of the world and its cast, so they all say the same thing.
-import { createClient } from '@frameout/shared';
+import { createClient, isAccountKey } from '@frameout/shared';
+import { refreshAccount, sourced } from '../../shell/settings/account';
 import { msg } from '../../i18n';
 import type { AIConfig, ProjectState } from '../../types';
 import { castInText, castMembers, type CastHit, type ProjectWorld } from '../world/cast';
@@ -28,17 +29,20 @@ export async function askDirector(o: {
   system?: string;
   signal?: AbortSignal;
 }): Promise<string> {
-  if (!o.config.key)
+  // Paid from the 帧外账号 when the director is set to it: then always Ark's director model.
+  const config = sourced(o.config, 'director');
+  const model = isAccountKey(config.key) ? DIRECTOR_MODEL : o.model;
+  if (!config.key)
     throw new Error(msg('先连接一个生成服务，导演要用它', 'Connect a provider first.'));
-  if (!o.model)
+  if (!model)
     throw new Error(
       msg(
         '先在「AI 导演」里填一个对话模型，导演会用它',
         'Set a chat model in the AI director first.',
       ),
     );
-  return createClient(o.config).directorChat({
-    model: o.model,
+  const reply = await createClient(config).directorChat({
+    model,
     prompt: o.prompt,
     history: [],
     images: [],
@@ -46,6 +50,8 @@ export async function askDirector(o: {
     quick: true,
     signal: o.signal,
   });
+  if (isAccountKey(config.key)) void refreshAccount();
+  return reply;
 }
 
 /** The first JSON object in a reply, which may come wrapped in words or a code fence. */

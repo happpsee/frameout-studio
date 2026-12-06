@@ -154,6 +154,7 @@ export function serializeWorkspace(project: WorkspaceSnapshot): WorkspaceSnapsho
     title: project.title,
     ...(project.production ? { production: cleanProduction(project.production) } : {}),
     ...(project.world ? { world: cleanProjectWorld(project.world) } : {}),
+    ...(project.fineCut ? { fineCut: { projectId: project.fineCut.projectId } } : {}),
     ...(project.reviews?.length ? { reviews: readReviews(project.reviews) } : {}),
     ...(notes.length ? { notes } : {}),
     camera: { ...project.camera },
@@ -296,6 +297,10 @@ function restoreWorkspace(input: unknown): WorkspaceSnapshot {
     title: title === '森林来信' && !cards.length ? fallback.title : title,
     ...(saved.production ? { production: cleanProduction(saved.production) } : {}),
     ...(cleanProjectWorld(saved.world) ? { world: cleanProjectWorld(saved.world) } : {}),
+    ...(typeof saved.fineCut?.projectId === 'string' &&
+    /^[\w-]{1,128}$/.test(saved.fineCut.projectId)
+      ? { fineCut: { projectId: saved.fineCut.projectId } }
+      : {}),
     ...(Array.isArray(saved.reviews) ? { reviews: readReviews(saved.reviews) } : {}),
     cards,
     selected:
