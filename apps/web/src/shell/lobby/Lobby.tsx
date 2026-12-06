@@ -20,15 +20,9 @@ import ReviewInbox from './ReviewInbox';
 import UsageReport from './UsageReport';
 import ProjectCard, { ExampleCard, NewProjectCard } from './ProjectCard';
 import ProjectsToolbar, { type Filter } from './ProjectsToolbar';
-import {
-  ALL,
-  OwnerChoice,
-  OwnerSwitch,
-  ownerOf,
-  PERSONAL,
-  useOwners,
-  type Owner,
-} from './ProjectOwners';
+import NewProjectDialog from './NewProjectDialog';
+import type { Team } from '../../core/team/teams';
+import { ALL, OwnerSwitch, ownerOf, useOwners, type Owner } from './ProjectOwners';
 import { projectStage } from './format';
 import '../../styles/lobby.css';
 
@@ -39,7 +33,8 @@ interface LobbyProps {
 }
 
 type Pending =
-  { kind: 'rename' | 'delete'; project: ProjectSummary } | { kind: 'trash' | 'usage' | 'reviews' };
+  | { kind: 'rename' | 'delete'; project: ProjectSummary }
+  | { kind: 'trash' | 'usage' | 'reviews' | 'new' };
 
 /** Lists stay in sync with the store; removed projects are purged once on entry. */
 function useProjectLists() {
@@ -74,8 +69,6 @@ export default function Lobby({ onOpenProject, onShowIntro, onOpenReview }: Lobb
   const [filter, setFilter] = useState<Filter>('all');
   const [owner, setOwner] = useState<Owner>(ALL);
   const teams = useOwners(projects);
-  // A new project goes where the list is looking, personal when it shows everything.
-  const [newOwner, setNewOwner] = useState<Owner>(PERSONAL);
   const [pending, setPending] = useState<Pending | null>(null);
   const [section, setSection] = useState<LobbySection>('projects');
   const searchRef = useRef<HTMLInputElement>(null);
@@ -96,18 +89,8 @@ export default function Lobby({ onOpenProject, onShowIntro, onOpenReview }: Lobb
       (!needle || displayProjectTitle(project.title).toLocaleLowerCase().includes(needle)),
   );
 
-  const create = (title?: string) =>
-    onOpenProject(
-      createProject(
-        title,
-        undefined,
-        teams.find(team => team.id === newOwner),
-      ).id,
-    );
-  const chooseOwner = (next: Owner) => {
-    setOwner(next);
-    setNewOwner(next === ALL ? PERSONAL : next);
-  };
+  const create = (title?: string, team?: Team) =>
+    onOpenProject(createProject(title, undefined, team).id);
   const startExample = (example: StudioExample) => {
     requestExample(example.id);
     create(example.name);
@@ -134,12 +117,7 @@ export default function Lobby({ onOpenProject, onShowIntro, onOpenReview }: Lobb
           <ProjectsToolbar
             title={
               teams.length > 0 ? (
-                <OwnerSwitch
-                  owner={owner}
-                  teams={teams}
-                  projects={projects}
-                  onOwner={chooseOwner}
-                />
+                <OwnerSwitch owner={owner} teams={teams} projects={projects} onOwner={setOwner} />
               ) : (
                 msg('全部项目', 'All projects')
               )
@@ -175,14 +153,7 @@ export default function Lobby({ onOpenProject, onShowIntro, onOpenReview }: Lobb
             </div>
           ) : (
             <ul className="fo-lobby-grid" aria-label={msg('项目', 'Projects')}>
-              <NewProjectCard
-                onCreate={() => create()}
-                where={
-                  teams.length > 0 && (
-                    <OwnerChoice value={newOwner} teams={teams} onChange={setNewOwner} />
-                  )
-                }
-              />
+              <NewProjectCard onCreate={() => setPending({ kind: 'new' })} />
               {visible.map((project, index) => (
                 <ProjectCard
                   key={project.id}
@@ -205,6 +176,14 @@ export default function Lobby({ onOpenProject, onShowIntro, onOpenReview }: Lobb
             </ul>
           )}
         </main>
+      )}
+      {pending?.kind === 'new' && (
+        <NewProjectDialog
+          teams={teams}
+          initial={owner}
+          onCreate={team => create(undefined, team)}
+          onClose={closeDialog}
+        />
       )}
       <ProjectDialogs
         pending={pending}

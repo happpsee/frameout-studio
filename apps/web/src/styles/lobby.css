@@ -799,21 +799,50 @@ html[data-desktop-platform='darwin'] .fo-lobby-header :is(button, input) {
 .fo-lobby .fo-lobby-team {
   color: var(--fo-lime);
 }
-.fo-lobby .fo-lobby-owner-choice {
-  position: relative;
-  z-index: 2;
+.fo-lobby .fo-lobby-owner-options {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 8px;
-  margin: 4px 0 0;
-  font-size: var(--fo-t-xs);
-  color: var(--fo-text-7);
+  margin: 0 0 20px;
+  padding: 0;
+  border: 0;
 }
-.fo-lobby .fo-lobby-owner-choice select {
-  padding: 3px 6px;
-  font: inherit;
-  color: var(--fo-text-1);
+.fo-lobby .fo-lobby-owner-options legend {
+  margin-bottom: 8px;
+  font-size: var(--fo-t-xs);
+  color: var(--fo-text-5);
+}
+.fo-lobby .fo-lobby-owner-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
   background: var(--fo-field);
-  border: 1px solid var(--fo-line);
-  border-radius: var(--fo-radius-s);
+  border: 1px solid var(--fo-line-3);
+  border-radius: var(--fo-radius-m);
+}
+.fo-lobby .fo-lobby-owner-option:has(input:checked) {
+  border-color: var(--fo-lime);
+}
+.fo-lobby .fo-lobby-owner-option input {
+  margin-top: 3px;
+  accent-color: var(--fo-lime);
+}
+.fo-lobby .fo-lobby-owner-option > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.fo-lobby .fo-lobby-owner-option strong {
+  font-size: var(--fo-t-sm);
+  font-weight: 500;
+  color: var(--fo-text-1);
+}
+.fo-lobby .fo-lobby-owner-option small,
+.fo-lobby .fo-lobby-owner-none {
+  margin: 0;
+  font-size: var(--fo-t-xs);
+  line-height: 1.6;
+  color: var(--fo-text-5);
 }

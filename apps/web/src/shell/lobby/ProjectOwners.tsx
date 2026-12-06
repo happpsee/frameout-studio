@@ -69,24 +69,3 @@ export function OwnerSwitch(props: {
     </DropdownMenu.Root>
   );
 }
-
-/** Where the new project goes: personal, or one of the user's teams. */
-export function OwnerChoice(props: {
-  value: Owner;
-  teams: Team[];
-  onChange: (owner: Owner) => void;
-}) {
-  return (
-    <label className="fo-lobby-owner-choice">
-      {msg('放在', 'In')}
-      <select value={props.value} onChange={event => props.onChange(event.target.value)}>
-        <option value={PERSONAL}>{msg('个人', 'Personal')}</option>
-        {props.teams.map(team => (
-          <option key={team.id} value={team.id}>
-            {teamName(team)}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}

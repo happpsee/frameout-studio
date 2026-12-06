@@ -1,6 +1,6 @@
 import { displayProjectTitle } from '../../core/project/project';
 import { msg } from '../../i18n';
-import { type CSSProperties, type ReactNode, useEffect, useState } from 'react';
+import { type CSSProperties, useEffect, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { getMedia } from '../../core/project/media-store';
 import type { ProjectSummary } from '../../core/project/projects';
@@ -161,8 +161,7 @@ export default function ProjectCard({
 }
 
 /** Always the first card: the one place to start a project. */
-/** `where` picks personal or a team, for a user who is in one. */
-export function NewProjectCard({ onCreate, where }: { onCreate: () => void; where?: ReactNode }) {
+export function NewProjectCard({ onCreate }: { onCreate: () => void }) {
   return (
     <li className="fo-lobby-card fo-lobby-new">
       <div className="fo-lobby-cover" aria-hidden="true">
@@ -176,9 +175,7 @@ export function NewProjectCard({ onCreate, where }: { onCreate: () => void; wher
             {msg('新建项目', 'New project')}
           </button>
         </h3>
-        {where || (
-          <p className="fo-lobby-meta">{msg('从一块空画布开始', 'Start with a blank canvas')}</p>
-        )}
+        <p className="fo-lobby-meta">{msg('从一块空画布开始', 'Start with a blank canvas')}</p>
       </div>
     </li>
   );

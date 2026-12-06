@@ -112,6 +112,9 @@ describe('project lobby', () => {
     const { onOpenProject } = renderLobby();
     expect(cards()).toEqual(['新建项目', '森林来信', '潮汐之后', '夜游计划']);
     await user.click(screen.getByRole('button', { name: '新建项目' }));
+    // A dialog asks whose project it is; with no team, personal is the choice.
+    expect(screen.getByRole('radio', { name: /个人/ })).toHaveProperty('checked', true);
+    await user.click(screen.getByRole('button', { name: '创建' }));
     expect(projects.createProject).toHaveBeenCalledWith(undefined, undefined, undefined);
     expect(onOpenProject).toHaveBeenCalledWith('new-1');
   });
@@ -123,6 +126,7 @@ describe('project lobby', () => {
     await user.click(screen.getByRole('button', { name: '海边' }));
     expect(onOpenProject).toHaveBeenLastCalledWith('a');
     await user.click(screen.getByRole('button', { name: '新建项目' }));
+    await user.click(screen.getByRole('button', { name: '创建' }));
     expect(onOpenProject).toHaveBeenLastCalledWith('new-1');
     await user.click(screen.getByRole('button', { name: '产品介绍' }));
     expect(onShowIntro).toHaveBeenCalled();
