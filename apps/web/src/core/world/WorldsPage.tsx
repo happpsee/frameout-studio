@@ -1,6 +1,6 @@
 // 世界观: the characters, props, scenes and styles a series shares, and the episodes (projects)
 // set in each world. Opened from the project list.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { msg } from '../../i18n';
 import Icon from '../../ui/Icon';
 import { createProject } from '../project/projects';
@@ -20,6 +20,8 @@ import {
   reportProblem,
 } from './world-library';
 import { worldProjects, type WorldProject } from './world-projects';
+import TeamLibrary from '../team/TeamLibrary';
+import { subscribeTeams, teamsSnapshot, type MyTeam } from '../team/teams';
 import './worlds.css';
 
 function AssetTile({
@@ -110,6 +112,35 @@ function Episodes({
   );
 }
 
+/** The libraries of the user's teams, under their own worlds. */
+function TeamLibraries(props: {
+  teams: MyTeam[];
+  chosen?: string;
+  onChoose: (id: string) => void;
+}) {
+  if (!props.teams.length) return null;
+  return (
+    <>
+      <h2 className="fo-worlds-list-head">{msg('团队资产库', 'Team libraries')}</h2>
+      {props.teams.map(item => (
+        <button
+          key={item.id}
+          type="button"
+          aria-pressed={item.id === props.chosen}
+          onClick={() => props.onChoose(item.id)}
+        >
+          <strong>{item.name}</strong>
+          <span>
+            {item.canPublish
+              ? msg('你能发布', 'You can publish')
+              : msg('只能引入', 'Bring in only')}
+          </span>
+        </button>
+      ))}
+    </>
+  );
+}
+
 /** A change that could not be saved, until dismissed. */
 function Problem() {
   const problem = useLibraryProblem();
@@ -131,6 +162,9 @@ export default function WorldsPage({ onOpenProject }: { onOpenProject: (id: stri
   const [assetId, setAssetId] = useState<string>();
   const [projects, setProjects] = useState<WorldProject[]>([]);
   const upload = useRef<HTMLInputElement>(null);
+  const teams = useSyncExternalStore(subscribeTeams, teamsSnapshot);
+  const [teamId, setTeamId] = useState<string>();
+  const team = teams.find(item => item.id === teamId);
   const world = library?.worlds.find(item => item.id === worldId) ?? library?.worlds[0];
   useEffect(() => {
     if (world) attempt(worldProjects(world.id).then(setProjects, () => setProjects([])));
@@ -147,8 +181,8 @@ export default function WorldsPage({ onOpenProject }: { onOpenProject: (id: stri
           <button
             key={item.id}
             type="button"
-            aria-pressed={item.id === world?.id}
-            onClick={() => setWorldId(item.id)}
+            aria-pressed={!team && item.id === world?.id}
+            onClick={() => (setWorldId(item.id), setTeamId(undefined))}
           >
             <strong>{item.name}</strong>
             <span>
@@ -159,9 +193,12 @@ export default function WorldsPage({ onOpenProject }: { onOpenProject: (id: stri
             </span>
           </button>
         ))}
-        <NewWorld onCreated={created => setWorldId(created.id)} />
+        <NewWorld onCreated={created => (setWorldId(created.id), setTeamId(undefined))} />
+        <TeamLibraries teams={teams} chosen={team?.id} onChoose={setTeamId} />
       </aside>
-      {!world ? (
+      {team ? (
+        <TeamLibrary team={team} />
+      ) : !world ? (
         <section className="fo-worlds-empty">
           <h1>
             {msg(

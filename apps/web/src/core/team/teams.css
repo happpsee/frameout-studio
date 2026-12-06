@@ -88,3 +88,62 @@
   max-width: 420px;
   margin-top: 20px;
 }
+.fo-worlds-list-head {
+  margin: 20px 12px 4px;
+  font-size: var(--fo-t-xs);
+  font-weight: 500;
+  color: var(--fo-text-faint);
+}
+.fo-team-publishing {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-m);
+}
+.fo-team-publish {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--fo-t-sm);
+}
+.fo-team-publish > span {
+  flex: 1;
+  color: var(--fo-text-5);
+}
+.fo-team-publish button:disabled {
+  opacity: 0.5;
+}
+.fo-team-publish small {
+  flex-basis: 100%;
+  color: var(--fo-text-faint);
+}
+.fo-team-versions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 12px 0 0;
+  list-style: none;
+  border-top: 1px solid var(--fo-line);
+}
+.fo-team-versions button {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  gap: 12px;
+  padding: 6px 10px;
+  font-size: var(--fo-t-xs);
+  text-align: left;
+  color: var(--fo-text-2);
+  background: transparent;
+  border-radius: var(--fo-radius-m);
+}
+.fo-team-versions button[aria-pressed='true'] {
+  background: var(--fo-selected);
+}
+.fo-team-versions span {
+  color: var(--fo-text-faint);
+}

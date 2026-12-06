@@ -7,13 +7,16 @@ BFF 和后端共享的内部令牌（X-Internal-Token）。用户的登录凭证
 import hmac
 import os
 from datetime import datetime
+from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
+from .library_routes import library_routes
 from .store import Store, StoreError, User
+from .team_library import TeamLibrary
 from .team_routes import team_routes
 from .teams import Teams
 
@@ -63,7 +66,11 @@ class Balance(BaseModel):
     balance_fen: int
 
 
-def create_app(database_url: str | None = None, internal_token: str | None = None) -> FastAPI:
+def create_app(
+    database_url: str | None = None,
+    internal_token: str | None = None,
+    media_dir: Path | None = None,
+) -> FastAPI:
     store = Store(
         database_url or os.environ.get("FRAMEOUT_DATABASE_URL", "sqlite:///./frameout.db")
     )
@@ -90,6 +97,10 @@ def create_app(database_url: str | None = None, internal_token: str | None = Non
     Internal = Depends(internal)
     teams = Teams(store.session)
     app.include_router(team_routes(teams, signed_in), dependencies=[Internal])
+    media = media_dir or Path(os.environ.get("FRAMEOUT_MEDIA_DIR", "./team-media"))
+    app.include_router(
+        library_routes(TeamLibrary(store.session, media), signed_in), dependencies=[Internal]
+    )
     Me = Annotated[tuple[User, str], Depends(signed_in)]
 
     def account(user: User) -> Account:

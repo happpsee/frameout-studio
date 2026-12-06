@@ -44,6 +44,14 @@ export interface WorldAsset {
   description: string;
   looks: AssetLook[];
   createdAt: number;
+  /** The team assets this one was published as: the next publish there is a new version. */
+  publishedTo?: TeamLink[];
+}
+/** A version of an asset in a team's library. */
+export interface TeamLink {
+  teamId: string;
+  assetId: string;
+  version: number;
 }
 export interface World {
   id: string;
@@ -99,7 +107,17 @@ function cleanAsset(raw: unknown, worlds: Set<string>): WorldAsset | null {
     description: text(asset.description),
     looks: looks.length ? looks : [newLook(msg('默认', 'Default'))],
     createdAt: Number(asset.createdAt) || 0,
+    ...(Array.isArray(asset.publishedTo) && {
+      publishedTo: asset.publishedTo.map(cleanLink).filter((link): link is TeamLink => !!link),
+    }),
   };
+}
+
+export function cleanLink(raw: unknown): TeamLink | undefined {
+  const link = raw as Partial<TeamLink> | null;
+  return link && isId(link.teamId) && isId(link.assetId) && Number(link.version) > 0
+    ? { teamId: link.teamId, assetId: link.assetId, version: Number(link.version) }
+    : undefined;
 }
 
 /** Whatever was saved, made safe to use; a damaged index reads as empty rather than failing. */
@@ -319,4 +337,14 @@ export async function setLookImage(assetId: string, lookId: string, view: string
     } else look.images.push({ mediaId, view });
   });
   if (replaced) await discardImportedMedia(replaced).catch(() => {});
+}
+
+/** Records that this asset is now `link.version` of a team asset. */
+export function markPublished(assetId: string, link: TeamLink) {
+  return editLibrary(draft => {
+    const asset = draft.assets.find(item => item.id === assetId);
+    if (!asset) return;
+    const others = (asset.publishedTo ?? []).filter(item => item.teamId !== link.teamId);
+    asset.publishedTo = [...others, link];
+  });
 }

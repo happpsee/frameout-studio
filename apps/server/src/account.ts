@@ -39,7 +39,7 @@ const BACKEND: Record<string, { method: string; path: string }> = {
 };
 
 /** Team routes keep their method and path; each part of the path is a plain id. */
-const TEAM_PATH = /^\/teams(\/[\w-]{1,64}){0,3}$/;
+const TEAM_PATH = /^\/teams(\/[\w-]{1,64}){0,4}$/;
 const TEAM_METHODS = new Set(['GET', 'POST', 'PATCH', 'DELETE']);
 function backendRoute(method: string, path: string) {
   if (TEAM_PATH.test(path) && TEAM_METHODS.has(method)) return { method, path };
@@ -76,9 +76,52 @@ function backend(
   });
 }
 
+/** A team picture, up or down, passed through as bytes: the backend checks who may. */
+function mediaRoute(settings: Settings, fetchImpl: FetchImpl): express.RequestHandler {
+  return async (req, res) => {
+    const { team, hash } = req.params as { team: string; hash: string };
+    if (!/^[\w-]{1,64}$/.test(team) || !/^[0-9a-f]{64}$/.test(hash))
+      return send(res, failure(404, 'NOT_FOUND', '接口不存在'));
+    const path = `/teams/${team}/media/${hash}`;
+    const upload = req.method === 'PUT';
+    const headers: Record<string, string> = {
+      ...(req.headers.authorization ? { authorization: req.headers.authorization } : {}),
+      ...(upload ? { 'content-type': String(req.headers['content-type']) } : {}),
+    };
+    const body = upload && Buffer.isBuffer(req.body) ? new Uint8Array(req.body) : undefined;
+    let url: string;
+    if (settings.accountApi) {
+      url = settings.accountApi.url + path;
+      headers['x-internal-token'] = settings.accountApi.token;
+    } else if (settings.cloudUrl) url = settings.cloudUrl + ACCOUNT_PATH + path;
+    else return send(res, OFF());
+    try {
+      const answer = await fetchImpl(url, {
+        method: req.method,
+        headers,
+        body,
+        redirect: 'error',
+        signal: AbortSignal.timeout(60_000),
+      });
+      res.status(answer.status);
+      const type = answer.headers.get('content-type');
+      if (type) res.type(type);
+      const cache = answer.headers.get('cache-control');
+      if (cache) res.set('cache-control', cache);
+      res.send(Buffer.from(await answer.arrayBuffer()));
+    } catch {
+      send(res, failure(502, 'ACCOUNT_UNREACHABLE', '连不上帧外账号服务，请稍后重试'));
+    }
+  };
+}
+
 export function accountRoutes(settings: Settings, fetchImpl: FetchImpl): Router {
   const router = express.Router();
-  router.use(express.json({ limit: '16kb' }));
+  const media = mediaRoute(settings, fetchImpl);
+  router.get('/teams/:team/media/:hash', media);
+  router.put('/teams/:team/media/:hash', express.raw({ type: 'image/*', limit: '20mb' }), media);
+  // A published asset is a little JSON; its pictures go up one by one above.
+  router.use(express.json({ limit: '256kb' }));
   router.all('/{*path}', async (req, res) => {
     const authorization = req.headers.authorization;
     try {

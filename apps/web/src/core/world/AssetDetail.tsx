@@ -20,6 +20,7 @@ import {
 import { assetUsage, type WorldProject } from './world-projects';
 import { useMediaUrl } from './useMediaUrl';
 import SheetButton from './SheetButton';
+import PublishToTeam from '../team/PublishToTeam';
 import { initialConfig } from '../../shell/settings/preferences';
 import { directorModel } from '../director/director-brain';
 
@@ -217,6 +218,7 @@ export default function AssetDetail({
           />
         </label>
       </div>
+      <PublishToTeam asset={asset} />
       <div className="fo-world-usage">
         <span>{msg('出场', 'Appears in')}</span>
         {usage.length ? (
