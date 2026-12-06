@@ -22,6 +22,7 @@ import { useMediaUrl } from './useMediaUrl';
 import SheetButton from './SheetButton';
 import PublishToTeam from '../team/PublishToTeam';
 import { TeamPinned } from '../team/TeamVersionDialog';
+import { CharacterVoice } from '../voice/VoiceParts';
 import { initialConfig } from '../../shell/settings/preferences';
 import { directorModel } from '../director/director-brain';
 
@@ -173,6 +174,7 @@ export default function AssetDetail({
             )}
           />
         </label>
+        {asset.kind === 'character' && <CharacterVoice asset={asset} />}
         <div className="fo-world-looks" role="tablist" aria-label={msg('造型', 'Looks')}>
           {asset.looks.map(item => (
             <button

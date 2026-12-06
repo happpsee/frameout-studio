@@ -11,6 +11,7 @@ import { agentRoutes } from './agent/routes.ts';
 import { failure, relay, send, type FetchImpl } from './relay.ts';
 import { MEDIAKIT_PROXY, mediakitRoutes } from './mediakit.ts';
 import { ACCOUNT_PATH, accountRelay, accountRoutes } from './account.ts';
+import { VOICE_PATH, voiceRoutes } from './voice.ts';
 
 // The page is small and names the current build's files, so it is always revalidated.
 const HTML_HEADERS = { 'cache-control': 'no-cache' };
@@ -87,6 +88,8 @@ export function createApp(
   if (settings.agentToken) app.use('/api/agent', agentRoutes(settings.agentToken));
   // 精剪: clips and edits go to AI MediaKit with the user's own key.
   app.use(MEDIAKIT_PROXY, mediakitRoutes(fetchImpl, settings.requestLimit));
+  // 配音: lines read aloud with the user's own 豆包语音 key.
+  app.use(VOICE_PATH, voiceRoutes(fetchImpl));
   app.use('/api', (_req, res) => {
     send(res, failure(404, 'NOT_FOUND', '接口不存在'));
   });

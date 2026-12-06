@@ -16,6 +16,7 @@ import { restoreSounds } from '../film/sound-clips';
 import { MIN_SHOT } from '../film/film-commands';
 import { restoreMusic } from '../film/music';
 import { restoreSubtitles } from '../film/subtitles';
+import { restoreVoices } from '../voice/voices';
 import { cleanProduction, cleanVersions } from '../production/book';
 import { cleanProjectWorld } from '../world/cast';
 import { cleanStoryboard } from '../storyboard/shot-cards';
@@ -181,6 +182,7 @@ export function serializeWorkspace(project: WorkspaceSnapshot): WorkspaceSnapsho
       : {}),
     ...(restoreMusic(project.music, cards) ? { music: restoreMusic(project.music, cards) } : {}),
     ...(sounds.length ? { sounds } : {}),
+    ...(restoreVoices(project.voices) ? { voices: restoreVoices(project.voices) } : {}),
   };
 }
 export function serializeCheckpoints(checkpoints: ProjectCheckpoint[] = []): ProjectCheckpoint[] {
@@ -325,6 +327,7 @@ function restoreWorkspace(input: unknown): WorkspaceSnapshot {
     ...(restoreSounds(saved.sounds, cards).length
       ? { sounds: restoreSounds(saved.sounds, cards) }
       : {}),
+    ...(restoreVoices(saved.voices) ? { voices: restoreVoices(saved.voices) } : {}),
     ...(Number.isFinite(saved.film?.x) && Number.isFinite(saved.film?.y)
       ? { film: { x: saved.film!.x, y: saved.film!.y } }
       : {}),

@@ -1,7 +1,7 @@
 // The bar over the canvas that walks a storyboard to the film, one step at a time: generate the
 // shots' pictures, have the director turn them into videos, put the videos in the film in shot
 // order. Each step says what it costs first; while one runs, how far it has got and a way to stop.
-import { useState } from 'react';
+import { useState, type RefObject } from 'react';
 import { msg } from '../../i18n';
 import type { AIConfig, Card, ProjectState, UpdateProject } from '../../types';
 import { referenceCards, supportsReferences } from '../generation/consistency';
@@ -15,10 +15,15 @@ import { waitingShots } from './shot-cards';
 import { addLineSubtitles, linesWithoutSubtitles } from './shot-subtitles';
 import { shotsForVideo, videoPlan, writeVideoPrompts } from './shot-videos';
 import { PROVIDER_CAPABILITIES } from '@frameout/shared';
+import DubDialog from '../voice/DubDialog';
+import { linesToDub } from '../voice/line-dub';
+import { voicePrice } from '../voice/voices';
 
 type Library = ReturnType<typeof useWorldLibrary>;
 type Props = {
   project: ProjectState;
+  projectRef: RefObject<ProjectState>;
+  importFiles: (files: File[], point?: { x: number; y: number }) => Promise<string[]>;
   update: UpdateProject;
   config: AIConfig;
   /** The director's chat model. */
@@ -235,23 +240,60 @@ export default function ShotBar(props: Props) {
         </button>
       </div>
     );
-  const lines = linesWithoutSubtitles(project);
-  if (!lines.length) return null;
+  return <Lines props={props} />;
+}
+
+/** The film's lines: subtitles for those without, and a voice for those not yet read. */
+function Lines({ props }: { props: Props }) {
+  const [dubbing, setDubbing] = useState(false);
+  const [skipped, setSkipped] = useState(false);
+  const captions = linesWithoutSubtitles(props.project);
+  const unvoiced = skipped ? [] : linesToDub(props.project);
+  const dialog = dubbing && (
+    <DubDialog
+      project={props.project}
+      projectRef={props.projectRef}
+      update={props.update}
+      importFiles={props.importFiles}
+      onClose={() => setDubbing(false)}
+    />
+  );
+  if (!captions.length && !unvoiced.length) return dialog || null;
+  const characters = unvoiced.reduce((sum, item) => sum + item.line.length, 0);
   return (
     <div className="fo-shot-bar" role="status">
       <strong>
-        {msg(
-          `成片里 ${lines.length} 句台词还没有字幕`,
-          `${lines.length} lines in the film have no subtitle`,
-        )}
+        {captions.length
+          ? msg(
+              `成片里 ${captions.length} 句台词还没有字幕`,
+              `${captions.length} lines in the film have no subtitle`,
+            )
+          : msg(
+              `成片里 ${unvoiced.length} 句台词还没配音`,
+              `${unvoiced.length} lines have no voice`,
+            )}
       </strong>
-      <button
-        type="button"
-        className="fo-shot-bar-go"
-        onClick={() => props.update(draft => void addLineSubtitles(draft))}
-      >
-        {msg('台词变字幕', 'Add them as subtitles')}
-      </button>
+      {captions.length > 0 && (
+        <button
+          type="button"
+          className={unvoiced.length ? undefined : 'fo-shot-bar-go'}
+          onClick={() => props.update(draft => void addLineSubtitles(draft))}
+        >
+          {msg('台词变字幕', 'Add them as subtitles')}
+        </button>
+      )}
+      {unvoiced.length > 0 && !captions.length && (
+        <button type="button" onClick={() => setSkipped(true)}>
+          {msg('不配音', 'No voices')}
+        </button>
+      )}
+      {unvoiced.length > 0 && (
+        <button type="button" className="fo-shot-bar-go" onClick={() => setDubbing(true)}>
+          {msg('给台词配音', 'Voice the lines')}
+          {cost(voicePrice(characters))}
+        </button>
+      )}
+      {dialog}
     </div>
   );
 }

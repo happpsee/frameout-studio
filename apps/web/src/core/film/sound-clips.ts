@@ -140,6 +140,7 @@ export function restoreSounds(input: unknown, cards: Card[]): SoundClip[] {
         fadeIn,
         fadeOut,
         ...(raw.narration === true && { narration: true }),
+        ...(raw.line === true && { line: true }),
       },
       source,
     );

@@ -23,6 +23,8 @@ export interface TeamAssetContent {
   /** The world it was published from, for the reader. */
   world: string;
   looks: TeamLook[];
+  /** A character's 豆包语音 voice, shared with the team like its sheets. */
+  voice?: string | null;
 }
 export interface TeamVersion {
   assetId: string;
@@ -91,6 +93,7 @@ export async function publishAsset(teamId: string, asset: WorldAsset, world: str
     description: asset.description,
     world,
     looks,
+    voice: asset.voice ?? null,
   };
   const before = asset.publishedTo?.find(link => link.teamId === teamId);
   const send = () =>

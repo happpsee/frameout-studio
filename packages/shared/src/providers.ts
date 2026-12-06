@@ -6,8 +6,8 @@ export const isProviderId = (value: unknown): value is ProviderId =>
   typeof value === 'string' && (PROVIDER_IDS as readonly string[]).includes(value);
 
 /**
- * Keys of other services a user can bring: AI MediaKit for 精剪, and a Volcengine access key
- * pair for the storage its editor reads clips from.
+ * Keys of other services a user can bring: AI MediaKit for 精剪, a Volcengine access key pair
+ * for the storage its editor reads clips from, and 豆包语音 for 配音.
  */
 export const SERVICE_KEY_IDS = [
   'mediakit',
@@ -15,6 +15,8 @@ export const SERVICE_KEY_IDS = [
   'volc-secret-key',
   // A 帧外账号 sign-in, kept like a key on the desktop.
   'frameout-account',
+  // 豆包语音, for 配音.
+  'doubao-voice',
 ] as const;
 export type ServiceKeyId = (typeof SERVICE_KEY_IDS)[number];
 /** Everything the desktop keychain may hold. */
