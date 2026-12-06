@@ -147,3 +147,124 @@
 .fo-team-versions span {
   color: var(--fo-text-faint);
 }
+.fo-team-cast h3 {
+  margin: 16px 0 6px;
+}
+.fo-team-cast .fo-cast-row button,
+.fo-team-badge,
+.fo-cast-strip .fo-cast-chip .fo-team-badge {
+  display: inline-block;
+  width: auto;
+  height: auto;
+  padding: 2px 8px;
+  white-space: nowrap;
+  font-size: var(--fo-t-xs);
+  border-radius: 999px;
+  color: var(--fo-text-2);
+  background: var(--fo-hover);
+}
+.fo-team-badge.is-new,
+.fo-cast-strip .fo-cast-chip .fo-team-badge.is-new {
+  color: var(--fo-on-lime);
+  background: var(--fo-lime);
+}
+.fo-team-version-dialog {
+  width: min(860px, calc(100vw - 60px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  overflow: auto;
+  color: var(--fo-text-2);
+  background: var(--fo-panel);
+  border: 0;
+  border-radius: var(--fo-radius-l);
+  box-shadow: var(--fo-elevation-3);
+}
+.fo-team-version-dialog::backdrop {
+  background: var(--fo-scrim);
+  backdrop-filter: blur(8px);
+}
+.fo-team-version-dialog button {
+  font: inherit;
+  border: 0;
+  cursor: pointer;
+}
+/* The studio's dialog rule sets no padding and outranks a class: space the parts instead. */
+.fo-team-version-dialog > * {
+  margin-inline: 20px;
+}
+.fo-team-version-dialog header,
+.fo-team-version-dialog footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 0;
+}
+.fo-team-version-dialog header {
+  justify-content: space-between;
+}
+.fo-team-version-dialog h2 {
+  margin: 0;
+  font-size: var(--fo-t-sm);
+  font-weight: 500;
+}
+.fo-team-version-dialog footer {
+  flex-wrap: wrap;
+}
+.fo-team-version-dialog footer small {
+  flex-basis: 100%;
+  order: -1;
+}
+.fo-team-version-dialog footer button {
+  white-space: nowrap;
+}
+.fo-team-version-dialog footer button:first-of-type {
+  margin-right: auto;
+}
+.fo-team-version-dialog footer button:not(.fo-primary-button) {
+  padding: 6px 12px;
+  border-radius: var(--fo-radius-m);
+  color: var(--fo-text-2);
+  background: var(--fo-hover);
+}
+.fo-team-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+.fo-team-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-m);
+}
+.fo-team-side h3 {
+  margin: 0;
+  font-size: var(--fo-t-sm);
+}
+.fo-team-side .fo-world-sheet {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.fo-team-side .fo-world-slot {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  border-radius: var(--fo-radius-m);
+  background: var(--fo-card);
+}
+.fo-team-side .fo-world-slot img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.fo-team-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: var(--fo-t-xs);
+}

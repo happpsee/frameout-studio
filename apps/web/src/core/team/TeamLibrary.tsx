@@ -27,7 +27,7 @@ export function useTeamPicture(teamId: string, hash?: string) {
   return url;
 }
 
-function Picture({ teamId, hash }: { teamId: string; hash?: string }) {
+export function Picture({ teamId, hash }: { teamId: string; hash?: string }) {
   const url = useTeamPicture(teamId, hash);
   return url ? <img src={url} alt="" /> : <Icon name="image" />;
 }

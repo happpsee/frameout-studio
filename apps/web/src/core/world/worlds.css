@@ -348,3 +348,14 @@
   color: var(--fo-text-faint);
   background: transparent;
 }
+.fo-world-fields {
+  display: contents;
+}
+.fo-team-pinned {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: var(--fo-t-xs);
+  color: var(--fo-text-faint);
+}

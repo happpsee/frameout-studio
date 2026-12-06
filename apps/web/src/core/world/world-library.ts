@@ -46,6 +46,12 @@ export interface WorldAsset {
   createdAt: number;
   /** The team assets this one was published as: the next publish there is a new version. */
   publishedTo?: TeamLink[];
+  /** A team asset brought in, fixed at one version until the user switches. */
+  fromTeam?: PinnedTeamAsset;
+}
+export interface PinnedTeamAsset extends TeamLink {
+  /** The version it was switched from, to go back to. */
+  before?: number;
 }
 /** A version of an asset in a team's library. */
 export interface TeamLink {
@@ -59,6 +65,8 @@ export interface World {
   /** Rules of the world every shot keeps to (era, magic, tone). */
   setting: string;
   createdAt: number;
+  /** The team whose assets were brought in here, for a team project with no world of its own. */
+  teamId?: string;
 }
 export interface WorldLibrary {
   worlds: World[];
@@ -107,6 +115,12 @@ function cleanAsset(raw: unknown, worlds: Set<string>): WorldAsset | null {
     description: text(asset.description),
     looks: looks.length ? looks : [newLook(msg('默认', 'Default'))],
     createdAt: Number(asset.createdAt) || 0,
+    ...(cleanLink(asset.fromTeam) && {
+      fromTeam: {
+        ...cleanLink(asset.fromTeam)!,
+        ...(Number(asset.fromTeam?.before) > 0 && { before: Number(asset.fromTeam?.before) }),
+      },
+    }),
     ...(Array.isArray(asset.publishedTo) && {
       publishedTo: asset.publishedTo.map(cleanLink).filter((link): link is TeamLink => !!link),
     }),
@@ -130,6 +144,7 @@ export function cleanLibrary(raw: unknown): WorldLibrary {
       name: text(world.name, 40),
       setting: text(world.setting),
       createdAt: Number(world.createdAt) || 0,
+      ...(isId(world.teamId) && { teamId: world.teamId }),
     }));
   const ids = new Set(worlds.map(world => world.id));
   const assets = (Array.isArray(value?.assets) ? value.assets : [])
