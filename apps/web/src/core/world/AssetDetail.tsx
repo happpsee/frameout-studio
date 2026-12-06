@@ -22,7 +22,7 @@ import { useMediaUrl } from './useMediaUrl';
 import SheetButton from './SheetButton';
 import PublishToTeam from '../team/PublishToTeam';
 import { TeamPinned } from '../team/TeamVersionDialog';
-import { VoicePicker } from '../voice/VoiceParts';
+import { CharacterVoice } from '../voice/VoiceParts';
 import { initialConfig } from '../../shell/settings/preferences';
 import { directorModel } from '../director/director-brain';
 
@@ -174,20 +174,7 @@ export default function AssetDetail({
             )}
           />
         </label>
-        {asset.kind === 'character' && (
-          <div className="fo-world-field">
-            <span>
-              {msg('声音（配音时用，每个镜头、每一集都一样）', 'Voice (the same in every shot)')}
-            </span>
-            <VoicePicker
-              label={msg(`${asset.name}的声音`, `${asset.name}’s voice`)}
-              value={asset.voice ?? ''}
-              sample={msg(`我是${asset.name}。`, `I am ${asset.name}.`)}
-              none={msg('还没选', 'Not chosen')}
-              onChange={voice => attempt(updateAsset(asset.id, { voice }))}
-            />
-          </div>
-        )}
+        {asset.kind === 'character' && <CharacterVoice asset={asset} />}
         <div className="fo-world-looks" role="tablist" aria-label={msg('造型', 'Looks')}>
           {asset.looks.map(item => (
             <button

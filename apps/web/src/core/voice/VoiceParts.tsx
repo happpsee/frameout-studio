@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { msg } from '../../i18n';
 import { canRememberKeys } from '../../shell/settings/secrets';
+import { attempt, updateAsset, type WorldAsset } from '../world/world-library';
 import { groupLabel, playSample, saveVoiceKey, voiceKey, VOICES, type VoiceGroup } from './voices';
 import './voice.css';
 
@@ -130,5 +131,23 @@ export function VoicePicker(props: {
       </button>
       {state === 'error' && <small role="alert">{error}</small>}
     </span>
+  );
+}
+
+/** A character's voice on its world page: kept with it, the same in every shot and episode. */
+export function CharacterVoice({ asset }: { asset: WorldAsset }) {
+  return (
+    <div className="fo-world-field">
+      <span>
+        {msg('声音（配音时用，每个镜头、每一集都一样）', 'Voice (the same in every shot)')}
+      </span>
+      <VoicePicker
+        label={msg(`${asset.name}的声音`, `${asset.name}’s voice`)}
+        value={asset.voice ?? ''}
+        sample={msg(`我是${asset.name}。`, `I am ${asset.name}.`)}
+        none={msg('还没选', 'Not chosen')}
+        onChange={voice => attempt(updateAsset(asset.id, { voice }))}
+      />
+    </div>
   );
 }
