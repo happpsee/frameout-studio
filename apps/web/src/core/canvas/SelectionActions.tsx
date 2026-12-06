@@ -8,6 +8,7 @@ import type { Regeneration } from '../generation/regenerate';
 import { jobEnded, pending } from './CanvasCard';
 import { engineImage } from '../generation/useEngineTasks';
 import Icon from '../../ui/Icon';
+import { PartEditButton } from './PartEditDialog';
 import './SelectionActions.css';
 
 interface SelectionActionsProps {
@@ -40,6 +41,11 @@ interface SelectionActionsProps {
   onTrim: () => void;
   onDownload: () => void;
   onRemove: () => void;
+  /** 局部修改: a new picture from this one, with the painted part (or all of it) changed. */
+  partEdit?: {
+    price: (painted: boolean) => number | null;
+    run: (ask: string, marked: Blob | null) => void;
+  };
 }
 
 /** The action bar that floats above the selected card. */
@@ -64,6 +70,7 @@ export default function SelectionActions({
   onTrim,
   onDownload,
   onRemove,
+  partEdit,
 }: SelectionActionsProps) {
   const waiting = pending(card);
   const unavailable = waiting || card.missingMedia;
@@ -111,6 +118,9 @@ export default function SelectionActions({
           <Icon name="copy" />
           <span>{isReference ? t('取消参考') : t('设为参考')}</span>
         </button>
+      )}
+      {card.kind === 'image' && !failed && partEdit && (
+        <PartEditButton card={card} busy={busy} {...partEdit} />
       )}
       {card.kind === 'image' && !failed && onSaveToWorld && (
         <button
