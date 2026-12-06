@@ -26,5 +26,11 @@ export {
   type SecretId,
   type ServiceKeyId,
 } from './providers.ts';
-export { RELAY_PATH, type ApiErrorBody, type RelayEnvelope } from './relay.ts';
+export {
+  ACCOUNT_KEY_PREFIX,
+  isAccountKey,
+  RELAY_PATH,
+  type ApiErrorBody,
+  type RelayEnvelope,
+} from './relay.ts';
 export { imagePrice, videoPrice } from './pricing.ts';

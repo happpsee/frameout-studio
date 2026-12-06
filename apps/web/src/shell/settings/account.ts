@@ -1,0 +1,169 @@
+// 帧外账号 in the page: signing in and out, the balance, and for each capability whether it is
+// paid with the user's own key or from the 帧外账号. The two can be mixed: images on the user's
+// key, say, and the director on the account. The sign-in is kept like a key: in memory, and in
+// the desktop keychain when the user asks.
+import { ACCOUNT_KEY_PREFIX, PROVIDERS } from '@frameout/shared';
+import { msg } from '../../i18n';
+import type { AIConfig } from '../../types';
+import { readStoredValue, writeStoredValue } from '../../core/project/desktop-storage';
+import { canRememberKeys, rememberedKey, rememberKey } from './secrets';
+
+export type Capability = 'image' | 'video' | 'director';
+export type Source = 'own' | 'account';
+export const CAPABILITIES: Capability[] = ['image', 'video', 'director'];
+export const capabilityLabel = (capability: Capability) =>
+  ({
+    image: msg('生成图片', 'Images'),
+    video: msg('生成视频', 'Videos'),
+    director: msg('AI 导演（拆分镜、改写、对话）', 'AI director'),
+  })[capability];
+
+export interface AccountView {
+  email: string;
+  balanceFen: number;
+}
+
+const SOURCES_KEY = 'frameout-sources-v1';
+const ACCOUNT_PATH = '/api/account';
+
+let token = '';
+let view: AccountView | null = null;
+let sources: Record<Capability, Source> = { image: 'own', video: 'own', director: 'own' };
+let snapshot: { view: AccountView | null; sources: Record<Capability, Source>; signedIn: boolean } =
+  {
+    view,
+    sources,
+    signedIn: false,
+  };
+const listeners = new Set<() => void>();
+function changed() {
+  snapshot = { view, sources, signedIn: Boolean(token) };
+  listeners.forEach(listener => listener());
+}
+
+export const accountSnapshot = () => snapshot;
+export function subscribeAccount(listener: () => void) {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
+/** Reads the saved choices and a remembered sign-in; called once when the app starts. */
+export function loadAccount() {
+  try {
+    const saved: unknown = JSON.parse(readStoredValue(SOURCES_KEY) || 'null');
+    if (saved && typeof saved === 'object')
+      for (const capability of CAPABILITIES) {
+        const value = (saved as Record<string, unknown>)[capability];
+        if (value === 'own' || value === 'account') sources[capability] = value;
+      }
+  } catch {
+    /* Defaults: everything on the user's own key. */
+  }
+  token ||= rememberedKey('frameout-account');
+  changed();
+  if (token) void refreshAccount();
+}
+
+async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(ACCOUNT_PATH + path, {
+    ...init,
+    headers: {
+      ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    credentials: 'omit',
+  });
+  const reply = (await response.json().catch(() => null)) as
+    (T & { error?: { message?: string } }) | null;
+  if (!response.ok) {
+    if (response.status === 401 && token) await forget();
+    throw new Error(
+      reply?.error?.message || msg('帧外账号服务没有响应', 'The account service did not answer'),
+    );
+  }
+  return reply as T;
+}
+
+type Signed = { account: { email: string; balance_fen: number }; token: string };
+
+async function signIn(
+  path: '/register' | '/login',
+  email: string,
+  password: string,
+  remember: boolean,
+) {
+  const signed = await call<Signed>(path, {
+    method: 'POST',
+    body: JSON.stringify({ email, password }),
+  });
+  token = signed.token;
+  view = { email: signed.account.email, balanceFen: signed.account.balance_fen };
+  if (remember && canRememberKeys()) await rememberKey('frameout-account', token);
+  changed();
+}
+
+export const register = (email: string, password: string, remember: boolean) =>
+  signIn('/register', email, password, remember);
+export const login = (email: string, password: string, remember: boolean) =>
+  signIn('/login', email, password, remember);
+
+async function forget() {
+  token = '';
+  view = null;
+  if (canRememberKeys()) await rememberKey('frameout-account', null).catch(() => {});
+  changed();
+}
+
+export async function logout() {
+  await call('/logout', { method: 'POST' }).catch(() => {});
+  await forget();
+}
+
+/** The balance as the account backend has it now, after a call has been paid, say. */
+export async function refreshAccount() {
+  if (!token) return;
+  const me = await call<{ email: string; balance_fen: number }>('/me').catch(() => null);
+  if (me) {
+    view = { email: me.email, balanceFen: me.balance_fen };
+    changed();
+  }
+}
+
+export function setSource(capability: Capability, source: Source) {
+  sources = { ...sources, [capability]: source };
+  void writeStoredValue(SOURCES_KEY, JSON.stringify(sources))?.catch(() => {});
+  changed();
+}
+
+export const usesAccount = (capability: Capability) => sources[capability] === 'account';
+
+/**
+ * The settings a capability is called with: the user's own as they are, or, when it is paid from
+ * the 帧外账号, Volcano Ark's official address with the sign-in in place of the key. Signed out,
+ * the key is empty, so the call asks the user to connect, as with no key.
+ */
+export function sourced(config: AIConfig, capability: Capability): AIConfig {
+  if (!usesAccount(capability)) return config;
+  const ark = PROVIDERS.ark;
+  const switching = config.provider !== 'ark';
+  return {
+    ...config,
+    provider: 'ark',
+    baseUrl: ark.baseUrl,
+    transport: 'proxy',
+    key: token ? ACCOUNT_KEY_PREFIX + token : '',
+    ...(switching && {
+      imageModel: ark.defaultImageModel,
+      videoModel: ark.defaultVideoModel,
+      imageSize: ark.imageSizes[0],
+    }),
+  };
+}
+
+/** Tests only. */
+export function resetAccountForTests() {
+  token = '';
+  view = null;
+  sources = { image: 'own', video: 'own', director: 'own' };
+  changed();
+}

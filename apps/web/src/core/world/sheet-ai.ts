@@ -2,6 +2,7 @@
 // say), the director writes a design-sheet prompt from what is written about it and Seedream
 // draws it; the picture goes into that look, so every shot that names it brings it in.
 import { createClient } from '@frameout/shared';
+import { sourced } from '../../shell/settings/account';
 import { msg } from '../../i18n';
 import type { AIConfig } from '../../types';
 import { askDirector, worldBrief } from '../director/director-brain';
@@ -58,7 +59,10 @@ export async function generateSheet(o: {
       signal: o.signal,
     }),
   );
-  const result = await createClient(o.config).generateImage({ prompt, signal: o.signal });
+  const result = await createClient(sourced(o.config, 'image')).generateImage({
+    prompt,
+    signal: o.signal,
+  });
   const blob = await (await fetch(result.src)).blob();
   if (!blob.type.startsWith('image/'))
     throw new Error(msg('没有拿到图片，请再试一次', 'No picture came back. Try again.'));

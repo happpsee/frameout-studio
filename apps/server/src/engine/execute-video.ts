@@ -38,6 +38,8 @@ export interface VideoExecutorOptions {
   /** Stop polling after this long; the job may still finish at the provider. */
   maxWaitMs?: number;
   fetchImpl?: (url: string, init: RequestInit) => Promise<Response>;
+  /** The FRAMEOUT cloud's relay, for tasks paid from a 帧外账号 (whose key is the sign-in). */
+  accountRelayUrl?: string;
 }
 
 const VIDEO_MIME = /^video\/(?:mp4|webm|quicktime)$/;
@@ -57,6 +59,7 @@ export function createVideoExecutor({
   pollMs = [3000, 7000],
   maxWaitMs = 30 * 60 * 1000,
   fetchImpl = globalThis.fetch,
+  accountRelayUrl,
 }: VideoExecutorOptions): Execute {
   const fetcher = fetchImpl as typeof fetch;
   return async (task, { key, update }) => {
@@ -73,7 +76,7 @@ export function createVideoExecutor({
         resolution: request?.resolution,
         transport: 'direct',
       },
-      { fetchImpl: fetcher, timeoutMs },
+      { fetchImpl: fetcher, timeoutMs, ...(accountRelayUrl && { proxyPath: accountRelayUrl }) },
     );
 
     // Submitting charges; it is retried only when the provider says it did not start.

@@ -62,8 +62,19 @@ export function createApp(
   app.use(ACCOUNT_PATH, accountRoutes(settings, fetchImpl));
   if (settings.tasksDirectory) {
     const directory = settings.tasksDirectory;
-    const image = createImageExecutor({ directory, timeoutMs: settings.imageTimeout, fetchImpl });
-    const video = createVideoExecutor({ directory, timeoutMs: settings.queryTimeout, fetchImpl });
+    const accountRelayUrl = settings.cloudUrl ? settings.cloudUrl + RELAY_PATH : undefined;
+    const image = createImageExecutor({
+      directory,
+      timeoutMs: settings.imageTimeout,
+      fetchImpl,
+      accountRelayUrl,
+    });
+    const video = createVideoExecutor({
+      directory,
+      timeoutMs: settings.queryTimeout,
+      fetchImpl,
+      accountRelayUrl,
+    });
     const engine = new Engine({
       store: createFileStore(directory),
       execute: (task, execution) => (task.kind === 'video' ? video : image)(task, execution),

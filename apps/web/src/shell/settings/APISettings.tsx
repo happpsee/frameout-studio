@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import Icon from '../../ui/Icon';
 import ModelSection from './APIModelSection';
 import APIConnectionSection from './APIConnectionSection';
+import AccountSection from './AccountSection';
 import useAPISettings, { type APISettingsProps } from './useAPISettings';
 import { closeOnBackdropClick } from '../../ui/dialog';
 
@@ -64,6 +65,7 @@ export default function APISettings(props: APISettingsProps) {
           </button>
         </header>
         <div className="fo-api-body">
+          <AccountSection />
           <APIConnectionSection settings={settings} keyField={keyField} />
           <ModelSection draft={draft} patch={patch} />
           <div className="fo-api-connection">

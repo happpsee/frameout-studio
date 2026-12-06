@@ -9,7 +9,13 @@ export const isProviderId = (value: unknown): value is ProviderId =>
  * Keys of other services a user can bring: AI MediaKit for 精剪, and a Volcengine access key
  * pair for the storage its editor reads clips from.
  */
-export const SERVICE_KEY_IDS = ['mediakit', 'volc-access-key', 'volc-secret-key'] as const;
+export const SERVICE_KEY_IDS = [
+  'mediakit',
+  'volc-access-key',
+  'volc-secret-key',
+  // A 帧外账号 sign-in, kept like a key on the desktop.
+  'frameout-account',
+] as const;
 export type ServiceKeyId = (typeof SERVICE_KEY_IDS)[number];
 /** Everything the desktop keychain may hold. */
 export const SECRET_IDS = [...PROVIDER_IDS, ...SERVICE_KEY_IDS] as const;

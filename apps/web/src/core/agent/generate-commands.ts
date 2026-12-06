@@ -8,6 +8,7 @@ import type {
   EngineVideoRequest,
 } from '../generation/useEngineTasks';
 import { formatYuan, quote } from '../generation/pricing';
+import { sourced } from '../../shell/settings/account';
 import { pictureRoom, prepareCast, type CastRequest } from '../world/cast';
 import { AgentCommandError } from './agent-bridge';
 import { cardDataUrl, soundDataUrl } from './media-data';
@@ -142,10 +143,10 @@ function start(
 export async function generateImage(deps: GenerateDeps, args: Record<string, unknown>) {
   const prompt = text(args.prompt, msg('提示词', 'prompt'));
   const references = cardsOf(deps.project, ids(args.references), 'image');
-  const config = {
-    ...deps.config,
-    ...(typeof args.size === 'string' ? { imageSize: args.size } : {}),
-  };
+  const config = sourced(
+    { ...deps.config, ...(typeof args.size === 'string' ? { imageSize: args.size } : {}) },
+    'image',
+  );
   const { cast, pictures } = await castFor(deps, prompt, references.length, { video: false });
   const sent = references.length + pictures.length;
   const price = quote(config, 'image', sent);
@@ -155,7 +156,7 @@ export async function generateImage(deps: GenerateDeps, args: Record<string, unk
       ...castNote(cast),
       note: msg('只报价，未生成', 'Estimate only. No generation was submitted.'),
     };
-  const engine = ready(deps);
+  const engine = ready({ ...deps, config });
   const encoded = [
     ...(await Promise.all(references.map(card => encodeReference(card)))),
     ...pictures,
@@ -211,12 +212,15 @@ export async function generateVideo(deps: GenerateDeps, args: Record<string, unk
         'Choose either a first frame or image/audio references. To use a reference as the first frame, specify it in your prompt using @图像1.',
       ),
     );
-  const config: AIConfig = {
-    ...deps.config,
-    ...(num(args.duration) ? { duration: Math.round(num(args.duration)!) } : {}),
-    ...(typeof args.ratio === 'string' ? { videoRatio: args.ratio } : {}),
-    ...(typeof args.resolution === 'string' ? { resolution: args.resolution } : {}),
-  };
+  const config: AIConfig = sourced(
+    {
+      ...deps.config,
+      ...(num(args.duration) ? { duration: Math.round(num(args.duration)!) } : {}),
+      ...(typeof args.ratio === 'string' ? { videoRatio: args.ratio } : {}),
+      ...(typeof args.resolution === 'string' ? { resolution: args.resolution } : {}),
+    },
+    'video',
+  );
   const price = quote(config, 'video');
   const { cast, pictures } = await castFor(deps, prompt, images.length, {
     video: true,
@@ -228,7 +232,7 @@ export async function generateVideo(deps: GenerateDeps, args: Record<string, unk
       ...castNote(cast),
       note: msg('只报价，未生成', 'Estimate only. No generation was submitted.'),
     };
-  const engine = ready(deps);
+  const engine = ready({ ...deps, config });
   const reference = first ? await cardDataUrl(first) : undefined;
   const lastFrame = last ? await cardDataUrl(last) : undefined;
   const encoded = [...(await Promise.all(images.map(card => encodeReference(card)))), ...pictures];

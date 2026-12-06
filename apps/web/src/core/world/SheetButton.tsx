@@ -7,6 +7,7 @@ import Icon from '../../ui/Icon';
 import { formatYuan, quote } from '../generation/pricing';
 import { displayProviderError } from '../generation/provider-error-text';
 import { generateSheet } from './sheet-ai';
+import { sourced } from '../../shell/settings/account';
 import { librarySnapshot, type AssetLook, type WorldAsset } from './world-library';
 import './cast.css';
 
@@ -21,7 +22,7 @@ export default function SheetButton(props: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const price = quote(props.config, 'image', 0);
-  const ready = Boolean(props.config.key);
+  const ready = Boolean(sourced(props.config, 'image').key);
   const label = props.look.images.length
     ? msg('AI 重画设定图', 'Redraw the sheet with AI')
     : msg('AI 生成设定图', 'Draw the sheet with AI');

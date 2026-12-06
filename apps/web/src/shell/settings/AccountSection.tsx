@@ -1,0 +1,149 @@
+// 帧外账号 in API 设置: sign in (or up), see the balance, and choose for each capability whether
+// it is paid with the user's own key or from the account. Choices apply at once.
+import { useState, useSyncExternalStore } from 'react';
+import { formatYuan } from '../../core/generation/pricing';
+import { msg } from '../../i18n';
+import {
+  accountSnapshot,
+  CAPABILITIES,
+  capabilityLabel,
+  login,
+  logout,
+  refreshAccount,
+  register,
+  setSource,
+  subscribeAccount,
+} from './account';
+import { canRememberKeys } from './secrets';
+import './account.css';
+
+function SignIn() {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [remember, setRemember] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const ready = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()) && password.length >= 8;
+  const go = (action: typeof login) => {
+    setBusy(true);
+    setError('');
+    action(email, password, remember)
+      .catch((caught: unknown) =>
+        setError(caught instanceof Error ? caught.message : msg('没能登录', 'Could not sign in')),
+      )
+      .finally(() => setBusy(false));
+  };
+  return (
+    <div
+      className="fo-account-sign"
+      onKeyDown={event => {
+        // This sits inside the settings form: Enter signs in, it does not save the settings.
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          if (ready && !busy) go(login);
+        }
+      }}
+    >
+      <label>
+        <span>{msg('邮箱', 'Email')}</span>
+        <input
+          type="email"
+          autoComplete="email"
+          value={email}
+          onChange={e => setEmail(e.target.value)}
+        />
+      </label>
+      <label>
+        <span>{msg('密码（至少 8 位）', 'Password (8 characters or more)')}</span>
+        <input
+          type="password"
+          autoComplete="current-password"
+          value={password}
+          onChange={e => setPassword(e.target.value)}
+        />
+      </label>
+      {canRememberKeys() && (
+        <label className="fo-account-remember">
+          <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />
+          {msg('在这台电脑上保持登录', 'Stay signed in on this computer')}
+        </label>
+      )}
+      <div className="fo-account-actions">
+        <button
+          type="button"
+          className="is-primary"
+          disabled={!ready || busy}
+          onClick={() => go(login)}
+        >
+          {busy ? msg('请稍候…', 'Please wait…') : msg('登录', 'Sign in')}
+        </button>
+        <button type="button" disabled={!ready || busy} onClick={() => go(register)}>
+          {msg('注册新账号', 'Create an account')}
+        </button>
+      </div>
+      {error && <small role="alert">{error}</small>}
+    </div>
+  );
+}
+
+export default function AccountSection() {
+  const { view, sources, signedIn } = useSyncExternalStore(subscribeAccount, accountSnapshot);
+  return (
+    <section className="fo-account" aria-labelledby="fo-account-heading">
+      <header>
+        <strong id="fo-account-heading">{msg('帧外账号', 'FRAMEOUT account')}</strong>
+        <span>
+          {msg(
+            '不想自己申请 Key？登录帧外账号，用余额付费。每项能力可以分别选：用自己的 Key，或者用帧外账号。',
+            'No key of your own? Sign in and pay from a balance. Each capability can use your own key or the account.',
+          )}
+        </span>
+      </header>
+      {signedIn && view ? (
+        <div className="fo-account-me">
+          <span>{view.email}</span>
+          <strong>
+            {msg('余额', 'Balance')} {formatYuan(view.balanceFen / 100)}
+          </strong>
+          <button type="button" onClick={() => void refreshAccount()}>
+            {msg('刷新', 'Refresh')}
+          </button>
+          <button type="button" onClick={() => void logout()}>
+            {msg('退出', 'Sign out')}
+          </button>
+        </div>
+      ) : (
+        <SignIn />
+      )}
+      <ul
+        className="fo-account-sources"
+        aria-label={msg('每项能力用什么付费', 'How each capability is paid')}
+      >
+        {CAPABILITIES.map(capability => (
+          <li key={capability}>
+            <span>{capabilityLabel(capability)}</span>
+            <div role="radiogroup" aria-label={capabilityLabel(capability)}>
+              {(['own', 'account'] as const).map(source => (
+                <button
+                  key={source}
+                  type="button"
+                  role="radio"
+                  aria-checked={sources[capability] === source}
+                  onClick={() => setSource(capability, source)}
+                >
+                  {source === 'own' ? msg('自己的 Key', 'My key') : msg('帧外账号', 'Account')}
+                </button>
+              ))}
+            </div>
+          </li>
+        ))}
+      </ul>
+      <small>
+        {msg(
+          '用帧外账号时统一走火山方舟，按方舟价目表计价，从余额里扣。精剪暂时只能用自己的火山引擎账号。',
+          'The account uses Volcano Ark at its listed prices, paid from your balance. Fine cut still needs your own Volcengine account.',
+        )}
+      </small>
+    </section>
+  );
+}
