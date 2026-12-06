@@ -8,9 +8,9 @@ English · [简体中文](README.zh-CN.md)
 
 FRAMEOUT is a local-first AI video editor. Generate images and video clips with your own API keys, compare takes on an infinite canvas, and arrange shots and audio into an MP4. Projects and media stay in your browser or desktop app. Generation requests go to your chosen provider, which bills your account. The web and desktop apps support English and Simplified Chinese. On first launch they use your preferred system language when supported, with English as the fallback. Use the language button in the header to switch. The app remembers your choice on this device.
 
-![Shot cards arranged on the FRAMEOUT canvas](.github/images/en/canvas.webp)
+![A real FRAMEOUT project zoomed out on the infinite canvas: 115 images and videos in rows, with the lines from each reference to the shots made from it](.github/images/en/canvas.webp)
 
-_Compare shots side by side on the canvas._
+_A real project on the infinite canvas: 115 assets, every reference linked to the shots made from it, seen whole in one view._
 
 ![A shot in the film preview with a scrubber and playback controls](.github/images/en/film-preview.webp)
 

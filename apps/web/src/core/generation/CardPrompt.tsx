@@ -86,9 +86,12 @@ function useCardOptimizer(
     }),
     facts: target =>
       target === 'video'
-        ? `${hasFirstFrame ? '首帧 · ' : ''}${props.config.duration} 秒`
+        ? msg(
+            `${hasFirstFrame ? '首帧 · ' : ''}${props.config.duration} 秒`,
+            `${hasFirstFrame ? 'First frame · ' : ''}${props.config.duration}s`,
+          )
         : names.length
-          ? `${names.length} 张参考图`
+          ? msg(`${names.length} 张参考图`, `${names.length} references`)
           : '',
     onUse: setText,
   });
