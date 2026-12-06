@@ -1,4 +1,4 @@
-"""帧外后端的 FastAPI 应用：帧外账号、登录、余额与付费调用的预扣结算。
+"""帧外后端的 FastAPI 应用：帧外账号、登录、余额与付费调用的预扣结算、团队。
 
 只供 BFF（apps/server）在内网调用，不直接对浏览器开放：除健康检查外，每个请求都要带上
 BFF 和后端共享的内部令牌（X-Internal-Token）。用户的登录凭证由 BFF 原样转来（Bearer）。
@@ -14,6 +14,8 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from .store import Store, StoreError, User
+from .team_routes import team_routes
+from .teams import Teams
 
 
 class Health(BaseModel):
@@ -86,6 +88,8 @@ def create_app(database_url: str | None = None, internal_token: str | None = Non
         return store.user_of(token), token
 
     Internal = Depends(internal)
+    teams = Teams(store.session)
+    app.include_router(team_routes(teams, signed_in), dependencies=[Internal])
     Me = Annotated[tuple[User, str], Depends(signed_in)]
 
     def account(user: User) -> Account:
@@ -98,6 +102,7 @@ def create_app(database_url: str | None = None, internal_token: str | None = Non
     @app.post("/accounts", status_code=201, dependencies=[Internal])
     def register(body: Credentials) -> Signed:
         user, token = store.register(body.email, body.password)
+        teams.join_invited(user)
         return Signed(account=account(user), token=token)
 
     @app.post("/sessions", dependencies=[Internal])

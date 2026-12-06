@@ -7,8 +7,44 @@ export interface Team {
   id: string;
   name: string;
 }
+/** A team as its member sees it: the creator manages it; publishing is granted per member. */
+export interface MyTeam extends Team {
+  owner: boolean;
+  canPublish: boolean;
+}
+export interface TeamMember {
+  userId: number;
+  email: string;
+  owner: boolean;
+  canPublish: boolean;
+}
+export interface TeamDetail extends MyTeam {
+  members: TeamMember[];
+  /** Emails not registered yet: they join when they sign up. */
+  invites: { id: number; email: string }[];
+}
 
-let teams: Team[] = [];
+type RawTeam = { id: string; name: string; role: string; can_publish: boolean };
+type RawDetail = RawTeam & {
+  members: { user_id: number; email: string; role: string; can_publish: boolean }[];
+  invites: { id: number; email: string }[];
+};
+const myTeam = (raw: RawTeam): MyTeam | undefined => {
+  const team = cleanTeam(raw);
+  return team && { ...team, owner: raw.role === 'owner', canPublish: Boolean(raw.can_publish) };
+};
+const detail = (raw: RawDetail): TeamDetail => ({
+  ...myTeam(raw)!,
+  members: raw.members.map(member => ({
+    userId: member.user_id,
+    email: member.email,
+    owner: member.role === 'owner',
+    canPublish: member.can_publish,
+  })),
+  invites: raw.invites,
+});
+
+let teams: MyTeam[] = [];
 let loadedFor: boolean | null = null;
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach(listener => listener());
@@ -25,9 +61,9 @@ export async function loadTeams() {
   const signedIn = accountSnapshot().signedIn;
   loadedFor = signedIn;
   const reply = signedIn
-    ? await accountCall<{ teams?: unknown[] }>('/teams').catch(() => null)
+    ? await accountCall<{ teams?: RawTeam[] }>('/teams').catch(() => null)
     : null;
-  teams = (reply?.teams ?? []).map(cleanTeam).filter((team): team is Team => Boolean(team));
+  teams = (reply?.teams ?? []).map(myTeam).filter((team): team is MyTeam => Boolean(team));
   changed();
 }
 
@@ -43,4 +79,35 @@ export function subscribeTeams(listener: () => void) {
     listeners.delete(listener);
     stop();
   };
+}
+
+// ---- Managing a team. Each call answers with the team as it is now.
+
+const send = (method: string, body?: unknown): RequestInit => ({
+  method,
+  ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+});
+
+export async function createTeam(name: string) {
+  const made = detail(await accountCall<RawDetail>('/teams', send('POST', { name })));
+  await loadTeams();
+  return made;
+}
+export const teamDetail = async (id: string) =>
+  detail(await accountCall<RawDetail>(`/teams/${id}`));
+export const inviteToTeam = async (id: string, email: string) =>
+  detail(await accountCall<RawDetail>(`/teams/${id}/invites`, send('POST', { email })));
+export const cancelInvite = async (id: string, invite: number) =>
+  detail(await accountCall<RawDetail>(`/teams/${id}/invites/${invite}`, send('DELETE')));
+export const allowPublishing = async (id: string, member: number, allowed: boolean) =>
+  detail(
+    await accountCall<RawDetail>(
+      `/teams/${id}/members/${member}`,
+      send('PATCH', { can_publish: allowed }),
+    ),
+  );
+/** The creator removes someone, or a member leaves (member = themselves). */
+export async function removeFromTeam(id: string, member: number, leaving: boolean) {
+  await accountCall(`/teams/${id}/members/${member}`, send('DELETE'));
+  if (leaving) await loadTeams();
 }

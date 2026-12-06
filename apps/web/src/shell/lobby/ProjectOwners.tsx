@@ -16,7 +16,7 @@ export const ownerOf = (project: ProjectSummary): Owner => project.team?.id ?? P
 /** The user's teams, and teams their projects name that the service did not (offline, or left). */
 export function useOwners(projects: ProjectSummary[]): Team[] {
   const teams = useSyncExternalStore(subscribeTeams, teamsSnapshot);
-  const known = new Map(teams.map(team => [team.id, team]));
+  const known = new Map<string, Team>(teams.map(team => [team.id, team]));
   for (const project of projects)
     if (project.team && !known.has(project.team.id)) known.set(project.team.id, project.team);
   return [...known.values()];

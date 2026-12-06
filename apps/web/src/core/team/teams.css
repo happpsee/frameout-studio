@@ -1,0 +1,90 @@
+/* 团队 page: laid out like the world page (worlds.css); these are the member list and forms. */
+.fo-team h1 {
+  margin: 0 0 6px;
+  font-size: var(--fo-t-xl);
+}
+.fo-team > p {
+  max-width: 640px;
+  margin: 0 0 20px;
+  line-height: 1.6;
+}
+.fo-team-members {
+  max-width: 720px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--fo-line);
+}
+.fo-team-members li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px 96px 64px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 4px;
+  font-size: var(--fo-t-sm);
+  border-bottom: 1px solid var(--fo-line);
+}
+.fo-team-members li > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fo-team-members em {
+  font-style: normal;
+  color: var(--fo-text-faint);
+}
+.fo-team-members li.is-pending > span:first-child,
+.fo-team-role {
+  color: var(--fo-text-faint);
+}
+.fo-team-members label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.fo-team-members button,
+.fo-team-leave button {
+  padding: 4px 10px;
+  border-radius: var(--fo-radius-m);
+  color: var(--fo-text-1);
+  background: var(--fo-hover);
+}
+.fo-team-invite {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 720px;
+}
+.fo-team-invite input {
+  flex: 1;
+  min-width: 220px;
+  padding: 8px 10px;
+  font: inherit;
+  font-size: var(--fo-t-sm);
+  color: var(--fo-text-1);
+  background: var(--fo-field);
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-m);
+}
+.fo-team-invite small {
+  flex-basis: 100%;
+  color: var(--fo-text-faint);
+}
+.fo-team-leave {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 28px;
+  font-size: var(--fo-t-sm);
+  color: var(--fo-text-faint);
+}
+.fo-team [role='alert'],
+.fo-worlds-list [role='alert'] {
+  display: block;
+  color: var(--fo-danger, #e5484d);
+}
+.fo-teams-signed-out .fo-account {
+  max-width: 420px;
+  margin-top: 20px;
+}

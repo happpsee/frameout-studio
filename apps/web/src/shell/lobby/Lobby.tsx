@@ -16,6 +16,7 @@ import {
 import { DeleteDialog, RenameDialog, TrashDialog } from './LobbyDialogs';
 import LobbyHeader, { type LobbySection } from './LobbyHeader';
 import WorldsPage from '../../core/world/WorldsPage';
+import TeamsPage from '../../core/team/TeamsPage';
 import ReviewInbox from './ReviewInbox';
 import UsageReport from './UsageReport';
 import ProjectCard, { ExampleCard, NewProjectCard } from './ProjectCard';
@@ -110,7 +111,9 @@ export default function Lobby({ onOpenProject, onShowIntro, onOpenReview }: Lobb
         section={section}
         onSection={setSection}
       />
-      {section === 'worlds' ? (
+      {section === 'teams' ? (
+        <TeamsPage />
+      ) : section === 'worlds' ? (
         <WorldsPage onOpenProject={onOpenProject} />
       ) : (
         <main className="fo-lobby-main">
@@ -179,7 +182,6 @@ export default function Lobby({ onOpenProject, onShowIntro, onOpenReview }: Lobb
       )}
       {pending?.kind === 'new' && (
         <NewProjectDialog
-          teams={teams}
           initial={owner}
           onCreate={team => create(undefined, team)}
           onClose={closeDialog}

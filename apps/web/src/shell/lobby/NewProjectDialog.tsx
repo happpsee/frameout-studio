@@ -2,25 +2,26 @@
 // way the canvas is theirs alone; a team project can also use that team's asset library.
 import { type FormEvent, useState, useSyncExternalStore } from 'react';
 import { msg } from '../../i18n';
-import type { Team } from '../../core/team/teams';
+import { subscribeTeams, teamsSnapshot, type Team } from '../../core/team/teams';
 import { accountSnapshot, subscribeAccount } from '../settings/account';
 import { LobbyDialog } from './LobbyDialogs';
 import { PERSONAL, type Owner } from './ProjectOwners';
 
 export default function NewProjectDialog(props: {
-  teams: Team[];
   /** Where the list is looking: that is the first choice. */
   initial: Owner;
   onCreate: (team: Team | undefined) => void;
   onClose: () => void;
 }) {
   const { signedIn } = useSyncExternalStore(subscribeAccount, accountSnapshot);
+  // Only the teams the user is in now, not ones an old project names.
+  const teams = useSyncExternalStore(subscribeTeams, teamsSnapshot);
   const [owner, setOwner] = useState<Owner>(
-    props.teams.some(team => team.id === props.initial) ? props.initial : PERSONAL,
+    teams.some(team => team.id === props.initial) ? props.initial : PERSONAL,
   );
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    props.onCreate(props.teams.find(team => team.id === owner));
+    props.onCreate(teams.find(team => team.id === owner));
     props.onClose();
   };
   const choice = (value: Owner, title: string, detail: string) => (
@@ -48,7 +49,7 @@ export default function NewProjectDialog(props: {
             msg('个人', 'Just me'),
             msg('只有你能看到和使用。', 'Only you see and use it.'),
           )}
-          {props.teams.map(team =>
+          {teams.map(team =>
             choice(
               team.id,
               msg(`团队 · ${team.name}`, `Team · ${team.name}`),
@@ -58,7 +59,7 @@ export default function NewProjectDialog(props: {
               ),
             ),
           )}
-          {!props.teams.length && (
+          {!teams.length && (
             <p className="fo-lobby-owner-none">
               {signedIn
                 ? msg(

@@ -38,6 +38,16 @@ const BACKEND: Record<string, { method: string; path: string }> = {
   'GET /entries': { method: 'GET', path: '/me/entries' },
 };
 
+/** Team routes keep their method and path; each part of the path is a plain id. */
+const TEAM_PATH = /^\/teams(\/[\w-]{1,64}){0,3}$/;
+const TEAM_METHODS = new Set(['GET', 'POST', 'PATCH', 'DELETE']);
+function backendRoute(method: string, path: string) {
+  if (TEAM_PATH.test(path) && TEAM_METHODS.has(method)) return { method, path };
+  return BACKEND[`${method} ${path}`];
+}
+const hasBody = (method: string, path: string) =>
+  (method === 'POST' || method === 'PATCH') && path !== '/logout';
+
 const OFF = () => failure(503, 'ACCOUNT_OFF', '这台帧外还没连上帧外账号服务，请先用自己的 API Key');
 
 async function reply(response: Response): Promise<Reply> {
@@ -73,9 +83,9 @@ export function accountRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
     const authorization = req.headers.authorization;
     try {
       if (settings.accountApi) {
-        const route = BACKEND[`${req.method} ${req.path}`];
+        const route = backendRoute(req.method, req.path);
         if (!route) return send(res, failure(404, 'NOT_FOUND', '接口不存在'));
-        const body = req.method === 'POST' && req.path !== '/logout' ? req.body : undefined;
+        const body = hasBody(req.method, req.path) ? req.body : undefined;
         return send(
           res,
           await reply(
@@ -88,9 +98,9 @@ export function accountRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
           method: req.method,
           headers: {
             ...(authorization ? { authorization } : {}),
-            ...(req.method === 'POST' ? { 'content-type': 'application/json' } : {}),
+            ...(hasBody(req.method, '') ? { 'content-type': 'application/json' } : {}),
           },
-          body: req.method === 'POST' ? JSON.stringify(req.body ?? {}) : undefined,
+          body: hasBody(req.method, '') ? JSON.stringify(req.body ?? {}) : undefined,
           redirect: 'error',
           signal: AbortSignal.timeout(15_000),
         });

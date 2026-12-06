@@ -58,3 +58,38 @@ def test_accounts_balance_and_holds_never_overdraw() -> None:
 def test_sqlite_memory_pool_is_shared() -> None:
     # The in-memory database must be one database for the whole app, not one per connection.
     assert isinstance(client()[1].engine.pool, StaticPool)
+
+
+def test_teams_invites_and_publishing() -> None:
+    api, _store = client()
+
+    def sign_up(email: str) -> dict[str, str]:
+        made = api.post(
+            "/accounts", json={"email": email, "password": "12345678"}, headers=INTERNAL
+        )
+        return {**INTERNAL, "Authorization": f"Bearer {made.json()['token']}"}
+
+    owner, ann = sign_up("owner@x.co"), sign_up("ann@x.co")
+    team = api.post("/teams", json={"name": "雨夜组"}, headers=owner).json()
+    assert (team["role"], team["can_publish"]) == ("owner", True)
+    tid = team["id"]
+    # A registered email joins at once; an unregistered one waits and joins when it signs up.
+    api.post(f"/teams/{tid}/invites", json={"email": "Ann@x.co"}, headers=owner)
+    pending = api.post(f"/teams/{tid}/invites", json={"email": "bo@x.co"}, headers=owner).json()
+    assert [i["email"] for i in pending["invites"]] == ["bo@x.co"]
+    bo = sign_up("bo@x.co")
+    assert [t["name"] for t in api.get("/teams", headers=bo).json()["teams"]] == ["雨夜组"]
+    shown = api.get(f"/teams/{tid}", headers=ann).json()
+    assert shown["invites"] == [] and len(shown["members"]) == 3
+
+    # Only the owner invites and grants publishing; a member can leave, the owner cannot.
+    ann_id = next(m["user_id"] for m in shown["members"] if m["email"] == "ann@x.co")
+    refused = api.post(f"/teams/{tid}/invites", json={"email": "c@x.co"}, headers=ann)
+    assert refused.status_code == 403
+    granted = api.patch(f"/teams/{tid}/members/{ann_id}", json={"can_publish": True}, headers=owner)
+    assert next(m for m in granted.json()["members"] if m["user_id"] == ann_id)["can_publish"]
+    owner_id = team["members"][0]["user_id"]
+    assert api.delete(f"/teams/{tid}/members/{owner_id}", headers=owner).status_code == 409
+    assert api.delete(f"/teams/{tid}/members/{ann_id}", headers=ann).status_code == 204
+    # Out of the team, it is not there to see.
+    assert api.get(f"/teams/{tid}", headers=ann).status_code == 404
