@@ -18,6 +18,7 @@ import { useWorkflow } from './generation/useWorkflow';
 import { useExampleImport } from '../shell/misc/useExampleImport';
 import { useNotes } from './canvas/useNotes';
 import { useStoryboard } from './storyboard/useStoryboard';
+import FineCut from './fine-cut/FineCut';
 import { directorModel } from './director/director-brain';
 import { modelSeconds } from './production/BoardEditor';
 import { linkedIds } from './canvas/notes';
@@ -138,6 +139,7 @@ export default function Studio({
   const [trimming, setTrimming] = useState<Card | null>(null);
   /** The card being kept in a world, while 存入世界观 is open. */
   const [savingToWorld, setSavingToWorld] = useState<Card | null>(null);
+  const [fineCutOpen, setFineCutOpen] = useState(false);
   const [consistencyOpen, setConsistencyOpen] = useState(false);
   const [panelTab, setPanelTab] = useState<PanelTab | null>(null);
   const [assetsOpen, setAssetsOpen] = useState(false);
@@ -545,6 +547,7 @@ export default function Studio({
           onSettings={() => openSettings()}
           onExportProject={() => setBackupOpen(true)}
           onExportVideo={openExport}
+          onFineCut={() => setFineCutOpen(true)}
           onPreview={() => openPreview()}
         />
         <CastStrip
@@ -944,6 +947,14 @@ export default function Studio({
         />
       )}
       {isActive && storyboard.dialog}
+      {isActive && fineCutOpen && (
+        <FineCut
+          project={project}
+          update={update}
+          toast={toast}
+          onClose={() => setFineCutOpen(false)}
+        />
+      )}
       {isActive && savingToWorld && (
         <SaveToWorld
           card={savingToWorld}

@@ -24,6 +24,8 @@ interface StudioHeaderProps {
   onSettings: () => void;
   onExportProject: () => void;
   onExportVideo: () => void;
+  /** 精剪: the film in AI MediaKit's full editor. */
+  onFineCut: () => void;
   onPreview: () => void;
 }
 
@@ -43,6 +45,7 @@ export default function StudioHeader({
   onSettings,
   onExportProject,
   onExportVideo,
+  onFineCut,
   onPreview,
 }: StudioHeaderProps) {
   // The desktop app keeps the tool actions in its side rail.
@@ -135,6 +138,19 @@ export default function StudioHeader({
         >
           <Icon name="film" />
           <span>{t('导出成片')}</span>
+        </button>
+        <button
+          type="button"
+          className="fo-text-button fo-fine-cut-button"
+          title={msg(
+            '在火山引擎剪辑器里精剪：花字、转场、滤镜、特效',
+            'Cut the film in the Volcengine editor: titles, transitions, filters, effects',
+          )}
+          disabled={!hasShots}
+          onClick={onFineCut}
+        >
+          <Icon name="scissors" />
+          <span>{msg('精剪', 'Fine cut')}</span>
         </button>
         <button
           type="button"

@@ -1,0 +1,105 @@
+/* 精剪: the editor over the whole studio, a thin bar above it, and the connection form. */
+.fo-fine-cut {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  color: var(--fo-text-1);
+  background: var(--fo-bg, #0b0b0c);
+}
+.fo-fine-cut-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  font-size: var(--fo-t-sm);
+  border-bottom: 1px solid var(--fo-line);
+}
+.fo-fine-cut-bar > span {
+  color: var(--fo-text-faint);
+}
+.fo-fine-cut-bar .fo-fine-cut-error {
+  color: var(--fo-danger);
+}
+.fo-fine-cut-bar button {
+  padding: 5px 10px;
+  color: var(--fo-text-2);
+  background: transparent;
+  border-radius: var(--fo-radius-s);
+}
+.fo-fine-cut-bar button:first-of-type {
+  margin-left: auto;
+}
+.fo-fine-cut-bar button:hover {
+  background: var(--fo-hover);
+}
+.fo-fine-cut-editor {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+.fo-fine-cut-settings {
+  width: min(520px, calc(100vw - 32px));
+  margin: 8vh auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 22px 24px;
+  background: var(--fo-raised);
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-l);
+}
+.fo-fine-cut-settings h2 {
+  margin: 0;
+  font-size: var(--fo-t-md, 16px);
+}
+.fo-fine-cut-settings p,
+.fo-fine-cut-settings small {
+  margin: 0;
+  font-size: var(--fo-t-xs);
+  line-height: 1.6;
+  color: var(--fo-text-faint);
+}
+.fo-fine-cut-settings small[role='alert'] {
+  color: var(--fo-danger);
+}
+.fo-fine-cut-settings label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--fo-t-xs);
+  color: var(--fo-text-faint);
+}
+.fo-fine-cut-settings input:not([type='checkbox']) {
+  padding: 8px 10px;
+  font: inherit;
+  font-size: var(--fo-t-sm);
+  color: var(--fo-text-1);
+  background: var(--fo-field);
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-m);
+}
+.fo-fine-cut-settings .fo-fine-cut-remember {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.fo-fine-cut-settings footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.fo-fine-cut-settings footer button {
+  padding: 8px 14px;
+  border-radius: var(--fo-radius-m);
+}
+.fo-fine-cut-settings .is-primary {
+  font-weight: 600;
+  color: var(--fo-on-lime);
+  background: var(--fo-lime);
+}
+.fo-fine-cut-settings .is-primary:disabled {
+  opacity: 0.45;
+}

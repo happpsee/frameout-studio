@@ -5,6 +5,18 @@ export type ProviderId = (typeof PROVIDER_IDS)[number];
 export const isProviderId = (value: unknown): value is ProviderId =>
   typeof value === 'string' && (PROVIDER_IDS as readonly string[]).includes(value);
 
+/**
+ * Keys of other services a user can bring: AI MediaKit for 精剪, and a Volcengine access key
+ * pair for the storage its editor reads clips from.
+ */
+export const SERVICE_KEY_IDS = ['mediakit', 'volc-access-key', 'volc-secret-key'] as const;
+export type ServiceKeyId = (typeof SERVICE_KEY_IDS)[number];
+/** Everything the desktop keychain may hold. */
+export const SECRET_IDS = [...PROVIDER_IDS, ...SERVICE_KEY_IDS] as const;
+export type SecretId = (typeof SECRET_IDS)[number];
+export const isSecretId = (value: unknown): value is SecretId =>
+  typeof value === 'string' && (SECRET_IDS as readonly string[]).includes(value);
+
 /** Official base URLs the server-side relay may forward to. */
 export const OFFICIAL_BASE_URLS = {
   openai: 'https://api.openai.com/v1',

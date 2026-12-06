@@ -1,5 +1,5 @@
 import type { AppLocale } from './locale.ts';
-import type { ProviderId } from './providers.ts';
+import type { SecretId } from './providers.ts';
 
 export interface SubtitleRegion {
   frameWidth: number;
@@ -47,8 +47,8 @@ export interface DesktopBridge {
   /** Keys the user chose to remember, encrypted by the OS keychain in the main process. */
   secrets: {
     available(): Promise<boolean>;
-    read(): Promise<Partial<Record<ProviderId, string>>>;
-    write(provider: ProviderId, key: string | null): Promise<void>;
+    read(): Promise<Partial<Record<SecretId, string>>>;
+    write(id: SecretId, key: string | null): Promise<void>;
   };
 }
 

@@ -9,6 +9,7 @@ import { createFileStore } from './engine/file-store.ts';
 import { taskRoutes } from './engine/routes.ts';
 import { agentRoutes } from './agent/routes.ts';
 import { failure, relay, send, type FetchImpl } from './relay.ts';
+import { MEDIAKIT_PROXY, mediakitRoutes } from './mediakit.ts';
 
 // The page is small and names the current build's files, so it is always revalidated.
 const HTML_HEADERS = { 'cache-control': 'no-cache' };
@@ -64,6 +65,8 @@ export function createApp(
     app.use('/api/tasks', express.json({ limit }), router);
   }
   if (settings.agentToken) app.use('/api/agent', agentRoutes(settings.agentToken));
+  // 精剪: clips and edits go to AI MediaKit with the user's own key.
+  app.use(MEDIAKIT_PROXY, mediakitRoutes(fetchImpl, settings.requestLimit));
   app.use('/api', (_req, res) => {
     send(res, failure(404, 'NOT_FOUND', '接口不存在'));
   });

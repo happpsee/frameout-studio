@@ -147,6 +147,8 @@ export interface WorkspaceSnapshot {
   production?: Production;
   /** The world this project belongs to, and its cast. */
   world?: import('./core/world/cast').ProjectWorld;
+  /** 精剪: the AI MediaKit editing project this project's film is cut in. */
+  fineCut?: { projectId: string };
   reviews?: import('./core/film/reviews').ShotReview[];
   version: 1;
   title: string;

@@ -13,4 +13,7 @@ catalog:
 minimumReleaseAge: 1440
 
 allowBuilds:
+  # From the 精剪 editor's dependencies: a postinstall message, and an optional native checksum.
+  es5-ext: false
   esbuild: true
+  tos-crc64-js: false
