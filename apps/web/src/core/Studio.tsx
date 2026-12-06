@@ -428,7 +428,7 @@ export default function Studio({
   const shotConfig = (card: Card) =>
     card.storyboard && {
       ...generation.config,
-      duration: modelSeconds(card.storyboard.seconds, generation.config.provider),
+      duration: modelSeconds(card.storyboard.seconds, generation.config),
     };
   const taskNote =
     selected?.job && pending(selected)

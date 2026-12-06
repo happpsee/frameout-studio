@@ -15,6 +15,8 @@ import { worldBrief } from '../director/director-brain';
 import { useWorldLibrary } from '../world/useWorldLibrary';
 import Icon from '../../ui/Icon';
 import Select from '../../ui/Select';
+import { sourced } from '../../shell/settings/account';
+import { providerLabel } from '../../shell/settings/model-options';
 
 const modeOptions = () => [
   { value: 'image', label: msg('图片', 'Image') },
@@ -83,14 +85,23 @@ export default function Composer({
   directorModel,
 }: ComposerProps) {
   const desktop = isDesktop();
-  const { config, mode } = generation;
-  const model = mode === 'video' ? config.videoModel : config.imageModel;
+  const { config: settings, mode } = generation;
   const video = mode === 'video';
+  // Videos may run elsewhere (万相, the 帧外账号): shown as they will run.
+  const config = video ? sourced(settings, 'video') : settings;
+  // 万相 makes a video with no first frame with its text-to-video model.
+  const model = !video
+    ? config.imageModel
+    : config.provider === 'dashscope'
+      ? 'wan2.6-t2v'
+      : config.videoModel;
   // What generate() sends: the project's references go with images only, where they are taken.
   const base = !video && supportsReferences(config.provider) ? references.length : 0;
   const room = pictureRoom({ provider: config.provider, video, base });
   const cast = useCastPlan(generation.prompt, world, room);
-  const price = quote(config, video ? 'video' : 'image', base + (cast?.plan.picked.length ?? 0));
+  const picked = base + (cast?.plan.picked.length ?? 0);
+  // A video from here starts from words alone, with no first frame.
+  const price = quote(config, video ? 'video' : 'image', picked, video);
   const optimizer = useComposerDirector(generation, references, notes, world, directorModel);
   return (
     <form
@@ -109,7 +120,7 @@ export default function Composer({
         </label>
         {!desktop && (
           <ComposerParameters
-            config={config}
+            config={settings}
             video={mode === 'video'}
             disabled={busy}
             onChange={generation.setConfig}
@@ -149,7 +160,7 @@ export default function Composer({
       {optimizer.panel}
       {desktop && (
         <DesktopGenerationSettings
-          config={config}
+          config={settings}
           video={mode === 'video'}
           disabled={busy}
           onChange={generation.setConfig}
@@ -174,7 +185,7 @@ export default function Composer({
                   '已提交，完成后自动放进画布',
                   'Submitted. The result will appear on the canvas.',
                 )
-              : `${config.provider.toUpperCase()} · ${model}`}
+              : `${providerLabel(config.provider)} · ${model}`}
           </span>
         )}
         {optimizer.button}

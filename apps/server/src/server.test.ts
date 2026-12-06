@@ -113,6 +113,24 @@ test('only official providers, base URLs and known paths can be reached', () => 
   rejects({ apiKey: 'a b' }, 'INVALID_API_KEY');
 });
 
+test('阿里云百炼 is reached only for 万相 video tasks, asked to run them asynchronously', () => {
+  const wan: Envelope = {
+    ...BASE,
+    provider: 'dashscope',
+    baseUrl: 'https://dashscope.aliyuncs.com/api/v1',
+  };
+  const submit = validateTarget({
+    ...wan,
+    path: '/services/aigc/video-generation/video-synthesis',
+  });
+  assert.equal(submit.headers['X-DashScope-Async'], 'enable');
+  const query: Envelope = { ...wan, path: '/tasks/abc-1', method: 'GET' };
+  delete query.body;
+  assert.equal(validateTarget(query).url, 'https://dashscope.aliyuncs.com/api/v1/tasks/abc-1');
+  for (const path of ['/images/generations', '/chat/completions', '/apps/x/completion'])
+    assert.throws(() => validateTarget({ ...wan, path }), RelayError, path);
+});
+
 test('forwards once, with the key and nothing from the browser', async () => {
   const calls: { url: string; init: RequestInit }[] = [];
   const upstream: FetchImpl = async (url, init) => {

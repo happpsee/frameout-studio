@@ -34,3 +34,4 @@ export {
   type RelayEnvelope,
 } from './relay.ts';
 export { imagePrice, videoPrice } from './pricing.ts';
+export { WAN_ASYNC_HEADER, WAN_SUBMIT_PATH } from './wan-video.ts';

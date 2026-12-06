@@ -23,6 +23,10 @@ const SIZE_PIXELS: Record<string, number> = {
 const VIDEO: Record<string, Record<string, number>> = {
   'doubao-seedance-2-5': { '480p': 0.67, '720p': 1.51, '1080p': 3.74, '4k': 6.03 },
   'doubao-seedance-2-5-flash': { '480p': 0.44, '720p': 0.99 },
+  // 阿里云百炼 万相 (help.aliyun.com/zh/model-studio/model-pricing, 2026-11-30), with sound.
+  'wan2.6-i2v-flash': { '720p': 0.3, '1080p': 0.5 },
+  'wan2.6-i2v': { '720p': 0.6, '1080p': 1 },
+  'wan2.6-t2v': { '720p': 0.6, '1080p': 1 },
 };
 
 /** Model ids carry a date suffix (…-260628); prices are listed by the name before it. */
@@ -52,8 +56,8 @@ export function videoPrice(o: {
   resolution?: string;
   seconds: number;
 }) {
-  if (o.provider !== 'ark' || !o.seconds) return null;
-  const rates = VIDEO[family(o.model || PROVIDERS.ark.defaultVideoModel)];
+  if ((o.provider !== 'ark' && o.provider !== 'dashscope') || !o.seconds) return null;
+  const rates = VIDEO[family(o.model || PROVIDERS[o.provider].defaultVideoModel)];
   const perSecond = rates?.[String(o.resolution ?? '720p').toLowerCase()];
   return perSecond ? round(perSecond * Math.round(o.seconds)) : null;
 }

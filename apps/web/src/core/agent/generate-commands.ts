@@ -221,7 +221,7 @@ export async function generateVideo(deps: GenerateDeps, args: Record<string, unk
     },
     'video',
   );
-  const price = quote(config, 'video');
+  const price = quote(config, 'video', 0, !first);
   const { cast, pictures } = await castFor(deps, prompt, images.length, {
     video: true,
     firstFrame: Boolean(first),

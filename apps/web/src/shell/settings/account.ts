@@ -9,7 +9,8 @@ import { readStoredValue, writeStoredValue } from '../../core/project/desktop-st
 import { canRememberKeys, rememberedKey, rememberKey } from './secrets';
 
 export type Capability = 'image' | 'video' | 'director';
-export type Source = 'own' | 'account';
+/** `wan`: videos only, on the user's 阿里云百炼 key (万相, cheaper than Seedance). */
+export type Source = 'own' | 'account' | 'wan';
 export const CAPABILITIES: Capability[] = ['image', 'video', 'director'];
 export const capabilityLabel = (capability: Capability) =>
   ({
@@ -27,6 +28,8 @@ const SOURCES_KEY = 'frameout-sources-v1';
 const ACCOUNT_PATH = '/api/account';
 
 let token = '';
+/** The 百炼 key for this session, when it is not remembered in the keychain. */
+let wanKey = '';
 let view: AccountView | null = null;
 let sources: Record<Capability, Source> = { image: 'own', video: 'own', director: 'own' };
 let snapshot: { view: AccountView | null; sources: Record<Capability, Source>; signedIn: boolean } =
@@ -54,7 +57,8 @@ export function loadAccount() {
     if (saved && typeof saved === 'object')
       for (const capability of CAPABILITIES) {
         const value = (saved as Record<string, unknown>)[capability];
-        if (value === 'own' || value === 'account') sources[capability] = value;
+        if (value === 'own' || value === 'account' || (value === 'wan' && capability === 'video'))
+          sources[capability] = value;
       }
   } catch {
     /* Defaults: everything on the user's own key. */
@@ -156,12 +160,34 @@ export function setSource(capability: Capability, source: Source) {
 
 export const usesAccount = (capability: Capability) => sources[capability] === 'account';
 
+export const wanKeyValue = () => wanKey || rememberedKey('dashscope');
+/** Saves the 百炼 key; remembered in the keychain when the user asks, else kept for this session. */
+export async function saveWanKey(key: string, remember: boolean) {
+  wanKey = key.trim();
+  if (canRememberKeys()) await rememberKey('dashscope', remember && wanKey ? wanKey : null);
+  changed();
+}
+
+/** Videos on 万相: 阿里云百炼's official address with the user's 百炼 key. */
+function onWan(config: AIConfig): AIConfig {
+  const wan = PROVIDERS.dashscope;
+  return {
+    ...config,
+    provider: 'dashscope',
+    baseUrl: wan.baseUrl,
+    transport: 'proxy',
+    key: wanKeyValue(),
+    videoModel: wan.defaultVideoModel,
+  };
+}
+
 /**
  * The settings a capability is called with: the user's own as they are, or, when it is paid from
  * the 帧外账号, Volcano Ark's official address with the sign-in in place of the key. Signed out,
  * the key is empty, so the call asks the user to connect, as with no key.
  */
 export function sourced(config: AIConfig, capability: Capability): AIConfig {
+  if (capability === 'video' && sources.video === 'wan') return onWan(config);
   if (!usesAccount(capability)) return config;
   const ark = PROVIDERS.ark;
   const switching = config.provider !== 'ark';
@@ -182,6 +208,7 @@ export function sourced(config: AIConfig, capability: Capability): AIConfig {
 /** Tests only. */
 export function resetAccountForTests() {
   token = '';
+  wanKey = '';
   view = null;
   sources = { image: 'own', video: 'own', director: 'own' };
   changed();

@@ -4,6 +4,7 @@ import { PROVIDERS } from '@frameout/shared';
 import { hasModelList, parameterOptions, providerLabel } from '../../shell/settings/model-options';
 import Icon from '../../ui/Icon';
 import ModelField from '../../shell/settings/ModelField';
+import { sourced } from '../../shell/settings/account';
 import Select from '../../ui/Select';
 
 export default function DesktopGenerationSettings({
@@ -19,18 +20,22 @@ export default function DesktopGenerationSettings({
   onChange: (config: AIConfig) => void;
   onSettings: () => void;
 }) {
-  const preset = PROVIDERS[config.provider];
-  const { sizes, durations, ratios, resolutions } = parameterOptions(config);
+  // Videos may run elsewhere (万相, the 帧外账号); their choices come from there.
+  const shown = video ? sourced(config, 'video') : config;
+  const elsewhere = shown.provider !== config.provider;
+  const preset = PROVIDERS[shown.provider];
+  const { sizes, durations, ratios, resolutions } = parameterOptions(shown);
   const patch = <K extends keyof AIConfig>(key: K, value: AIConfig[K]) =>
     onChange({ ...config, [key]: value });
   const model = {
     id: 'fo-quick-model',
     label: msg('生成模型', 'Generation model'),
-    provider: config.provider,
+    provider: shown.provider,
     kind: video ? ('video' as const) : ('image' as const),
-    value: video ? config.videoModel : config.imageModel,
+    value: video ? shown.videoModel : config.imageModel,
     onChange: (value: string) => patch(video ? 'videoModel' : 'imageModel', value),
-    disabled: disabled || (video && !preset.canVideo),
+    // Where videos run elsewhere, that source sets the model.
+    disabled: disabled || (video && (!preset.canVideo || elsewhere)),
   };
   return (
     <>
@@ -51,7 +56,7 @@ export default function DesktopGenerationSettings({
       </button>
       <fieldset className="fo-generation-parameters" disabled={disabled}>
         <legend>{msg('生成参数', 'Generation settings')}</legend>
-        {hasModelList(config.provider) ? (
+        {hasModelList(shown.provider) ? (
           <label>
             {msg('模型', 'Model')}
             <ModelField {...model} />

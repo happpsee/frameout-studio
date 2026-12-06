@@ -9,6 +9,7 @@ import {
   type ProviderId,
 } from './providers.ts';
 import { ACCOUNT_KEY_PREFIX, isAccountKey, RELAY_PATH, type RelayEnvelope } from './relay.ts';
+import * as wan from './wan-video.ts';
 
 type Provider = ProviderId;
 type ProviderPreset = {
@@ -83,6 +84,18 @@ const PROVIDERS: Readonly<Record<Provider, Readonly<ProviderPreset>>> = Object.f
     canVideo: PROVIDER_CAPABILITIES.compatible.video,
     note: '浏览器直连；服务需支持跨域和所选图片／视频协议，模型名由服务商提供。',
     keyUrl: '',
+  }),
+  // Videos only: chosen for 生成视频 in the settings, next to the provider of the rest.
+  dashscope: Object.freeze({
+    label: '阿里云百炼',
+    baseUrl: OFFICIAL_BASE_URLS.dashscope,
+    defaultImageModel: '',
+    defaultVideoModel: wan.WAN_DEFAULT_MODEL,
+    imageSizes: [],
+    videoDurations: ['3', '5', '8', '10', '12', '15'],
+    canVideo: true,
+    note: '万相视频，在阿里云百炼开通后用百炼的 API Key。',
+    keyUrl: PROVIDER_KEY_PAGES.dashscope,
   }),
 });
 
@@ -188,7 +201,7 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
   if (transport !== 'direct' && transport !== 'proxy')
     throw new AIError('不支持的请求方式', { code: 'CONFIG_TRANSPORT' });
   if (transport === 'proxy' && (provider === 'compatible' || baseUrl !== preset.baseUrl)) {
-    throw new AIError('后端转发仅支持 OpenAI 和火山方舟官方地址；自定义接口请使用浏览器直连', {
+    throw new AIError('后端转发仅支持官方地址；自定义接口请使用浏览器直连', {
       code: 'CONFIG_TRANSPORT',
     });
   }
@@ -300,6 +313,7 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
         init.headers = {
           Authorization: 'Bearer ' + key,
           ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...(provider === 'dashscope' && method === 'POST' ? wan.WAN_ASYNC_HEADER : {}),
         };
         if (body !== undefined) init.body = JSON.stringify(body);
       }
@@ -458,9 +472,11 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
 
   function normalizeVideo(value: ProviderJson, fallbackId: string, requestId: string): VideoResult {
     const json =
-      value?.data && !Array.isArray(value.data) && typeof value.data === 'object'
-        ? value.data
-        : value;
+      provider === 'dashscope'
+        ? wan.wanTask(value)
+        : value?.data && !Array.isArray(value.data) && typeof value.data === 'object'
+          ? value.data
+          : value;
     const id = String(json?.id || json?.task_id || fallbackId || '');
     if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,255}$/.test(id))
       throw new AIError('供应商未返回有效的视频任务 ID', { code: 'INVALID_RESPONSE', requestId });
@@ -549,7 +565,16 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
     if (audios.some(audio => !/^data:audio\/(?:wav|mp3|mpeg);base64,[A-Za-z0-9+/=]+$/.test(audio)))
       throw new AIError('参考音频需为 Base64 的 wav 或 mp3', { code: 'CONFIG_REFERENCE' });
     let body: ProviderJson;
-    if (provider === 'ark') {
+    if (provider === 'dashscope')
+      body = wan.wanVideoBody({
+        model: videoModel,
+        prompt,
+        reference,
+        duration,
+        resolution,
+        ratio: videoRatio,
+      });
+    else if (provider === 'ark') {
       body = {
         model: videoModel,
         content: [{ type: 'text', text: prompt }],
@@ -584,7 +609,8 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
       if (reference) body.input_reference = { image_url: reference };
     }
     const { json, requestId } = await request(
-      provider === 'ark' ? '/contents/generations/tasks' : '/videos',
+      { ark: '/contents/generations/tasks', dashscope: wan.WAN_SUBMIT_PATH }[provider as string] ??
+        '/videos',
       'POST',
       body,
       { signal, timeout: 90000 },
@@ -599,11 +625,16 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
     requireVideo();
     if (typeof id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,255}$/.test(id))
       throw new AIError('视频任务 ID 无效', { code: 'CONFIG_VALUE' });
-    const path = provider === 'ark' ? '/contents/generations/tasks/' + id : '/videos/' + id;
+    const path =
+      provider === 'dashscope'
+        ? wan.wanTaskPath(id)
+        : provider === 'ark'
+          ? '/contents/generations/tasks/' + id
+          : '/videos/' + id;
     const { json, requestId } = await request(path, 'GET', undefined, { signal });
     const result = normalizeVideo(json, id, requestId);
     if (result.status === 'succeeded' && !result.src) {
-      if (provider === 'ark')
+      if (provider !== 'openai' && provider !== 'compatible')
         throw new AIError('已完成的视频任务没有返回视频地址', {
           code: 'INVALID_RESPONSE',
           requestId,

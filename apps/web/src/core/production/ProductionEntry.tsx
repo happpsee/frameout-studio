@@ -84,7 +84,7 @@ function ProductionEditor({
             throw new Error('商品参考图无法读取，请到商品资料重新选择');
         }
         return {
-          duration: modelSeconds(s.seconds, workflow.config.provider),
+          duration: modelSeconds(s.seconds, workflow.config),
           references: id
             ? [...new Set([...referenceCards(project).map(c => c.id), id])]
             : undefined,
@@ -151,7 +151,7 @@ function ProductionEditor({
       {tab === '分镜' && (
         <BoardEditor
           book={book}
-          provider={workflow.config.provider}
+          config={workflow.config}
           busy={busy}
           hasPlan={!!project.workflow && project.workflow.status !== 'completed'}
           edit={edit}

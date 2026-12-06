@@ -15,6 +15,7 @@ import {
   subscribeAccount,
 } from './account';
 import { canRememberKeys } from './secrets';
+import WanKey from './WanKey';
 import './account.css';
 
 export function SignIn() {
@@ -123,7 +124,10 @@ export default function AccountSection() {
           <li key={capability}>
             <span>{capabilityLabel(capability)}</span>
             <div role="radiogroup" aria-label={capabilityLabel(capability)}>
-              {(['own', 'account'] as const).map(source => (
+              {(capability === 'video'
+                ? (['own', 'account', 'wan'] as const)
+                : (['own', 'account'] as const)
+              ).map(source => (
                 <button
                   key={source}
                   type="button"
@@ -131,13 +135,18 @@ export default function AccountSection() {
                   aria-checked={sources[capability] === source}
                   onClick={() => setSource(capability, source)}
                 >
-                  {source === 'own' ? msg('自己的 Key', 'My key') : msg('帧外账号', 'Account')}
+                  {source === 'own'
+                    ? msg('自己的 Key', 'My key')
+                    : source === 'account'
+                      ? msg('帧外账号', 'Account')
+                      : msg('阿里云万相', 'Alibaba Wan')}
                 </button>
               ))}
             </div>
           </li>
         ))}
       </ul>
+      {sources.video === 'wan' && <WanKey />}
       <small>
         {msg(
           '用帧外账号时统一走火山方舟，按方舟价目表计价，从余额里扣。精剪暂时只能用自己的火山引擎账号。',
