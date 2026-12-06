@@ -1,27 +1,138 @@
-"""帧外后端的 FastAPI 应用。
+"""帧外后端的 FastAPI 应用：帧外账号、登录、余额与付费调用的预扣结算。
 
-只供 BFF（apps/server）在内网调用，不直接对浏览器开放。
-账号、项目、Key 保险箱、任务和用量接口从第 3 期起逐步加入。
+只供 BFF（apps/server）在内网调用，不直接对浏览器开放：除健康检查外，每个请求都要带上
+BFF 和后端共享的内部令牌（X-Internal-Token）。用户的登录凭证由 BFF 原样转来（Bearer）。
 """
 
-from typing import Literal
+import hmac
+import os
+from datetime import datetime
+from typing import Annotated, Literal
 
-from fastapi import FastAPI
-from pydantic import BaseModel
+from fastapi import Depends, FastAPI, Header, Request
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, Field
+
+from .store import Store, StoreError, User
 
 
 class Health(BaseModel):
     status: Literal["ok"]
 
 
-def create_app() -> FastAPI:
-    app = FastAPI(title="FRAMEOUT API", version="2.0.0")
+class Credentials(BaseModel):
+    email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", max_length=254)
+    password: str = Field(min_length=8, max_length=200)
+
+
+class Account(BaseModel):
+    id: int
+    email: str
+    balance_fen: int
+
+
+class Signed(BaseModel):
+    account: Account
+    token: str
+
+
+class EntryOut(BaseModel):
+    amount_fen: int
+    kind: str
+    detail: str
+    created_at: datetime
+
+
+class HoldIn(BaseModel):
+    amount_fen: int = Field(ge=0, le=100_000)
+    detail: str = Field(default="", max_length=200)
+
+
+class HoldOut(BaseModel):
+    hold_id: int
+    balance_fen: int
+
+
+class SettleIn(BaseModel):
+    amount_fen: int | None = Field(default=None, ge=0)
+
+
+class Balance(BaseModel):
+    balance_fen: int
+
+
+def create_app(database_url: str | None = None, internal_token: str | None = None) -> FastAPI:
+    store = Store(
+        database_url or os.environ.get("FRAMEOUT_DATABASE_URL", "sqlite:///./frameout.db")
+    )
+    secret = internal_token or os.environ.get("FRAMEOUT_INTERNAL_TOKEN", "")
+    app = FastAPI(title="FRAMEOUT API", version="2.1.0")
+    app.state.store = store
+
+    @app.exception_handler(StoreError)
+    def store_error(_request: Request, error: StoreError) -> JSONResponse:
+        return JSONResponse(
+            {"error": {"code": error.code, "message": error.message}}, status_code=error.status
+        )
+
+    def internal(x_internal_token: Annotated[str, Header()] = "") -> None:
+        if not secret or not hmac.compare_digest(x_internal_token, secret):
+            raise StoreError(403, "INTERNAL_ONLY", "只接受帧外服务端的请求")
+
+    def signed_in(authorization: Annotated[str, Header()] = "") -> tuple[User, str]:
+        token = authorization.removeprefix("Bearer ").strip()
+        if not token:
+            raise StoreError(401, "SIGNED_OUT", "先登录帧外账号")
+        return store.user_of(token), token
+
+    Internal = Depends(internal)
+    Me = Annotated[tuple[User, str], Depends(signed_in)]
+
+    def account(user: User) -> Account:
+        return Account(id=user.id, email=user.email, balance_fen=store.balance(user.id))
 
     @app.get("/health")
     def health() -> Health:
         return Health(status="ok")
 
+    @app.post("/accounts", status_code=201, dependencies=[Internal])
+    def register(body: Credentials) -> Signed:
+        user, token = store.register(body.email, body.password)
+        return Signed(account=account(user), token=token)
+
+    @app.post("/sessions", dependencies=[Internal])
+    def login(body: Credentials) -> Signed:
+        user, token = store.login(body.email, body.password)
+        return Signed(account=account(user), token=token)
+
+    @app.delete("/sessions", status_code=204, dependencies=[Internal])
+    def logout(me: Me) -> Response:
+        store.logout(me[1])
+        return Response(status_code=204)
+
+    @app.get("/me", dependencies=[Internal])
+    def me(me: Me) -> Account:
+        return account(me[0])
+
+    @app.get("/me/entries", dependencies=[Internal])
+    def entries(me: Me) -> list[EntryOut]:
+        return [
+            EntryOut(amount_fen=e.amount_fen, kind=e.kind, detail=e.detail, created_at=e.created_at)
+            for e in store.history(me[0].id)
+        ]
+
+    @app.post("/holds", status_code=201, dependencies=[Internal])
+    def hold(body: HoldIn, me: Me) -> HoldOut:
+        held = store.hold(me[0].id, body.amount_fen, body.detail)
+        return HoldOut(hold_id=held.id, balance_fen=store.balance(me[0].id))
+
+    @app.post("/holds/{hold_id}/settle", dependencies=[Internal])
+    def settle(hold_id: int, body: SettleIn) -> Balance:
+        return Balance(balance_fen=store.settle(hold_id, body.amount_fen))
+
+    @app.post("/holds/{hold_id}/void", status_code=204, dependencies=[Internal])
+    def void(hold_id: int) -> Response:
+        store.void(hold_id)
+        return Response(status_code=204)
+
     return app
-
-
-app = create_app()

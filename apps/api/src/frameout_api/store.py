@@ -1,0 +1,212 @@
+"""帧外账号的数据：用户、登录凭证、余额流水和预扣。
+
+金额一律用"分"（整数）记，避免小数误差。余额 = 流水合计 − 未结的预扣。
+一次付费调用先预扣（hold），成功后按实际金额结算，失败则作废，钱不会多扣。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import secrets
+from datetime import UTC, datetime, timedelta
+
+from sqlalchemy import ForeignKey, Integer, String, create_engine, func, select
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
+from sqlalchemy.pool import StaticPool
+
+SESSION_DAYS = 30
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(254), unique=True, index=True)
+    password: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+
+
+class Login(Base):
+    """一次登录：只存凭证的哈希，泄露数据库也拿不到可用的凭证。"""
+
+    __tablename__ = "logins"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    expires_at: Mapped[datetime] = mapped_column()
+
+
+class Entry(Base):
+    """余额流水：充值为正，扣费为负。"""
+
+    __tablename__ = "entries"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    amount_fen: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(16))  # topup | charge
+    detail: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+
+
+class Hold(Base):
+    """一次付费调用的预扣：open 时占用余额，settled 后变成一条扣费流水。"""
+
+    __tablename__ = "holds"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    amount_fen: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(10), default="open")  # open | settled | void
+    detail: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+
+
+class StoreError(Exception):
+    def __init__(self, status: int, code: str, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.message = message
+
+
+def _hash_password(password: str, salt: bytes | None = None) -> str:
+    salt = salt or secrets.token_bytes(16)
+    digest = hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
+    return f"scrypt${salt.hex()}${digest.hex()}"
+
+
+def _check_password(password: str, stored: str) -> bool:
+    _, salt, _digest = stored.split("$")
+    return hmac.compare_digest(_hash_password(password, bytes.fromhex(salt)), stored)
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+class Store:
+    def __init__(self, url: str) -> None:
+        if url.startswith("sqlite"):
+            # One shared connection for an in-memory database (tests), else one per thread.
+            memory = url in ("sqlite://", "sqlite:///:memory:")
+            self.engine = create_engine(
+                url,
+                connect_args={"check_same_thread": False},
+                **({"poolclass": StaticPool} if memory else {}),
+            )
+        else:
+            self.engine = create_engine(url)
+        Base.metadata.create_all(self.engine)
+        self.session = sessionmaker(self.engine, expire_on_commit=False)
+
+    # ---- 账号与登录
+
+    def register(self, email: str, password: str) -> tuple[User, str]:
+        email = email.strip().lower()
+        with self.session.begin() as db:
+            if db.scalar(select(User).where(User.email == email)):
+                raise StoreError(409, "EMAIL_TAKEN", "这个邮箱已经注册过，直接登录就行")
+            user = User(email=email, password=_hash_password(password))
+            db.add(user)
+            db.flush()
+            return user, self._login(db, user)
+
+    def login(self, email: str, password: str) -> tuple[User, str]:
+        with self.session.begin() as db:
+            user = db.scalar(select(User).where(User.email == email.strip().lower()))
+            if not user or not _check_password(password, user.password):
+                raise StoreError(401, "BAD_LOGIN", "邮箱或密码不对")
+            return user, self._login(db, user)
+
+    def _login(self, db: Session, user: User) -> str:
+        token = secrets.token_urlsafe(32)
+        expires = datetime.now(UTC) + timedelta(days=SESSION_DAYS)
+        db.add(Login(token_hash=_token_hash(token), user_id=user.id, expires_at=expires))
+        return token
+
+    def logout(self, token: str) -> None:
+        with self.session.begin() as db:
+            login = db.get(Login, _token_hash(token))
+            if login:
+                db.delete(login)
+
+    def user_of(self, token: str) -> User:
+        with self.session() as db:
+            login = db.get(Login, _token_hash(token))
+            if not login or login.expires_at.replace(tzinfo=UTC) < datetime.now(UTC):
+                raise StoreError(401, "SIGNED_OUT", "登录已过期，请重新登录帧外账号")
+            user = db.get(User, login.user_id)
+            if not user:
+                raise StoreError(401, "SIGNED_OUT", "登录已过期，请重新登录帧外账号")
+            return user
+
+    # ---- 余额
+
+    def balance(self, user_id: int) -> int:
+        with self.session() as db:
+            return self._balance(db, user_id)
+
+    def _balance(self, db: Session, user_id: int) -> int:
+        total = db.scalar(
+            select(func.coalesce(func.sum(Entry.amount_fen), 0)).where(Entry.user_id == user_id)
+        )
+        held = db.scalar(
+            select(func.coalesce(func.sum(Hold.amount_fen), 0)).where(
+                Hold.user_id == user_id, Hold.status == "open"
+            )
+        )
+        return int(total or 0) - int(held or 0)
+
+    def top_up(self, email: str, amount_fen: int, note: str) -> int:
+        with self.session.begin() as db:
+            user = db.scalar(select(User).where(User.email == email.strip().lower()))
+            if not user:
+                raise StoreError(404, "NO_USER", "没有这个账号")
+            db.add(Entry(user_id=user.id, amount_fen=amount_fen, kind="topup", detail=note[:200]))
+            db.flush()
+            return self._balance(db, user.id)
+
+    def history(self, user_id: int, limit: int = 50) -> list[Entry]:
+        with self.session() as db:
+            rows = db.scalars(
+                select(Entry).where(Entry.user_id == user_id).order_by(Entry.id.desc()).limit(limit)
+            )
+            return list(rows)
+
+    # ---- 一次付费调用：预扣、结算、作废
+
+    def hold(self, user_id: int, amount_fen: int, detail: str) -> Hold:
+        with self.session.begin() as db:
+            # 行锁在 SQLite 上是整库写锁，Postgres 上锁住这个用户，避免并发把余额扣成负数。
+            db.scalar(select(User).where(User.id == user_id).with_for_update())
+            if self._balance(db, user_id) < amount_fen:
+                raise StoreError(402, "LOW_BALANCE", "帧外账号余额不足，请先充值")
+            hold = Hold(user_id=user_id, amount_fen=amount_fen, detail=detail[:200])
+            db.add(hold)
+            db.flush()
+            return hold
+
+    def settle(self, hold_id: int, amount_fen: int | None) -> int:
+        """按实际金额扣费（不超过预扣），返回结算后的余额。"""
+        with self.session.begin() as db:
+            hold = db.get(Hold, hold_id)
+            if not hold or hold.status != "open":
+                raise StoreError(409, "HOLD_CLOSED", "这笔预扣已经结算或作废")
+            charged = hold.amount_fen if amount_fen is None else min(amount_fen, hold.amount_fen)
+            hold.status = "settled"
+            if charged > 0:
+                db.add(
+                    Entry(
+                        user_id=hold.user_id, amount_fen=-charged, kind="charge", detail=hold.detail
+                    )
+                )
+            db.flush()
+            return self._balance(db, hold.user_id)
+
+    def void(self, hold_id: int) -> None:
+        with self.session.begin() as db:
+            hold = db.get(Hold, hold_id)
+            if hold and hold.status == "open":
+                hold.status = "void"

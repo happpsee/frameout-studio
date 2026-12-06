@@ -19,6 +19,9 @@ output/
 *.tar.gz
 *.zip
 
+# Local databases (the account backend's SQLite in development)
+*.db
+
 # Local settings
 .env
 .env.*
