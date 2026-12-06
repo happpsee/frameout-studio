@@ -2,6 +2,7 @@ import { msg } from '../../i18n';
 import type { AIConfig } from '../../types';
 import { PROVIDERS } from '@frameout/shared';
 import { parameterOptions, providerLabel } from '../../shell/settings/model-options';
+import { sourced } from '../../shell/settings/account';
 import Select from '../../ui/Select';
 import '../../styles/composer-parameters.css';
 
@@ -19,10 +20,12 @@ export default function ComposerParameters({
   onChange: (config: AIConfig) => void;
   onSettings: () => void;
 }) {
-  const { sizes, durations, ratios, resolutions } = parameterOptions(config);
+  // Videos may run elsewhere (万相, the 帧外账号); their choices come from there.
+  const shown = video ? sourced(config, 'video') : config;
+  const { sizes, durations, ratios, resolutions } = parameterOptions(shown);
   const patch = <K extends keyof AIConfig>(key: K, value: AIConfig[K]) =>
     onChange({ ...config, [key]: value });
-  if (video && !PROVIDERS[config.provider].canVideo)
+  if (video && !PROVIDERS[shown.provider].canVideo)
     return (
       <button
         type="button"

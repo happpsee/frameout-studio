@@ -2,14 +2,25 @@ import { imagePrice, PROVIDERS, videoPrice } from '@frameout/shared';
 
 export { imagePrice, videoPrice };
 import type { AIConfig, Card, ProjectState } from '../../types';
+import { sourced } from '../../shell/settings/account';
 
 // The label says how many references were sent, the world's cast pictures included; reference
 // lines can be removed later, so they only count when the label says nothing.
 const referencesIn = (card: Card) =>
   Math.max(card.referenceIds?.length ?? 0, Number(/参考 (\d+)/.exec(card.label ?? '')?.[1] ?? 0));
 
-/** What the next generation with these settings would cost, before it is started. */
-export function quote(config: AIConfig, kind: 'image' | 'video', references = 0) {
+/**
+ * What the next generation with these settings would cost, before it is started. `fromText`: a
+ * video with no first frame, which 万相 makes with its dearer text-to-video model.
+ */
+export function quote(
+  settings: AIConfig,
+  kind: 'image' | 'video',
+  references = 0,
+  fromText = false,
+) {
+  // Priced where it will run: the user's key, the 帧外账号, or 万相.
+  const config = sourced(settings, kind);
   const preset = PROVIDERS[config.provider];
   return kind === 'image'
     ? imagePrice({
@@ -20,7 +31,7 @@ export function quote(config: AIConfig, kind: 'image' | 'video', references = 0)
       })
     : videoPrice({
         provider: config.provider,
-        model: config.videoModel,
+        model: fromText && config.provider === 'dashscope' ? 'wan2.6-t2v' : config.videoModel,
         resolution: config.resolution,
         seconds: Number(config.duration || preset?.videoDurations[0] || 5),
       });
@@ -31,17 +42,18 @@ export function quote(config: AIConfig, kind: 'image' | 'video', references = 0)
  * is still running, or was made with a model whose price is not listed.
  */
 export function estimateCost(card: Card): number | null {
-  if (card.provider !== 'ark' || card.missingMedia) return null;
+  const provider = card.provider;
+  if ((provider !== 'ark' && provider !== 'dashscope') || card.missingMedia) return null;
   if (card.kind === 'video') {
     if (card.job?.status !== 'succeeded' || !card.duration) return null;
     return videoPrice({
-      provider: 'ark',
+      provider,
       model: card.job.config.videoModel || card.model,
       resolution: card.job.config.resolution,
       seconds: card.duration,
     });
   }
-  if (card.job || !card.generatedAt) return null;
+  if (card.job || !card.generatedAt || provider !== 'ark') return null;
   return imagePrice({
     provider: 'ark',
     model: card.model,

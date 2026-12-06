@@ -7,6 +7,7 @@ import ArchiveDialog from '../project/ArchiveDialog';
 import { uid } from '../project/project';
 import Narration from './Narration';
 import { editPackage } from './edit-delivery';
+import { jianyingFiles } from './jianying-draft';
 import { exportFileName } from './export-preferences';
 import { filmLength } from './sound-clips';
 import { addTranscript, speechTargets, speechWav } from './speech-media';
@@ -209,6 +210,29 @@ export default function FilmDeliveryDialog({
       setBusy(false);
     }
   }
+  async function toJianying() {
+    const jianying = desktopBridge()?.jianying;
+    if (!jianying) return;
+    setBusy(true);
+    setStatus(msg('正在生成剪映草稿…', 'Making the Jianying draft…'));
+    try {
+      const name = await jianying.save(project.title || '帧外成片', await jianyingFiles(project));
+      setStatus(
+        name
+          ? msg(
+              `已放进剪映草稿「${name}」。打开剪映就能在草稿里看到它。`,
+              `Saved as the Jianying draft “${name}”. Open Jianying to find it among your drafts.`,
+            )
+          : '',
+      );
+    } catch (e) {
+      setStatus(
+        e instanceof Error ? e.message : msg('没能生成剪映草稿', 'Could not make the draft'),
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <ArchiveDialog
       title={msg('声音与剪辑交付', 'Audio and editing handoff')}
@@ -238,7 +262,27 @@ export default function FilmDeliveryDialog({
         {tab === 'edit' && (
           <section>
             <p>
-              解压后用 Shotcut 打开 edit.mlt，画面、音效和配乐都可以继续剪。字幕以 SRT 一同交付。
+              {desktopBridge()?.jianying
+                ? msg(
+                    '在剪映里收尾：一键放进剪映草稿，视频、配音、音效、配乐、字幕各在各的轨道上，剪点和音量都照成片来。',
+                    'Finish in Jianying: one click puts the film into its drafts, with picture, voices, sounds, music and subtitles on their own tracks.',
+                  )
+                : msg(
+                    '放进剪映草稿需要帧外桌面版。',
+                    'Sending to Jianying needs the FRAMEOUT desktop app.',
+                  )}
+            </p>
+            <button
+              type="button"
+              className="is-primary"
+              disabled={busy || !desktopBridge()?.jianying}
+              onClick={() => void toJianying()}
+            >
+              {msg('放进剪映草稿', 'Send to Jianying')}
+            </button>
+            <p>
+              也可以用 Shotcut：解压后打开 edit.mlt，画面、音效和配乐都可以继续剪。字幕以 SRT
+              一同交付。
             </p>
             <p>
               剪点按 30 fps 对齐。请在剪辑器中重新设置裁切、调色、淡入淡出和字幕样式，并复核定格。

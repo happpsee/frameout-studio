@@ -3,7 +3,12 @@ export { AIError, createClient, PROVIDERS, validateBaseUrl } from './ai-client.t
 export type { ImageResult, VideoResult, VideoStatus } from './ai-client.ts';
 export type { AIConfig } from './ai-config.ts';
 export { queue } from './queue.ts';
-export { DESKTOP_CHANNELS, type DesktopBridge, type SubtitleRegion } from './desktop.ts';
+export {
+  DESKTOP_CHANNELS,
+  JIANYING_DRAFT_ROOT,
+  type DesktopBridge,
+  type SubtitleRegion,
+} from './desktop.ts';
 export {
   MODERATION_MESSAGE,
   moderationMessage,
@@ -34,3 +39,4 @@ export {
   type RelayEnvelope,
 } from './relay.ts';
 export { imagePrice, videoPrice } from './pricing.ts';
+export { WAN_ASYNC_HEADER, WAN_SUBMIT_PATH } from './wan-video.ts';

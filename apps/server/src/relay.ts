@@ -1,9 +1,15 @@
-// A request-scoped relay for the two supported official providers.
+// A request-scoped relay for the supported official providers.
 //
 // Do not log envelopes or upstream errors: they may contain the caller's key.
 // No redirects, retries, cookies, incoming authorization headers, or response cache.
 import type { Response as ExpressResponse } from 'express';
-import { OFFICIAL_BASE_URLS, type ApiErrorBody, type OfficialProvider } from '@frameout/shared';
+import {
+  OFFICIAL_BASE_URLS,
+  WAN_ASYNC_HEADER,
+  WAN_SUBMIT_PATH,
+  type ApiErrorBody,
+  type OfficialProvider,
+} from '@frameout/shared';
 import type { Settings } from './config.ts';
 
 /** Node's fetch reports its own header and body timeouts with these codes. */
@@ -26,6 +32,8 @@ export interface Target {
   method: 'GET' | 'POST';
   body: Record<string, unknown> | undefined;
   image: boolean;
+  /** Headers a provider needs beyond the key and content type. */
+  headers: Record<string, string>;
   /** Non-enumerable, so logging or serializing a target never prints the key. */
   readonly apiKey: string;
 }
@@ -84,7 +92,11 @@ const isProvider = (value: unknown): value is OfficialProvider =>
 export function officialProvider(envelope: Record<string, unknown>): OfficialProvider {
   const { provider } = envelope;
   if (!isProvider(provider))
-    throw new RelayError(400, 'UNSUPPORTED_PROVIDER', '此转发仅支持 OpenAI 和火山方舟官方接口');
+    throw new RelayError(
+      400,
+      'UNSUPPORTED_PROVIDER',
+      '此转发仅支持 OpenAI、火山方舟和阿里云百炼官方接口',
+    );
   const base = OFFICIAL_BASE_URLS[provider];
   if (envelope.baseUrl !== base && envelope.baseUrl !== `${base}/`) {
     throw new RelayError(
@@ -116,8 +128,14 @@ export function validateTarget(envelope: unknown): Target {
   }
   const image = path === '/images/generations' || path === '/images/edits';
   let allowed =
-    method === 'POST' && (path === '/images/generations' || path === '/chat/completions');
-  if (provider === 'openai') {
+    provider !== 'dashscope' &&
+    method === 'POST' &&
+    (path === '/images/generations' || path === '/chat/completions');
+  if (provider === 'dashscope') {
+    // 万相 videos only: create a task, then ask about it.
+    allowed ||= method === 'POST' && path === WAN_SUBMIT_PATH;
+    allowed ||= method === 'GET' && /^\/tasks\/[A-Za-z0-9_-]{1,160}$/.test(path);
+  } else if (provider === 'openai') {
     allowed ||= method === 'GET' && path === '/models';
     // GPT Image models take reference images through the JSON edit endpoint.
     allowed ||= method === 'POST' && path === '/images/edits';
@@ -139,6 +157,7 @@ export function validateTarget(envelope: unknown): Target {
     method,
     body: method === 'POST' ? (body as Record<string, unknown>) : undefined,
     image,
+    headers: provider === 'dashscope' && method === 'POST' ? { ...WAN_ASYNC_HEADER } : {},
   };
   return Object.defineProperty(target, 'apiKey', { value: key, enumerable: false }) as Target;
 }
@@ -147,7 +166,11 @@ async function forward(target: Target, fetchImpl: FetchImpl, signal: AbortSignal
   // Only these headers are created; browser cookies and site authorization stay local.
   const response = await fetchImpl(target.url, {
     method: target.method,
-    headers: { authorization: `Bearer ${target.apiKey}`, 'content-type': 'application/json' },
+    headers: {
+      authorization: `Bearer ${target.apiKey}`,
+      'content-type': 'application/json',
+      ...target.headers,
+    },
     body: target.method === 'POST' ? JSON.stringify(target.body) : undefined,
     redirect: 'error',
     signal,

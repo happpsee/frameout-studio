@@ -18,6 +18,7 @@ import { PROVIDER_CAPABILITIES } from '@frameout/shared';
 import DubDialog from '../voice/DubDialog';
 import { linesToDub } from '../voice/line-dub';
 import { voicePrice } from '../voice/voices';
+import { sourced } from '../../shell/settings/account';
 
 type Library = ReturnType<typeof useWorldLibrary>;
 type Props = {
@@ -52,7 +53,7 @@ function picturesPrice(shots: Card[], project: ProjectState, config: AIConfig, l
 function videosPrice(shots: Card[], config: AIConfig) {
   let total = 0;
   for (const shot of shots) {
-    const duration = modelSeconds(shot.storyboard!.seconds, config.provider);
+    const duration = modelSeconds(shot.storyboard!.seconds, config);
     const each = quote({ ...config, duration }, 'video');
     if (each === null) return null;
     total += each;
@@ -213,7 +214,7 @@ export default function ShotBar(props: Props) {
   }
   const waiting = waitingShots(project.cards);
   if (waiting.length) return <Pictures props={props} waiting={waiting} library={library} />;
-  const ready = PROVIDER_CAPABILITIES[props.config.provider].video
+  const ready = PROVIDER_CAPABILITIES[sourced(props.config, 'video').provider].video
     ? shotsForVideo(project.cards)
     : [];
   if (ready.length) return <Videos props={props} shots={ready} library={library} />;

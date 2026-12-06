@@ -160,6 +160,11 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
     if (engineOn && config.key)
       giveKey(config.provider, config.baseUrl, config.key).catch(() => {});
   }, [engineOn, config.provider, config.baseUrl, config.key]);
+  const wan = sourced(config, 'video');
+  const wanKey = wan.provider === 'dashscope' ? wan.key : '';
+  useEffect(() => {
+    if (engineOn && wanKey) giveKey('dashscope', wan.baseUrl, wanKey).catch(() => {});
+  }, [engineOn, wan.baseUrl, wanKey]);
   useEffect(() => {
     mounted.current = true;
     const createdUrls = urls.current;

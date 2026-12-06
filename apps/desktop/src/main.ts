@@ -26,6 +26,7 @@ import { comfyUpscale } from './comfy-upscale.ts';
 import { subtitleRepairService } from './subtitle-repair.ts';
 import { speechService } from './speech.ts';
 import { createStorage } from './storage.ts';
+import { jianyingSaver } from './jianying-ipc.ts';
 import type { ServerMessage } from './server-process.ts';
 
 app.setName('帧外');
@@ -325,6 +326,13 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.handle(CHANNELS.speechTranscribe, trusted('Untrusted speech request', speech.transcribe));
   ipcMain.handle(CHANNELS.speechCancel, trusted('Untrusted speech request', speech.cancel));
   app.on('will-quit', speech.cancel);
+  ipcMain.handle(
+    CHANNELS.jianyingSave,
+    trusted(
+      'Untrusted draft request',
+      jianyingSaver(userData, () => mainWindow),
+    ),
+  );
   // Arguments arrive from the renderer untyped; storage and secrets validate them.
   ipcMain.handle(
     CHANNELS.storageRead,

@@ -10,6 +10,7 @@ const PROVIDER_NAMES = {
   openai: 'OpenAI',
   ark: 'Volcengine Ark',
   compatible: 'OpenAI-compatible service',
+  dashscope: 'Alibaba Cloud Model Studio',
 };
 export function providerLabel(provider: Provider) {
   return msg(PROVIDERS[provider].label, PROVIDER_NAMES[provider]);
@@ -56,6 +57,16 @@ const knownModels = (): Readonly<Record<Provider, Record<ModelKind, readonly Kno
   },
   // The compatible endpoint takes any model name the service provides; it keeps a text field.
   compatible: { image: [], video: [] },
+  dashscope: {
+    image: [],
+    video: [
+      {
+        id: 'wan2.6-i2v-flash',
+        name: '万相 2.6 Flash',
+        note: msg('便宜，从首帧图生成带声音的视频', 'Cheap, with sound, from a first frame'),
+      },
+    ],
+  },
 });
 
 /** Whether the provider's models are picked from a list rather than typed in. */
@@ -100,7 +111,9 @@ export function parameterOptions(config: AIConfig) {
   // The compatible video adapter only maps 16:9 / 9:16 at 720p or 1080p.
   const compatible = config.provider === 'compatible';
   const ratios = compatible ? ['16:9', '9:16'] : ['16:9', '9:16', '1:1'];
-  const resolutions = compatible ? ['720p', '1080p'] : ['480p', '720p', '1080p'];
+  // 万相 makes 720P or 1080P.
+  const resolutions =
+    compatible || config.provider === 'dashscope' ? ['720p', '1080p'] : ['480p', '720p', '1080p'];
   const durations = preset.videoDurations.length ? preset.videoDurations : ['5'];
   return {
     sizes: withCurrent(preset.imageSizes, config.imageSize).map(value => ({

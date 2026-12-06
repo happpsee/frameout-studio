@@ -1,13 +1,15 @@
 import { msg } from '../../i18n';
 import { useState } from 'react';
 import { PROVIDERS } from '@frameout/shared';
-import type { Provider } from '../../types';
+import type { AIConfig } from '../../types';
+import { sourced } from '../../shell/settings/account';
 import type { EditBook } from './BriefEditor';
 import { blankShot, type BoardShot, type Episode, type Production } from './book';
 import { randomId } from '../project/random-id';
 
-export function modelSeconds(seconds: number, provider: Provider) {
-  const choices = PROVIDERS[provider].videoDurations.map(Number);
+/** The nearest length the video's model makes, on whichever service videos run. */
+export function modelSeconds(seconds: number, config: AIConfig) {
+  const choices = PROVIDERS[sourced(config, 'video').provider].videoDurations.map(Number);
   return choices.reduce(
     (nearest, v) => (Math.abs(v - seconds) < Math.abs(nearest - seconds) ? v : nearest),
     choices[0] ?? seconds,
@@ -16,7 +18,7 @@ export function modelSeconds(seconds: number, provider: Provider) {
 type Props = {
   book: Production;
   edit: EditBook;
-  provider: Provider;
+  config: AIConfig;
   busy: boolean;
   hasPlan: boolean;
   onPlan: (shots: BoardShot[], video: boolean) => void;
@@ -122,7 +124,7 @@ function EpisodeShots({
   ep,
   update,
   book,
-  provider,
+  config,
   busy,
   hasPlan,
   onPlan,
@@ -211,7 +213,7 @@ function EpisodeShots({
         {video && picked.length > 0 && (
           <p>
             本组视频按供应商档位生成：
-            {picked.map(s => modelSeconds(s.seconds, provider) + ' 秒').join('、')}
+            {picked.map(s => modelSeconds(s.seconds, config) + ' 秒').join('、')}
           </p>
         )}
         <button

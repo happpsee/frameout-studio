@@ -100,7 +100,7 @@ export function videoPlan(shots: Card[], prompts: string[], config: AIConfig): W
     inputs: [{ source: 'card', id: card.id, role: 'firstFrame' }],
     config: preferenceOnly({
       ...config,
-      duration: modelSeconds(card.storyboard!.seconds, config.provider),
+      duration: modelSeconds(card.storyboard!.seconds, config),
     }),
   }));
   return {

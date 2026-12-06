@@ -11,6 +11,7 @@ import {
   OFFICIAL_BASE_URLS,
   RELAY_PATH,
   videoPrice,
+  WAN_SUBMIT_PATH,
   type OfficialProvider,
 } from '@frameout/shared';
 import type { Settings } from './config.ts';
@@ -171,12 +172,14 @@ export function priceFen(target: Target, provider: OfficialProvider, markup: num
       size: typeof body.size === 'string' ? body.size : undefined,
       references: Array.isArray(image) ? image.length : image ? 1 : 0,
     });
-  } else if (path.endsWith('/contents/generations/tasks')) {
+  } else if (path.endsWith('/contents/generations/tasks') || path.endsWith(WAN_SUBMIT_PATH)) {
+    // 万相 keeps its settings under `parameters`.
+    const settings = (provider === 'dashscope' ? body.parameters : body) as Record<string, unknown>;
     yuan = videoPrice({
       provider,
       model: typeof body.model === 'string' ? body.model : undefined,
-      resolution: typeof body.resolution === 'string' ? body.resolution : undefined,
-      seconds: Number(body.duration) || 0,
+      resolution: typeof settings?.resolution === 'string' ? settings.resolution : undefined,
+      seconds: Number(settings?.duration) || 0,
     });
   } else if (path.endsWith('/chat/completions')) yuan = 0.01;
   else yuan = null;
@@ -218,7 +221,7 @@ async function platformCall(
   fetchImpl: FetchImpl,
 ): Promise<Reply> {
   if (!isObject(envelope) || !Object.hasOwn(OFFICIAL_BASE_URLS, String(envelope.provider)))
-    return failure(400, 'UNSUPPORTED_PROVIDER', '帧外账号只支持火山方舟和 OpenAI');
+    return failure(400, 'UNSUPPORTED_PROVIDER', '帧外账号不支持这个服务商');
   const provider = envelope.provider as OfficialProvider;
   const key = settings.platformKeys[provider];
   if (!key)
@@ -231,7 +234,11 @@ async function platformCall(
   let holdId: number | null = null;
   if (fen > 0) {
     const path = new URL(target.url).pathname;
-    const detail = target.image ? '生成图片' : path.endsWith('/tasks') ? '生成视频' : '导演';
+    const detail = target.image
+      ? '生成图片'
+      : path.endsWith('/tasks') || path.endsWith(WAN_SUBMIT_PATH)
+        ? '生成视频'
+        : '导演';
     const held = await backend(settings, fetchImpl, 'POST', '/holds', {
       body: { amount_fen: fen, detail },
       authorization,

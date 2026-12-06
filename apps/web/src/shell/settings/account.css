@@ -114,3 +114,42 @@
   color: var(--fo-text-1);
   background: var(--fo-hover);
 }
+.fo-account-wan {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 10px;
+  padding: 10px 12px;
+  background: var(--fo-field);
+  border-radius: var(--fo-radius-m);
+}
+.fo-account-wan > span {
+  flex-basis: 100%;
+  font-size: var(--fo-t-xs);
+  line-height: 1.6;
+  color: var(--fo-text-faint);
+}
+.fo-account-wan label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fo-t-xs);
+  color: var(--fo-text-faint);
+}
+.fo-account-wan label:first-of-type {
+  flex: 1;
+}
+.fo-account-wan .fo-account-remember {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+.fo-account-wan input:not([type='checkbox']) {
+  padding: 7px 10px;
+  font: inherit;
+  font-size: var(--fo-t-sm);
+  color: var(--fo-text-1);
+  background: var(--fo-card);
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-m);
+}

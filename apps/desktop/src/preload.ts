@@ -42,6 +42,9 @@ const bridge: DesktopBridge = {
     transcribe: wav => ipcRenderer.invoke(CHANNELS.speechTranscribe, wav),
     cancel: () => ipcRenderer.invoke(CHANNELS.speechCancel),
   },
+  jianying: {
+    save: (name, files) => ipcRenderer.invoke(CHANNELS.jianyingSave, name, files),
+  },
   storage: {
     read: key => ipcRenderer.invoke(CHANNELS.storageRead, key),
     write: (key, data) => ipcRenderer.invoke(CHANNELS.storageWrite, key, data),
