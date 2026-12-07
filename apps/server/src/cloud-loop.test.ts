@@ -47,6 +47,8 @@ async function listen(app: http.RequestListener) {
 
 beforeAll(async () => {
   if (!hasUv) return;
+  // On a fresh machine uv first installs Python and the backend's packages; wait for that here.
+  execFileSync('uv', ['sync', '--quiet'], { cwd: API, stdio: 'ignore' });
   backend = spawn(
     'uv',
     ['run', 'uvicorn', 'frameout_api.main:create_app', '--factory', '--port', String(PORT)],
@@ -56,7 +58,7 @@ beforeAll(async () => {
       stdio: 'ignore',
     },
   );
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 300; i++) {
     if (
       await fetch(`http://127.0.0.1:${PORT}/health`).then(
         r => r.ok,
@@ -67,7 +69,7 @@ beforeAll(async () => {
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   throw new Error('the account backend did not start');
-}, 30_000);
+}, 180_000);
 
 afterAll(async () => {
   backend?.kill();
