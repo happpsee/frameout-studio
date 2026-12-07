@@ -65,7 +65,11 @@ export function createSettings(overrides: Partial<Settings> = {}): Settings {
   };
 }
 
-export function settingsFromEnv(env: NodeJS.ProcessEnv = process.env): Settings {
+/** `desktop`: the app's own server, where a wrong manifest file is skipped rather than fatal. */
+export function settingsFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+  { desktop = false } = {},
+): Settings {
   return createSettings({
     ...(env.FRAMEOUT_FRONTEND_DIST && { frontendDist: path.resolve(env.FRAMEOUT_FRONTEND_DIST) }),
     ...(env.FRAMEOUT_TASKS_DIR && { tasksDirectory: path.resolve(env.FRAMEOUT_TASKS_DIR) }),
@@ -85,7 +89,7 @@ export function settingsFromEnv(env: NodeJS.ProcessEnv = process.env): Settings 
     sweepHolds: true,
     ...(Number(env.FRAMEOUT_MARKUP) >= 1 && { markup: Number(env.FRAMEOUT_MARKUP) }),
     // FRAMEOUT_ARK_BASE_URL and so on, and every *.json in FRAMEOUT_MANIFESTS_DIR.
-    catalog: catalogFromEnv(env),
+    catalog: catalogFromEnv(env, desktop),
     ...(env.FRAMEOUT_MANIFESTS_DIR && {
       manifestsDirectory: path.resolve(env.FRAMEOUT_MANIFESTS_DIR),
     }),

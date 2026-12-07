@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
 import { createClient } from '@frameout/shared';
 import { createSettings } from './config.ts';
 import { catalogFromEnv, loadManifests } from './manifests.ts';
@@ -91,4 +91,16 @@ test('a bad manifest is refused, naming the file and what to fix', () => {
     () => loadManifests(folder({ 'typo.json': { ...ACME, baseurl: ACME.baseUrl } })),
     /不认识的字段 baseurl/,
   );
+});
+
+test('on the desktop a bad file is skipped with a warning, and the good ones still load', () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const directory = folder({ 'acme.json': ACME, 'broken.json': { ...ACME, id: 'x' } });
+  const catalog = catalogFromEnv({ FRAMEOUT_MANIFESTS_DIR: directory }, true);
+  assert.deepEqual(
+    catalog.videos.map(video => video.id),
+    ['acme'],
+  );
+  assert.match(String(warn.mock.calls[0][0]), /broken\.json/);
+  warn.mockRestore();
 });

@@ -27,8 +27,11 @@ function clash(videos: readonly CustomVideoManifest[], manifest: CustomVideoMani
     : null;
 }
 
-/** Every *.json in the folder, checked; throws naming the file that is wrong. A missing folder has none. */
-export function loadManifests(directory: string): CustomVideoManifest[] {
+/**
+ * Every *.json in the folder, checked; throws naming the file that is wrong. A missing folder has
+ * none. `skipBad`: on the desktop a wrong file is left out with a warning, so the app still starts.
+ */
+export function loadManifests(directory: string, skipBad = false): CustomVideoManifest[] {
   if (!fs.existsSync(directory)) return [];
   const videos: CustomVideoManifest[] = [];
   for (const file of fs
@@ -48,14 +51,16 @@ export function loadManifests(directory: string): CustomVideoManifest[] {
       videos.push(manifest);
     } catch (error) {
       const reason = error instanceof SyntaxError ? '不是有效的 JSON' : (error as Error).message;
-      throw new Error(`${path.join(directory, file)}：${reason}`, { cause: error });
+      const problem = new Error(`${path.join(directory, file)}：${reason}`, { cause: error });
+      if (!skipBad) throw problem;
+      console.warn(`已跳过视频服务清单 ${problem.message}`);
     }
   }
   return videos;
 }
 
 /** FRAMEOUT_<PROVIDER>_BASE_URL for each built-in provider, and the manifests in FRAMEOUT_MANIFESTS_DIR. */
-export function catalogFromEnv(env: NodeJS.ProcessEnv): Catalog {
+export function catalogFromEnv(env: NodeJS.ProcessEnv, skipBadManifests = false): Catalog {
   const catalog = officialCatalog();
   for (const provider of Object.keys(OFFICIAL_BASE_URLS) as OfficialProvider[]) {
     const name = `FRAMEOUT_${provider.toUpperCase()}_BASE_URL`;
@@ -65,7 +70,7 @@ export function catalogFromEnv(env: NodeJS.ProcessEnv): Catalog {
     catalog.baseUrls[provider] = url;
   }
   if (env.FRAMEOUT_MANIFESTS_DIR)
-    catalog.videos = loadManifests(path.resolve(env.FRAMEOUT_MANIFESTS_DIR));
+    catalog.videos = loadManifests(path.resolve(env.FRAMEOUT_MANIFESTS_DIR), skipBadManifests);
   return catalog;
 }
 
