@@ -5,6 +5,7 @@ import App from './App';
 import { loadDesktopStorage } from './core/project/desktop-storage';
 import { loadRememberedKeys } from './shell/settings/secrets';
 import { loadAccount } from './shell/settings/account';
+import { loadCatalog } from './shell/settings/custom-videos';
 import { desktopBridge } from './platform';
 import { connectAgentBridge } from './core/agent/agent-bridge';
 // The serif for Chinese headlines, used when the system has no Songti. It is split by character
@@ -29,6 +30,8 @@ const render = () => {
   initializeLocale();
   // After the keychain: a remembered 帧外账号 sign-in is read with the other keys.
   loadAccount();
+  // The operator's gateways and video services, before the first generation.
+  void loadCatalog();
   root.render(
     <React.StrictMode>
       <App />

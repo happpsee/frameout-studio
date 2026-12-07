@@ -4,7 +4,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs/promises';
 import express, { type Request, type RequestHandler, type Response } from 'express';
-import { OFFICIAL_BASE_URLS, PROVIDER_CAPABILITIES, type OfficialProvider } from '@frameout/shared';
+import { PROVIDER_CAPABILITIES, type OfficialProvider } from '@frameout/shared';
 import type { Settings } from './config.ts';
 import type { Engine } from './engine/engine.ts';
 import type { ImageFile } from './engine/execute-image.ts';
@@ -74,7 +74,7 @@ export function publicApiRoutes(
 ) {
   const keyed = Object.keys(settings.platformKeys) as OfficialProvider[];
   for (const provider of keyed)
-    engine.setKey(provider, OFFICIAL_BASE_URLS[provider], settings.platformKeys[provider]!);
+    engine.setKey(provider, settings.catalog.baseUrls[provider], settings.platformKeys[provider]!);
 
   const router = express.Router();
   const handle =
@@ -141,7 +141,8 @@ export function publicApiRoutes(
         id: `api_${randomBytes(12).toString('hex')}`,
         kind,
         provider,
-        baseUrl: OFFICIAL_BASE_URLS[provider],
+        // The operator's gateway when there is one (FRAMEOUT_<PROVIDER>_BASE_URL).
+        baseUrl: settings.catalog.baseUrls[provider],
         model,
         request: kind === 'video' ? readVideoRequest(body) : readImageRequest(body),
         context: { caller: res.locals.caller as string, metadata: body.metadata } satisfies Context,

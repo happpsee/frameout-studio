@@ -185,7 +185,7 @@ export default function Composer({
                   '已提交，完成后自动放进画布',
                   'Submitted. The result will appear on the canvas.',
                 )
-              : `${providerLabel(config.provider)} · ${model}`}
+              : `${providerLabel(config.provider, config.baseUrl)} · ${model}`}
           </span>
         )}
         {optimizer.button}

@@ -249,7 +249,7 @@ async function platformCall(
     return failure(503, 'PLATFORM_UNAVAILABLE', '帧外账号暂时不支持这个服务商，请用自己的 Key');
   // FRAMEOUT's key and the official address; nothing the page sent can point the call elsewhere.
   const call = { ...envelope, apiKey: key, baseUrl: OFFICIAL_BASE_URLS[provider] };
-  const target = validateTarget(call);
+  const target = validateTarget(call, settings.catalog);
   const fen = priceFen(target, provider, settings.markup);
   if (fen === null) return failure(400, 'NO_PRICE', '这个模型还没有帧外价格，请改用自己的 Key');
   let holdId: number | null = null;

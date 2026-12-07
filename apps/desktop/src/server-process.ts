@@ -11,8 +11,13 @@ const server = http.createServer();
 server.listen(0, HOST, () => {
   const { port } = server.address() as { port: number };
   const origin = `http://${HOST}:${port}`;
-  // Only requests addressed to the loopback host are served (DNS rebinding).
-  const settings = { ...settingsFromEnv(), allowedHosts: [HOST] };
+  // Only requests addressed to the loopback host are served (DNS rebinding). The user runs this
+  // server, so the page may add video manifests to the app's folder.
+  const settings = {
+    ...settingsFromEnv(process.env, { desktop: true }),
+    allowedHosts: [HOST],
+    importManifests: true,
+  };
   server.on('request', createApp(settings));
   const message: ServerMessage = { type: 'ready', url: `${origin}/` };
   process.parentPort.postMessage(message);

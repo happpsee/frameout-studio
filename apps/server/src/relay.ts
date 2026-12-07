@@ -4,13 +4,16 @@
 // No redirects, retries, cookies, incoming authorization headers, or response cache.
 import type { Response as ExpressResponse } from 'express';
 import {
-  authorizationFor,
+  customVideo,
+  officialCatalog,
   OFFICIAL_BASE_URLS,
   WAN_ASYNC_HEADER,
   routeOf,
   VIDEO_MANIFESTS,
   type ApiErrorBody,
+  type Catalog,
   type OfficialProvider,
+  type VideoCalls,
 } from '@frameout/shared';
 import type { Settings } from './config.ts';
 
@@ -29,8 +32,18 @@ export interface Reply {
   body: string;
 }
 
+/** Where a call goes: a built-in provider, or one of the operator's video services. */
+export interface Endpoint {
+  provider: OfficialProvider | 'manifest';
+  /** The address calls are sent to: the operator's gateway, or the official one. */
+  base: string;
+  manifest: VideoCalls | null;
+  /** The word before the key in the Authorization header. */
+  scheme: string;
+}
+
 export interface Target {
-  provider: OfficialProvider;
+  provider: Endpoint['provider'];
   url: string;
   method: 'GET' | 'POST';
   body: Record<string, unknown> | undefined;
@@ -39,6 +52,7 @@ export interface Target {
   path: string;
   /** For a video service: whether this creates a task or asks about one, as its manifest says. */
   video: 'create' | 'poll' | null;
+  scheme: string;
   /** Headers a provider needs beyond the key and content type. */
   headers: Record<string, string>;
   /** Non-enumerable, so logging or serializing a target never prints the key. */
@@ -95,24 +109,38 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 const isProvider = (value: unknown): value is OfficialProvider =>
   typeof value === 'string' && Object.hasOwn(OFFICIAL_BASE_URLS, value);
 
-/** `provider` and `baseUrl` must name an official provider at its official address. Also used by the task engine. */
-export function officialProvider(envelope: Record<string, unknown>): OfficialProvider {
+/**
+ * `provider` and `baseUrl` must name a built-in provider at its official address or the gateway
+ * the operator set for it (calls then go to the gateway), or one of the operator's video
+ * services at its own address. Nothing a page sends can point a call anywhere else. Also used
+ * by the task engine.
+ */
+export function endpointOf(envelope: Record<string, unknown>, catalog: Catalog): Endpoint {
   const { provider } = envelope;
+  const asked = typeof envelope.baseUrl === 'string' ? envelope.baseUrl.replace(/\/+$/, '') : '';
+  if (provider === 'manifest') {
+    const custom = customVideo(catalog, asked);
+    if (!custom)
+      throw new RelayError(400, 'INVALID_BASE_URL', '服务端没有这个自定义视频服务，请刷新页面');
+    return { provider, base: custom.baseUrl, manifest: custom, scheme: custom.authScheme };
+  }
   if (!isProvider(provider))
     throw new RelayError(
       400,
       'UNSUPPORTED_PROVIDER',
-      '此转发仅支持 OpenAI、火山方舟、阿里云百炼、DeepSeek、可灵、海螺和 Vidu 官方接口',
+      '此转发仅支持 OpenAI、火山方舟、阿里云百炼、DeepSeek、可灵、海螺、Vidu 和服务端添加的视频服务',
     );
-  const base = OFFICIAL_BASE_URLS[provider];
-  if (envelope.baseUrl !== base && envelope.baseUrl !== `${base}/`) {
+  const base = catalog.baseUrls[provider];
+  if (asked !== base && asked !== OFFICIAL_BASE_URLS[provider]) {
     throw new RelayError(
       400,
       'INVALID_BASE_URL',
-      '转发地址必须是所选供应商的官方 Base URL；自定义接口请使用浏览器直连',
+      '转发地址必须是所选供应商的官方 Base URL 或服务端设定的网关；自定义接口请使用浏览器直连',
     );
   }
-  return provider;
+  // A video service's create and query paths are the ones its built-in manifest names.
+  const manifest = Object.hasOwn(VIDEO_MANIFESTS, provider) ? VIDEO_MANIFESTS[provider] : null;
+  return { provider, base, manifest, scheme: manifest?.authScheme || 'Bearer' };
 }
 
 export function apiKeyOf(envelope: Record<string, unknown>): string {
@@ -124,18 +152,15 @@ export function apiKeyOf(envelope: Record<string, unknown>): string {
   return key;
 }
 
-export function validateTarget(envelope: unknown): Target {
+export function validateTarget(envelope: unknown, catalog: Catalog = officialCatalog()): Target {
   if (!isObject(envelope)) throw new RelayError(400, 'INVALID_REQUEST', '请求格式不正确');
-  const provider = officialProvider(envelope);
-  const base = OFFICIAL_BASE_URLS[provider];
+  const { provider, base, manifest, scheme } = endpointOf(envelope, catalog);
   const key = apiKeyOf(envelope);
   const { path, method } = envelope;
   if (typeof path !== 'string' || (method !== 'GET' && method !== 'POST')) {
     throw new RelayError(400, 'INVALID_OPERATION', '不支持此接口或请求方式');
   }
   const image = path === '/images/generations' || path === '/images/edits';
-  // A video service's create and query paths are the ones its built-in manifest names.
-  const manifest = Object.hasOwn(VIDEO_MANIFESTS, provider) ? VIDEO_MANIFESTS[provider] : null;
   const video = manifest && routeOf(manifest, method, path);
   let allowed = Boolean(video);
   if (provider === 'openai' || provider === 'ark') {
@@ -162,6 +187,7 @@ export function validateTarget(envelope: unknown): Target {
     image,
     path,
     video: video ?? null,
+    scheme,
     headers: provider === 'dashscope' && method === 'POST' ? { ...WAN_ASYNC_HEADER } : {},
   };
   return Object.defineProperty(target, 'apiKey', { value: key, enumerable: false }) as Target;
@@ -172,7 +198,7 @@ async function forward(target: Target, fetchImpl: FetchImpl, signal: AbortSignal
   const response = await fetchImpl(target.url, {
     method: target.method,
     headers: {
-      authorization: authorizationFor(target.provider, target.apiKey),
+      authorization: `${target.scheme} ${target.apiKey}`,
       'content-type': 'application/json',
       ...target.headers,
     },
@@ -216,7 +242,7 @@ export async function relay(
 ): Promise<Reply> {
   let target: Target;
   try {
-    target = validateTarget(envelope);
+    target = validateTarget(envelope, settings.catalog);
   } catch (error) {
     if (error instanceof RelayError) return failure(error.status, error.code, error.message);
     throw error;

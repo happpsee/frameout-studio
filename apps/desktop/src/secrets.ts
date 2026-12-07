@@ -1,5 +1,5 @@
 import type { SafeStorage } from 'electron';
-import { isSecretId, queue, SECRET_IDS, type SecretId } from '@frameout/shared';
+import { isSecretId, queue, type SecretId } from '@frameout/shared';
 import { nativeText } from './language.ts';
 import { createStorage } from './storage.ts';
 
@@ -39,10 +39,8 @@ export function createSecrets(directory: string, safeStorage: KeyStore): Secrets
       return {};
     }
     const keys: SavedKeys = {};
-    for (const id of SECRET_IDS) {
-      const value = saved?.[id];
-      if (typeof value === 'string' && validKey(value)) keys[id] = value;
-    }
+    for (const [id, value] of Object.entries(saved ?? {}))
+      if (isSecretId(id) && typeof value === 'string' && validKey(value)) keys[id] = value;
     return keys;
   }
 

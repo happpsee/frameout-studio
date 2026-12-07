@@ -1,7 +1,13 @@
 // Server configuration. Users' provider keys never come from here: only FRAMEOUT's own, in the
 // cloud, for calls paid from a 帧外账号.
 import path from 'node:path';
-import { OFFICIAL_BASE_URLS, type OfficialProvider } from '@frameout/shared';
+import {
+  officialCatalog,
+  OFFICIAL_BASE_URLS,
+  type Catalog,
+  type OfficialProvider,
+} from '@frameout/shared';
+import { catalogFromEnv } from './manifests.ts';
 
 export interface Settings {
   /** Desktop only: reject requests whose Host is not one of these (DNS rebinding). */
@@ -29,6 +35,12 @@ export interface Settings {
   sweepHolds: boolean;
   /** What a 帧外账号 call costs over the provider's price: 1.2 is 20% more. */
   markup: number;
+  /** The operator's gateways and video services. Set only from the environment, never by a page. */
+  catalog: Catalog;
+  /** Where the operator's video manifests are (FRAMEOUT_MANIFESTS_DIR). */
+  manifestsDirectory: string | null;
+  /** Desktop only, where the user runs the server: the page may add a manifest to the folder. */
+  importManifests: boolean;
 }
 
 // apps/server/{src,dist} → apps/web/dist
@@ -49,11 +61,18 @@ export function createSettings(overrides: Partial<Settings> = {}): Settings {
     cloudUrl: null,
     markup: 1,
     sweepHolds: false,
+    catalog: officialCatalog(),
+    manifestsDirectory: null,
+    importManifests: false,
     ...overrides,
   };
 }
 
-export function settingsFromEnv(env: NodeJS.ProcessEnv = process.env): Settings {
+/** `desktop`: the app's own server, where a wrong manifest file is skipped rather than fatal. */
+export function settingsFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+  { desktop = false } = {},
+): Settings {
   return createSettings({
     ...(env.FRAMEOUT_FRONTEND_DIST && { frontendDist: path.resolve(env.FRAMEOUT_FRONTEND_DIST) }),
     ...(env.FRAMEOUT_TASKS_DIR && { tasksDirectory: path.resolve(env.FRAMEOUT_TASKS_DIR) }),
@@ -73,6 +92,11 @@ export function settingsFromEnv(env: NodeJS.ProcessEnv = process.env): Settings 
     ...(env.FRAMEOUT_CLOUD_URL && { cloudUrl: env.FRAMEOUT_CLOUD_URL.replace(/\/+$/, '') }),
     sweepHolds: true,
     ...(Number(env.FRAMEOUT_MARKUP) >= 1 && { markup: Number(env.FRAMEOUT_MARKUP) }),
+    // FRAMEOUT_ARK_BASE_URL and so on, and every *.json in FRAMEOUT_MANIFESTS_DIR.
+    catalog: catalogFromEnv(env, desktop),
+    ...(env.FRAMEOUT_MANIFESTS_DIR && {
+      manifestsDirectory: path.resolve(env.FRAMEOUT_MANIFESTS_DIR),
+    }),
   });
 }
 
