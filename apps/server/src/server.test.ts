@@ -332,3 +332,50 @@ test('team pictures pass through as bytes, both ways', async () => {
     { method: 'GET', type: undefined, size: 0 },
   ]);
 });
+
+test('payment notices reach the backend as they came, and its answer goes back as it is', async () => {
+  const seen: { url: string; headers: Record<string, string>; body: string }[] = [];
+  const backend: FetchImpl = async (url, init) => {
+    seen.push({
+      url: String(url),
+      headers: init?.headers as Record<string, string>,
+      body: new TextDecoder().decode(init?.body as Uint8Array),
+    });
+    return new Response('success', { headers: { 'content-type': 'text/plain' } });
+  };
+  const accountApi = { url: 'http://api.internal', token: 'internal' };
+  await withServer({ accountApi }, backend, async base => {
+    const wechat = await fetch(`${base}/api/pay/notify/wechat`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'wechatpay-signature': 'c2ln', cookie: 'x' },
+      body: '{"id":"n1"}',
+    });
+    assert.equal(await wechat.text(), 'success');
+    const form = 'out_trade_no=FO1&sign=abc';
+    await fetch(`${base}/api/pay/notify/alipay`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: form,
+    });
+    assert.equal((await fetch(`${base}/api/pay/notify/paypal`, { method: 'POST' })).status, 404);
+    // The page's order routes map onto the user's orders.
+    await fetch(`${base}/api/account/orders/FO20261207abc`, {
+      headers: { authorization: 'Bearer t' },
+    });
+    assert.equal((await fetch(`${base}/api/account/orders/../holds`)).status, 404);
+  });
+  assert.deepEqual(
+    seen.map(s => [s.url, s.body]),
+    [
+      ['http://api.internal/payments/wechat/notify', '{"id":"n1"}'],
+      ['http://api.internal/payments/alipay/notify', 'out_trade_no=FO1&sign=abc'],
+      ['http://api.internal/me/orders/FO20261207abc', ''],
+    ],
+  );
+  // Only the signature headers go along, with the internal token.
+  assert.deepEqual(seen[0].headers, {
+    'x-internal-token': 'internal',
+    'content-type': 'application/json',
+    'wechatpay-signature': 'c2ln',
+  });
+});
