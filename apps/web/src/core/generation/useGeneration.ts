@@ -162,9 +162,11 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
   }, [engineOn, config.provider, config.baseUrl, config.key]);
   // Videos on their own service (万相, 可灵, Vidu) need that service's key too.
   const video = sourced(config, 'video');
-  const videoKey = ['dashscope', 'kling', 'minimax', 'vidu'].includes(video.provider)
-    ? video.key
-    : '';
+  // (A video paid from the 帧外账号 carries the sign-in, which the engine is not given.)
+  const videoKey =
+    ['dashscope', 'kling', 'minimax', 'vidu'].includes(video.provider) && !isAccountKey(video.key)
+      ? video.key
+      : '';
   useEffect(() => {
     if (engineOn && videoKey) giveKey(video.provider, video.baseUrl, videoKey).catch(() => {});
   }, [engineOn, video.provider, video.baseUrl, videoKey]);

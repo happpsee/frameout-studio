@@ -37,6 +37,19 @@ export interface AccountView {
 }
 
 const SOURCES_KEY = 'frameout-sources-v1';
+const ACCOUNT_VIDEO_KEY = 'frameout-account-video-v1';
+
+/** The services a video paid from the 帧外账号 can be made with. */
+export const ACCOUNT_VIDEO_SERVICES = ['ark', 'dashscope', 'kling', 'minimax', 'vidu'] as const;
+export type AccountVideoService = (typeof ACCOUNT_VIDEO_SERVICES)[number];
+export const accountVideoLabel = (service: AccountVideoService) =>
+  ({
+    ark: msg('火山方舟 Seedance', 'Seedance'),
+    dashscope: msg('阿里云万相', 'Alibaba Wan'),
+    kling: msg('可灵', 'Kling'),
+    minimax: msg('海螺', 'Hailuo'),
+    vidu: 'Vidu',
+  })[service];
 const ACCOUNT_PATH = '/api/account';
 
 let token = '';
@@ -52,15 +65,16 @@ let minimaxKey = '';
 let viduKey = '';
 let view: AccountView | null = null;
 let sources: Record<Capability, Source> = { image: 'own', video: 'own', director: 'own' };
-let snapshot: { view: AccountView | null; sources: Record<Capability, Source>; signedIn: boolean } =
-  {
-    view,
-    sources,
-    signedIn: false,
-  };
+let accountVideo: AccountVideoService = 'ark';
+let snapshot: {
+  view: AccountView | null;
+  sources: Record<Capability, Source>;
+  accountVideo: AccountVideoService;
+  signedIn: boolean;
+} = { view, sources, accountVideo, signedIn: false };
 const listeners = new Set<() => void>();
 function changed() {
-  snapshot = { view, sources, signedIn: Boolean(token) };
+  snapshot = { view, sources, accountVideo, signedIn: Boolean(token) };
   listeners.forEach(listener => listener());
 }
 
@@ -82,6 +96,9 @@ export function loadAccount() {
   } catch {
     /* Defaults: everything on the user's own key. */
   }
+  const service = readStoredValue(ACCOUNT_VIDEO_KEY);
+  if ((ACCOUNT_VIDEO_SERVICES as readonly (string | null)[]).includes(service))
+    accountVideo = service as AccountVideoService;
   token ||= rememberedKey('frameout-account');
   changed();
   if (token) void refreshAccount();
@@ -177,6 +194,13 @@ export function setSource(capability: Capability, source: Source) {
   changed();
 }
 
+/** Which service a video paid from the 帧外账号 is made with. */
+export function setAccountVideo(service: AccountVideoService) {
+  accountVideo = service;
+  void writeStoredValue(ACCOUNT_VIDEO_KEY, service)?.catch(() => {});
+  changed();
+}
+
 export const usesAccount = (capability: Capability) => sources[capability] === 'account';
 export const usesDeepseek = () => sources.director === 'deepseek';
 
@@ -260,6 +284,10 @@ export function sourced(config: AIConfig, capability: Capability, images = false
           key: deepseekKeyValue(),
         };
   if (!usesAccount(capability)) return config;
+  const signIn = token ? ACCOUNT_KEY_PREFIX + token : '';
+  // A video on another service is made there with FRAMEOUT's key for it, paid from the balance.
+  if (capability === 'video' && accountVideo !== 'ark')
+    return onVideoService(config, accountVideo, signIn);
   const ark = PROVIDERS.ark;
   const switching = config.provider !== 'ark';
   return {
@@ -267,7 +295,7 @@ export function sourced(config: AIConfig, capability: Capability, images = false
     provider: 'ark',
     baseUrl: ark.baseUrl,
     transport: 'proxy',
-    key: token ? ACCOUNT_KEY_PREFIX + token : '',
+    key: signIn,
     ...(switching && {
       imageModel: ark.defaultImageModel,
       videoModel: ark.defaultVideoModel,
@@ -286,5 +314,6 @@ export function resetAccountForTests() {
   viduKey = '';
   view = null;
   sources = { image: 'own', video: 'own', director: 'own' };
+  accountVideo = 'ark';
   changed();
 }

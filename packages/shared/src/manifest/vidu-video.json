@@ -1,22 +1,63 @@
 {
   "id": "vidu",
   "label": "Vidu",
+  "routes": {
+    "create": "^/(?:text2video|img2video)$",
+    "poll": "^/tasks/([A-Za-z0-9_-]{1,160})/creations$"
+  },
   "authScheme": "Token",
   "create": {
     "path": {
-      "$if": { "condition": { "$ref": "request.firstFrame" }, "then": "/img2video", "else": "/text2video" }
+      "$if": {
+        "condition": {
+          "$ref": "request.firstFrame"
+        },
+        "then": "/img2video",
+        "else": "/text2video"
+      }
     },
     "body": {
       "$if": {
-        "condition": { "$ref": "request.firstFrame" },
+        "condition": {
+          "$ref": "request.firstFrame"
+        },
         "then": {
-          "model": { "$ref": "request.model" },
-          "images": [{ "$ref": "request.firstFrame" }],
-          "prompt": { "$ref": "request.prompt" },
-          "duration": { "$max": [1, { "$min": [16, { "$round": { "$ref": "request.duration" } }] }] },
+          "model": {
+            "$ref": "request.model"
+          },
+          "images": [
+            {
+              "$ref": "request.firstFrame"
+            }
+          ],
+          "prompt": {
+            "$ref": "request.prompt"
+          },
+          "duration": {
+            "$max": [
+              1,
+              {
+                "$min": [
+                  16,
+                  {
+                    "$round": {
+                      "$ref": "request.duration"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
           "resolution": {
             "$if": {
-              "condition": { "$includes": [{ "$ref": "request.resolution" }, "1080"] },
+              "condition": {
+                "$includes": [
+                  {
+                    "$ref": "request.resolution"
+                  },
+                  "1080"
+                ]
+              },
               "then": "1080p",
               "else": "720p"
             }
@@ -25,20 +66,51 @@
           "watermark": false
         },
         "else": {
-          "model": { "$ref": "request.model" },
-          "prompt": { "$ref": "request.prompt" },
-          "duration": { "$max": [1, { "$min": [16, { "$round": { "$ref": "request.duration" } }] }] },
+          "model": {
+            "$ref": "request.model"
+          },
+          "prompt": {
+            "$ref": "request.prompt"
+          },
+          "duration": {
+            "$max": [
+              1,
+              {
+                "$min": [
+                  16,
+                  {
+                    "$round": {
+                      "$ref": "request.duration"
+                    }
+                  }
+                ]
+              }
+            ]
+          },
           "resolution": {
             "$if": {
-              "condition": { "$includes": [{ "$ref": "request.resolution" }, "1080"] },
+              "condition": {
+                "$includes": [
+                  {
+                    "$ref": "request.resolution"
+                  },
+                  "1080"
+                ]
+              },
               "then": "1080p",
               "else": "720p"
             }
           },
           "aspect_ratio": {
             "$lookup": {
-              "key": { "$ref": "request.ratio" },
-              "in": { "16:9": "16:9", "9:16": "9:16", "1:1": "1:1" },
+              "key": {
+                "$ref": "request.ratio"
+              },
+              "in": {
+                "16:9": "16:9",
+                "9:16": "9:16",
+                "1:1": "1:1"
+              },
               "default": "16:9"
             }
           },
@@ -48,13 +120,32 @@
       }
     }
   },
-  "poll": { "path": "/tasks/{{taskId}}/creations" },
+  "poll": {
+    "path": "/tasks/{{taskId}}/creations"
+  },
   "response": {
-    "taskId": { "$coalesce": [{ "$ref": "response.task_id" }, { "$ref": "response.id" }] },
-    "status": { "$ref": "response.state" },
-    "video": { "$ref": "response.creations.0.url" },
-    "errorCode": { "$ref": "response.err_code" },
-    "errorMessage": { "$ref": "response.err_code" }
+    "taskId": {
+      "$coalesce": [
+        {
+          "$ref": "response.task_id"
+        },
+        {
+          "$ref": "response.id"
+        }
+      ]
+    },
+    "status": {
+      "$ref": "response.state"
+    },
+    "video": {
+      "$ref": "response.creations.0.url"
+    },
+    "errorCode": {
+      "$ref": "response.err_code"
+    },
+    "errorMessage": {
+      "$ref": "response.err_code"
+    }
   },
   "statuses": {
     "created": "queued",
@@ -62,5 +153,16 @@
     "processing": "running",
     "success": "succeeded",
     "failed": "failed"
+  },
+  "billing": {
+    "model": {
+      "$ref": "body.model"
+    },
+    "resolution": {
+      "$ref": "body.resolution"
+    },
+    "seconds": {
+      "$ref": "body.duration"
+    }
   }
 }

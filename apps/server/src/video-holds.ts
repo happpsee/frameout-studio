@@ -2,39 +2,40 @@
 // submission waits for the task, and is settled when the task succeeds or given back when it
 // fails. The result is seen when the user's app asks about the task; a sweep in the cloud asks
 // itself about holds nobody came back for, and gives back holds whose settlement was lost.
-import { OFFICIAL_BASE_URLS, type OfficialProvider } from '@frameout/shared';
+// How each service's tasks are named and read comes from its built-in manifest.
+import {
+  OFFICIAL_BASE_URLS,
+  pollPath,
+  polledTaskId,
+  readTask,
+  VIDEO_MANIFESTS,
+  type OfficialProvider,
+} from '@frameout/shared';
 import type { Settings } from './config.ts';
 import { relay, type FetchImpl } from './relay.ts';
 
-type Json = Record<string, unknown> | null;
-const record = (value: unknown): Json =>
-  typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null;
+const manifestOf = (provider: string) =>
+  Object.hasOwn(VIDEO_MANIFESTS, provider) ? VIDEO_MANIFESTS[provider] : null;
 
 /** The task a video submission started, as `provider:id`; null when the reply names none. */
 export function submittedTask(provider: OfficialProvider, reply: unknown) {
-  const body = record(reply);
-  const id = provider === 'dashscope' ? record(body?.output)?.task_id : body?.id;
-  return typeof id === 'string' && id ? `${provider}:${id}` : null;
+  const manifest = manifestOf(provider);
+  const id = manifest && readTask(manifest, reply).taskId;
+  return id && /^[\w-]{1,160}$/.test(id) ? `${provider}:${id}` : null;
 }
 
-/** The task a query asks about, as `provider:id`, from the query's address. */
-export function queriedTask(provider: OfficialProvider, url: string) {
-  const path = new URL(url).pathname;
-  const id = (
-    provider === 'dashscope' ? /\/tasks\/([\w-]+)$/ : /\/contents\/generations\/tasks\/([\w-]+)$/
-  ).exec(path)?.[1];
+/** The task a query asks about, as `provider:id`, from the query's path. */
+export function queriedTask(provider: OfficialProvider, path: string) {
+  const manifest = manifestOf(provider);
+  const id = manifest && polledTaskId(manifest, path);
   return id ? `${provider}:${id}` : null;
 }
 
 /** Whether a task's status says it made the video (true), failed (false), or is still going. */
 export function taskOutcome(provider: OfficialProvider, reply: unknown): boolean | null {
-  const body = record(reply);
-  const status = String(
-    (provider === 'dashscope' ? record(body?.output)?.task_status : body?.status) ?? '',
-  ).toLowerCase();
-  if (status === 'succeeded') return true;
-  if (['failed', 'cancelled', 'canceled', 'expired', 'unknown'].includes(status)) return false;
-  return null;
+  const manifest = manifestOf(provider);
+  const status = manifest && readTask(manifest, reply).status;
+  return status === 'succeeded' ? true : status === 'failed' ? false : null;
 }
 
 export type Backend = (
@@ -79,14 +80,15 @@ async function sweepHold(
   }
   const [provider, id] = hold.task.split(':') as [OfficialProvider, string];
   const key = settings.platformKeys[provider];
-  if (!key || !(provider in OFFICIAL_BASE_URLS)) return;
+  const manifest = manifestOf(provider);
+  if (!key || !manifest || !Object.hasOwn(OFFICIAL_BASE_URLS, provider)) return;
   const answer = await relay(
     {
       provider,
       baseUrl: OFFICIAL_BASE_URLS[provider],
       apiKey: key,
       method: 'GET',
-      path: provider === 'dashscope' ? `/tasks/${id}` : `/contents/generations/tasks/${id}`,
+      path: pollPath(manifest, id),
     },
     settings,
     fetchImpl,

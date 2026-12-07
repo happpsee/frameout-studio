@@ -11,7 +11,8 @@ import {
   OFFICIAL_BASE_URLS,
   RELAY_PATH,
   videoPrice,
-  WAN_SUBMIT_PATH,
+  billedVideo,
+  VIDEO_MANIFESTS,
   type OfficialProvider,
 } from '@frameout/shared';
 import type { Settings } from './config.ts';
@@ -176,7 +177,6 @@ export function accountRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
 /** What a call costs a 帧外账号, in fen; 0 for queries; null when there is no price for it. */
 export function priceFen(target: Target, provider: OfficialProvider, markup: number) {
   if (target.method === 'GET') return 0;
-  const path = new URL(target.url).pathname;
   const body = target.body ?? {};
   let yuan: number | null;
   if (target.image) {
@@ -187,16 +187,16 @@ export function priceFen(target: Target, provider: OfficialProvider, markup: num
       size: typeof body.size === 'string' ? body.size : undefined,
       references: Array.isArray(image) ? image.length : image ? 1 : 0,
     });
-  } else if (path.endsWith('/contents/generations/tasks') || path.endsWith(WAN_SUBMIT_PATH)) {
-    // 万相 keeps its settings under `parameters`.
-    const settings = (provider === 'dashscope' ? body.parameters : body) as Record<string, unknown>;
+  } else if (target.video === 'create') {
+    // Each service says in its manifest where its model, resolution and length are.
+    const video = billedVideo(VIDEO_MANIFESTS[provider], target.path, body);
     yuan = videoPrice({
       provider,
-      model: typeof body.model === 'string' ? body.model : undefined,
-      resolution: typeof settings?.resolution === 'string' ? settings.resolution : undefined,
-      seconds: Number(settings?.duration) || 0,
+      model: video.model || undefined,
+      resolution: video.resolution || undefined,
+      seconds: video.seconds,
     });
-  } else if (path.endsWith('/chat/completions')) yuan = 0.01;
+  } else if (target.path === '/chat/completions') yuan = 0.01;
   else yuan = null;
   return yuan === null ? null : Math.ceil(yuan * 100 * markup);
 }
@@ -247,8 +247,7 @@ async function platformCall(
   const fen = priceFen(target, provider, settings.markup);
   if (fen === null) return failure(400, 'NO_PRICE', '这个模型还没有帧外价格，请改用自己的 Key');
   let holdId: number | null = null;
-  const path = new URL(target.url).pathname;
-  const submitsVideo = path.endsWith('/tasks') || path.endsWith(WAN_SUBMIT_PATH);
+  const submitsVideo = target.video === 'create';
   if (fen > 0) {
     const detail = target.image ? '生成图片' : submitsVideo ? '生成视频' : '导演';
     const held = await backend(settings, fetchImpl, 'POST', '/holds', {
@@ -259,7 +258,7 @@ async function platformCall(
     holdId = ((await held.json()) as { hold_id: number }).hold_id;
   } else {
     // A query costs nothing, but only a signed-in user may make it, and only about their own task.
-    const task = queriedTask(provider, target.url);
+    const task = queriedTask(provider, target.path);
     const check = task ? `/me/tasks?task=${encodeURIComponent(task)}` : '/me';
     const me = await backend(settings, fetchImpl, 'GET', check, { authorization });
     if (!me.ok) return reply(me);
@@ -292,7 +291,7 @@ async function platformCall(
       });
   } else if (target.method === 'GET') {
     // The user's app asking about a video: when it is over, its hold is settled or given back.
-    const task = queriedTask(provider, target.url);
+    const task = queriedTask(provider, target.path);
     const ok = task && result.status < 400 ? taskOutcome(provider, parsed(result.body)) : null;
     if (task && ok !== null) await finishTask(ask, task, ok).catch(() => {});
   }

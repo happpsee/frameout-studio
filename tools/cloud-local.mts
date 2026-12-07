@@ -19,9 +19,10 @@ const token = randomBytes(24).toString('hex');
 const API_PORT = 8101;
 const CLOUD_PORT = 8100;
 
-const keys = ['ARK', 'OPENAI', 'DASHSCOPE', 'DEEPSEEK'].filter(
-  name => process.env[`FRAMEOUT_PLATFORM_${name}_KEY`],
-);
+// Whichever FRAMEOUT_PLATFORM_<PROVIDER>_KEY are set, by provider name.
+const keys = Object.keys(process.env)
+  .filter(name => /^FRAMEOUT_PLATFORM_\w+_KEY$/.test(name) && process.env[name])
+  .map(name => name.slice('FRAMEOUT_PLATFORM_'.length, -'_KEY'.length));
 if (!keys.length)
   console.warn('没有设置帧外自己的 Key（FRAMEOUT_PLATFORM_ARK_KEY 等），付费调用会提示暂不支持。');
 

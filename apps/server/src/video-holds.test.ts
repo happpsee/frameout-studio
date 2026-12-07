@@ -99,3 +99,45 @@ it('settles a video at once when its hold cannot wait, and keeps others from a t
   expect((await accountRelay(query('ok'), 'Bearer other', cloud, stranger)).status).toBe(404);
   expect(stranger.mock.calls.some(([url]) => url.startsWith(ark))).toBe(false);
 });
+
+it('a 可灵 video paid from the account is priced, waits for its task, and is charged when made', async () => {
+  const kling = OFFICIAL_BASE_URLS.kling;
+  const settings = createSettings({
+    accountApi: { url: 'http://api.internal', token: 'internal' },
+    platformKeys: { kling: 'platform-kling-key' },
+    markup: 1.2,
+  });
+  const fetch = vi.fn(async (url: string, _init: RequestInit) => {
+    if (url === 'http://api.internal/holds') return Response.json({ hold_id: 9, balance_fen: 0 });
+    if (url.startsWith('http://api.internal/')) return Response.json({ closed: true });
+    if (url === kling + '/image-to-video/kling-2.6')
+      return Response.json({ code: 0, data: { id: '8936', status: 'submitted' } });
+    if (url === kling + '/tasks?task_ids=8936')
+      return Response.json({ code: 0, data: [{ id: '8936', status: 'succeeded', outputs: [] }] });
+    throw new Error(`unexpected ${url}`);
+  });
+  await accountRelay(
+    {
+      account: true,
+      provider: 'kling',
+      path: '/image-to-video/kling-2.6',
+      method: 'POST',
+      body: { contents: [], settings: { resolution: '720p', duration: 5 } },
+    },
+    'Bearer t',
+    settings,
+    fetch,
+  );
+  await accountRelay(
+    { account: true, provider: 'kling', path: '/tasks?task_ids=8936', method: 'GET' },
+    'Bearer t',
+    settings,
+    fetch,
+  );
+  expect(sent(fetch)).toEqual([
+    // 5 s at ¥0.3, and 20% more: 180 fen.
+    '/holds {"amount_fen":180,"detail":"生成视频"}',
+    '/holds/9/task {"task":"kling:8936"}',
+    '/tasks/finish?task=kling%3A8936 {"ok":true}',
+  ]);
+});
