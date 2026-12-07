@@ -1,0 +1,73 @@
+// A provider manifest: one JSON file saying how a video service is asked to make a clip and how
+// its answers are read. The client keeps the transport (keys, relay, timeouts, checks); the
+// manifest only shapes requests and reads replies, so a new service is a new file, not new code.
+import { evaluate, type Json } from './expression.ts';
+import arkVideo from './ark-video.json' with { type: 'json' };
+import wanVideo from './wan-video.json' with { type: 'json' };
+
+export type TaskStatus = 'queued' | 'running' | 'succeeded' | 'failed';
+
+export interface VideoManifest {
+  id: string;
+  label: string;
+  /** Paths are relative to the provider's base URL. */
+  create: { path: string; body: Json };
+  /** `{{taskId}}` is replaced by the task's id. */
+  poll: { path: string };
+  /** Each read from `{response}`: the reply's JSON. */
+  response: {
+    taskId: Json;
+    status: Json;
+    video: Json;
+    model?: Json;
+    progress?: Json;
+    errorCode?: Json;
+    errorMessage?: Json;
+  };
+  /** The service's own status words, and what each means. */
+  statuses: Record<string, TaskStatus>;
+}
+
+/** What a manifest is given to build a request with. */
+export interface VideoRequest {
+  model: string;
+  prompt: string;
+  duration: number;
+  resolution: string;
+  ratio: string;
+  firstFrame?: string;
+  lastFrame?: string;
+  images: string[];
+  audios: string[];
+}
+
+export const VIDEO_MANIFESTS: Readonly<Record<string, VideoManifest>> = Object.freeze({
+  ark: arkVideo as VideoManifest,
+  dashscope: wanVideo as VideoManifest,
+});
+
+export const createBody = (manifest: VideoManifest, request: VideoRequest) =>
+  evaluate(manifest.create.body, { request });
+
+export const pollPath = (manifest: VideoManifest, taskId: string) =>
+  manifest.poll.path.replaceAll('{{taskId}}', encodeURIComponent(taskId));
+
+const text = (value: unknown) =>
+  typeof value === 'string' || typeof value === 'number' ? String(value) : '';
+
+/** A reply, read the manifest's way. `status` is null when the service's word is not listed. */
+export function readTask(manifest: VideoManifest, response: unknown) {
+  const read = (field: Json | undefined) =>
+    field === undefined ? undefined : evaluate(field, { response });
+  const rawStatus = text(read(manifest.response.status));
+  return {
+    taskId: text(read(manifest.response.taskId)),
+    rawStatus,
+    status: Object.hasOwn(manifest.statuses, rawStatus) ? manifest.statuses[rawStatus] : null,
+    video: text(read(manifest.response.video)),
+    model: text(read(manifest.response.model)),
+    progress: read(manifest.response.progress),
+    errorCode: text(read(manifest.response.errorCode)),
+    errorMessage: text(read(manifest.response.errorMessage)),
+  };
+}

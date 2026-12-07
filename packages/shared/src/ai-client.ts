@@ -9,6 +9,7 @@ import {
   type ProviderId,
 } from './providers.ts';
 import { ACCOUNT_KEY_PREFIX, isAccountKey, RELAY_PATH, type RelayEnvelope } from './relay.ts';
+import { createBody, pollPath, readTask, VIDEO_MANIFESTS } from './manifest/manifest.ts';
 import * as wan from './wan-video.ts';
 
 type Provider = ProviderId;
@@ -482,16 +483,67 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
     }
   }
 
-  function normalizeVideo(value: ProviderJson, fallbackId: string, requestId: string): VideoResult {
-    const json =
-      provider === 'dashscope'
-        ? wan.wanTask(value)
-        : value?.data && !Array.isArray(value.data) && typeof value.data === 'object'
-          ? value.data
-          : value;
-    const id = String(json?.id || json?.task_id || fallbackId || '');
-    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,255}$/.test(id))
+  /** The built-in manifest for this provider's videos, when it has one. */
+  const videoManifest = Object.hasOwn(VIDEO_MANIFESTS, provider) ? VIDEO_MANIFESTS[provider] : null;
+
+  function videoResult(
+    task: {
+      id: string;
+      status: VideoStatus | null;
+      rawStatus: string;
+      src: string;
+      model: string;
+      progress: unknown;
+      code: unknown;
+      detail: unknown;
+    },
+    requestId: string,
+  ): VideoResult {
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,255}$/.test(task.id))
       throw new AIError('供应商未返回有效的视频任务 ID', { code: 'INVALID_RESPONSE', requestId });
+    const { status, rawStatus } = task;
+    if (!status)
+      throw new AIError('供应商返回了未知的视频任务状态：' + redact(rawStatus), {
+        code: 'INVALID_RESPONSE',
+        requestId,
+      });
+    const src = safeMediaUrl(task.src);
+    const progress = Number(task.progress);
+    const detail = typeof task.detail === 'string' ? task.detail : '';
+    const error =
+      status === 'failed'
+        ? moderationMessage(task.code, detail) || redact(detail || '视频任务未完成：' + rawStatus)
+        : '';
+    return {
+      id: task.id,
+      status,
+      provider,
+      model: task.model || videoModel,
+      ...(src ? { src } : {}),
+      ...(Number.isFinite(progress) ? { progress: Math.min(100, Math.max(0, progress)) } : {}),
+      ...(error ? { error } : {}),
+      ...(requestId ? { requestId } : {}),
+    };
+  }
+
+  function normalizeVideo(value: ProviderJson, fallbackId: string, requestId: string): VideoResult {
+    if (videoManifest) {
+      const task = readTask(videoManifest, value);
+      return videoResult(
+        {
+          ...task,
+          id: task.taskId || fallbackId,
+          src: task.video,
+          code: task.errorCode,
+          detail: task.errorMessage,
+        },
+        requestId,
+      );
+    }
+    const json =
+      value?.data && !Array.isArray(value.data) && typeof value.data === 'object'
+        ? value.data
+        : value;
     const statusMap: Record<string, VideoStatus> = {
       queued: 'queued',
       pending: 'queued',
@@ -509,32 +561,20 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
       expired: 'failed',
     };
     const rawStatus = json?.status || 'queued';
-    const status = statusMap[rawStatus];
-    if (!status)
-      throw new AIError('供应商返回了未知的视频任务状态：' + redact(rawStatus), {
-        code: 'INVALID_RESPONSE',
-        requestId,
-      });
-    const src = safeMediaUrl(
-      json?.content?.video_url || json?.output?.video_url || json?.video_url || json?.url || '',
+    return videoResult(
+      {
+        id: String(json?.id || json?.task_id || fallbackId || ''),
+        status: Object.hasOwn(statusMap, rawStatus) ? statusMap[rawStatus] : null,
+        rawStatus,
+        src:
+          json?.content?.video_url || json?.output?.video_url || json?.video_url || json?.url || '',
+        model: json?.model,
+        progress: json?.progress,
+        code: json?.error?.code,
+        detail: typeof json?.error === 'string' ? json.error : json?.error?.message,
+      },
+      requestId,
     );
-    const progress = Number(json?.progress);
-    const detail = typeof json.error === 'string' ? json.error : json?.error?.message;
-    const error =
-      status === 'failed'
-        ? moderationMessage(json?.error?.code, detail) ||
-          redact(detail || '视频任务未完成：' + rawStatus)
-        : '';
-    return {
-      id,
-      status,
-      provider,
-      model: json?.model || videoModel,
-      ...(src ? { src } : {}),
-      ...(Number.isFinite(progress) ? { progress: Math.min(100, Math.max(0, progress)) } : {}),
-      ...(error ? { error } : {}),
-      ...(requestId ? { requestId } : {}),
-    };
   }
 
   async function submitVideo({
@@ -577,37 +617,19 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
     if (audios.some(audio => !/^data:audio\/(?:wav|mp3|mpeg);base64,[A-Za-z0-9+/=]+$/.test(audio)))
       throw new AIError('参考音频需为 Base64 的 wav 或 mp3', { code: 'CONFIG_REFERENCE' });
     let body: ProviderJson;
-    if (provider === 'dashscope')
-      body = wan.wanVideoBody({
+    if (videoManifest)
+      body = createBody(videoManifest, {
         model: videoModel,
         prompt,
-        reference,
         duration,
         resolution,
         ratio: videoRatio,
+        ...(reference ? { firstFrame: reference } : {}),
+        ...(lastFrame ? { lastFrame } : {}),
+        images,
+        audios,
       });
-    else if (provider === 'ark') {
-      body = {
-        model: videoModel,
-        content: [{ type: 'text', text: prompt }],
-        duration,
-        ratio: reference ? 'adaptive' : videoRatio,
-        resolution,
-        watermark: false,
-      };
-      if (reference)
-        body.content.push({
-          type: 'image_url',
-          image_url: { url: reference },
-          role: 'first_frame',
-        });
-      if (lastFrame)
-        body.content.push({ type: 'image_url', image_url: { url: lastFrame }, role: 'last_frame' });
-      for (const url of images)
-        body.content.push({ type: 'image_url', image_url: { url }, role: 'reference_image' });
-      for (const url of audios)
-        body.content.push({ type: 'audio_url', audio_url: { url }, role: 'reference_audio' });
-    } else {
+    else {
       const portrait = videoRatio === '9:16';
       const size =
         resolution === '1080p'
@@ -621,8 +643,7 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
       if (reference) body.input_reference = { image_url: reference };
     }
     const { json, requestId } = await request(
-      { ark: '/contents/generations/tasks', dashscope: wan.WAN_SUBMIT_PATH }[provider as string] ??
-        '/videos',
+      videoManifest ? videoManifest.create.path : '/videos',
       'POST',
       body,
       { signal, timeout: 90000 },
@@ -637,12 +658,7 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
     requireVideo();
     if (typeof id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,255}$/.test(id))
       throw new AIError('视频任务 ID 无效', { code: 'CONFIG_VALUE' });
-    const path =
-      provider === 'dashscope'
-        ? wan.wanTaskPath(id)
-        : provider === 'ark'
-          ? '/contents/generations/tasks/' + id
-          : '/videos/' + id;
+    const path = videoManifest ? pollPath(videoManifest, id) : '/videos/' + id;
     const { json, requestId } = await request(path, 'GET', undefined, { signal });
     const result = normalizeVideo(json, id, requestId);
     if (result.status === 'succeeded' && !result.src) {

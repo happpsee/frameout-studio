@@ -1,0 +1,92 @@
+{
+  "id": "dashscope",
+  "label": "阿里云百炼 万相",
+  "create": {
+    "path": "/services/aigc/video-generation/video-synthesis",
+    "body": {
+      "$if": {
+        "condition": { "$ref": "request.firstFrame" },
+        "then": {
+          "model": {
+            "$if": {
+              "condition": { "$includes": [{ "$ref": "request.model" }, "i2v"] },
+              "then": { "$ref": "request.model" },
+              "else": "wan2.6-i2v-flash"
+            }
+          },
+          "input": { "prompt": { "$ref": "request.prompt" }, "img_url": { "$ref": "request.firstFrame" } },
+          "parameters": {
+            "resolution": {
+              "$if": {
+                "condition": { "$includes": [{ "$ref": "request.resolution" }, "1080"] },
+                "then": "1080P",
+                "else": "720P"
+              }
+            },
+            "duration": { "$max": [2, { "$min": [15, { "$round": { "$ref": "request.duration" } }] }] },
+            "prompt_extend": false,
+            "watermark": false
+          }
+        },
+        "else": {
+          "model": "wan2.6-t2v",
+          "input": { "prompt": { "$ref": "request.prompt" } },
+          "parameters": {
+            "size": {
+              "$if": {
+                "condition": { "$includes": [{ "$ref": "request.resolution" }, "1080"] },
+                "then": {
+                  "$lookup": {
+                    "key": { "$ref": "request.ratio" },
+                    "in": {
+                      "16:9": "1920*1080",
+                      "9:16": "1080*1920",
+                      "1:1": "1440*1440",
+                      "4:3": "1632*1248",
+                      "3:4": "1248*1632"
+                    },
+                    "default": "1920*1080"
+                  }
+                },
+                "else": {
+                  "$lookup": {
+                    "key": { "$ref": "request.ratio" },
+                    "in": {
+                      "16:9": "1280*720",
+                      "9:16": "720*1280",
+                      "1:1": "960*960",
+                      "4:3": "1088*832",
+                      "3:4": "832*1088"
+                    },
+                    "default": "1280*720"
+                  }
+                }
+              }
+            },
+            "duration": { "$max": [2, { "$min": [15, { "$round": { "$ref": "request.duration" } }] }] },
+            "prompt_extend": false,
+            "watermark": false
+          }
+        }
+      }
+    }
+  },
+  "poll": { "path": "/tasks/{{taskId}}" },
+  "response": {
+    "taskId": { "$ref": "response.output.task_id" },
+    "status": { "$coalesce": [{ "$ref": "response.output.task_status" }, "PENDING"] },
+    "video": { "$ref": "response.output.video_url" },
+    "errorCode": { "$ref": "response.output.code" },
+    "errorMessage": {
+      "$coalesce": [{ "$ref": "response.output.message" }, { "$ref": "response.output.code" }]
+    }
+  },
+  "statuses": {
+    "PENDING": "queued",
+    "RUNNING": "running",
+    "SUCCEEDED": "succeeded",
+    "FAILED": "failed",
+    "CANCELED": "failed",
+    "UNKNOWN": "failed"
+  }
+}
