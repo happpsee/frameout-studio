@@ -1,7 +1,7 @@
 import { msg } from '../../i18n';
 // Choices shown in the model dropdowns and the generation parameter pickers.
 // Model IDs here must match ones the adapters in packages/shared/src/ai-client.ts already handle.
-import { PROVIDERS } from '@frameout/shared';
+import { currentCatalog, customVideo, PROVIDERS } from '@frameout/shared';
 import type { AIConfig, Provider } from '../../types';
 
 export type ModelKind = 'image' | 'video';
@@ -15,8 +15,12 @@ const PROVIDER_NAMES = {
   kling: 'Kling',
   minimax: 'MiniMax Hailuo',
   vidu: 'Vidu',
+  manifest: 'Custom video service',
 };
-export function providerLabel(provider: Provider) {
+/** `baseUrl` names which of the operator's video services, whose own label is shown. */
+export function providerLabel(provider: Provider, baseUrl = '') {
+  const custom = provider === 'manifest' && customVideo(currentCatalog(), baseUrl);
+  if (custom) return custom.label;
   return msg(PROVIDERS[provider].label, PROVIDER_NAMES[provider]);
 }
 
@@ -72,6 +76,8 @@ const knownModels = (): Readonly<Record<Provider, Record<ModelKind, readonly Kno
     ],
   },
   deepseek: { image: [], video: [] },
+  // The operator's video service names its own model in its manifest.
+  manifest: { image: [], video: [] },
   kling: {
     image: [],
     video: [

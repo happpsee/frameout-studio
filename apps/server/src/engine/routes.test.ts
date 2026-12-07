@@ -22,7 +22,9 @@ const TASK = {
 
 async function withServer(fetchImpl: FetchImpl, run: (base: string, dir: string) => Promise<void>) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'frameout-routes-'));
-  const app = createApp(createSettings({ tasksDirectory: dir }), { fetch: fetchImpl });
+  const app = createApp(createSettings({ tasksDirectory: dir, allowedHosts: ['127.0.0.1'] }), {
+    fetch: fetchImpl,
+  });
   const server = http.createServer(app);
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   try {

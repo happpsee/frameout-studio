@@ -7,14 +7,18 @@ import { msg } from '../../i18n';
 import type { AIConfig } from '../../types';
 import { readStoredValue, writeStoredValue } from '../../core/project/desktop-storage';
 import { canRememberKeys, rememberedKey, rememberKey } from './secrets';
+import { customKeyValue, customVideos, findCustomVideo } from './custom-videos';
 
 export type Capability = 'image' | 'video' | 'director';
 /**
  * `wan`: videos only, on the user's 阿里云百炼 key (万相, cheaper than Seedance).
  * `kling`, `minimax`, `vidu`: videos only, on the user's 可灵, MiniMax 海螺 or Vidu key.
  * `deepseek`: the director's text work only, on the user's DeepSeek key.
+ * `manifest:<id>`: videos only, on a service the operator added with a manifest, with the user's key.
  */
-export type Source = 'own' | 'account' | 'wan' | 'kling' | 'minimax' | 'vidu' | 'deepseek';
+export type Source =
+  'own' | 'account' | 'wan' | 'kling' | 'minimax' | 'vidu' | 'deepseek' | `manifest:${string}`;
+const MANIFEST = 'manifest:';
 /** The sources each capability can be paid from. */
 export const SOURCES: Record<Capability, readonly Source[]> = {
   image: ['own', 'account'],
@@ -24,6 +28,14 @@ export const SOURCES: Record<Capability, readonly Source[]> = {
 /** DeepSeek's chat model: fast, and the director's work here is text. */
 export const DEEPSEEK_MODEL = 'deepseek-chat';
 export const CAPABILITIES: Capability[] = ['image', 'video', 'director'];
+/** The sources a capability can use now, with the operator's video services. */
+export const sourcesOf = (capability: Capability): readonly Source[] =>
+  capability === 'video'
+    ? [...SOURCES.video, ...customVideos().map(video => `${MANIFEST}${video.id}` as const)]
+    : SOURCES[capability];
+/** The operator's video service a source names, if it names one. */
+export const customVideoOf = (source: Source) =>
+  source.startsWith(MANIFEST) ? findCustomVideo(source.slice(MANIFEST.length)) : null;
 export const capabilityLabel = (capability: Capability) =>
   ({
     image: msg('生成图片', 'Images'),
@@ -94,7 +106,10 @@ export function loadAccount() {
     if (saved && typeof saved === 'object')
       for (const capability of CAPABILITIES) {
         const value = (saved as Record<string, unknown>)[capability];
-        if (SOURCES[capability].includes(value as Source)) sources[capability] = value as Source;
+        // The operator's services are not known yet; one that has gone is reported when used.
+        const custom = capability === 'video' && /^manifest:[a-z0-9-]+$/.test(String(value));
+        if (custom || SOURCES[capability].includes(value as Source))
+          sources[capability] = value as Source;
       }
   } catch {
     /* Defaults: everything on the user's own key. */
@@ -319,6 +334,19 @@ function onVideoService(
  * the key is empty, so the call asks the user to connect, as with no key.
  */
 export function sourced(config: AIConfig, capability: Capability, images = false): AIConfig {
+  if (capability === 'video' && sources.video.startsWith(MANIFEST)) {
+    const id = sources.video.slice(MANIFEST.length);
+    const video = findCustomVideo(id);
+    // Found by its base URL; without one, the call says the service is gone.
+    return {
+      ...config,
+      provider: 'manifest',
+      baseUrl: video?.baseUrl ?? '',
+      transport: 'proxy',
+      key: customKeyValue(id),
+      videoModel: video?.defaultModel ?? '',
+    };
+  }
   if (capability === 'video' && sources.video === 'wan')
     return onVideoService(config, 'dashscope', wanKeyValue());
   if (capability === 'video' && sources.video === 'kling')

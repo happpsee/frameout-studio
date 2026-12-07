@@ -16,6 +16,7 @@ import {
   readTask,
   VIDEO_MANIFESTS,
 } from './manifest/manifest.ts';
+import { currentCatalog, customVideo, type Catalog } from './manifest/catalog.ts';
 import * as wan from './wan-video.ts';
 
 type Provider = ProviderId;
@@ -32,7 +33,13 @@ type ProviderPreset = {
   keyUrl: string;
 };
 type Transport = AIConfig['transport'];
-type ClientOptions = { fetchImpl?: typeof fetch; proxyPath?: string; timeoutMs?: number };
+type ClientOptions = {
+  fetchImpl?: typeof fetch;
+  proxyPath?: string;
+  timeoutMs?: number;
+  /** Where the operator's services are; the page's current catalog when left out. */
+  catalog?: Catalog;
+};
 type RequestOptions = { signal?: AbortSignal; raw?: boolean; timeout?: number };
 // Untrusted provider JSON; every field is checked where it is read.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -152,6 +159,18 @@ const PROVIDERS: Readonly<Record<Provider, Readonly<ProviderPreset>>> = Object.f
     note: 'AI 导演的文字工作（拆分镜、改写、剪辑助手），不看图。',
     keyUrl: PROVIDER_KEY_PAGES.deepseek,
   }),
+  // Videos only: a service the operator added with its own manifest, found by its base URL.
+  manifest: Object.freeze({
+    label: '自定义视频服务',
+    baseUrl: '',
+    defaultImageModel: '',
+    defaultVideoModel: '',
+    imageSizes: [],
+    videoDurations: ['5', '10'],
+    canVideo: true,
+    note: '服务端清单里加的视频服务，用它自己的 Key。',
+    keyUrl: '',
+  }),
 });
 
 class AIError extends Error {
@@ -247,7 +266,21 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
   const found: Readonly<ProviderPreset> | undefined = PROVIDERS[provider];
   if (!found) throw new AIError('不支持的供应商', { code: 'CONFIG_PROVIDER' });
   const preset = found;
-  const baseUrl = validateBaseUrl(config.baseUrl || preset.baseUrl);
+  const catalog = options.catalog ?? currentCatalog();
+  const custom = provider === 'manifest' ? customVideo(catalog, config.baseUrl) : null;
+  if (provider === 'manifest' && !custom)
+    throw new AIError('找不到这个自定义视频服务，请检查服务端的清单', { code: 'CONFIG_PROVIDER' });
+  // The operator's address for this provider (a gateway, or the official one) is trusted as set.
+  const trusted =
+    custom?.baseUrl ??
+    (Object.hasOwn(catalog.baseUrls, provider)
+      ? catalog.baseUrls[provider as keyof Catalog['baseUrls']]
+      : '');
+  const asked = String(config.baseUrl || trusted)
+    .trim()
+    .replace(/\/+$/, '');
+  const baseUrl =
+    trusted && (asked === trusted || asked === preset.baseUrl) ? trusted : validateBaseUrl(asked);
   // A 帧外账号 call always goes through FRAMEOUT's relay, which holds the provider key.
   const account = isAccountKey(config.key);
   const transport: Transport = account
@@ -255,7 +288,7 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
     : config.transport || (provider === 'compatible' ? 'direct' : 'proxy');
   if (transport !== 'direct' && transport !== 'proxy')
     throw new AIError('不支持的请求方式', { code: 'CONFIG_TRANSPORT' });
-  if (transport === 'proxy' && (provider === 'compatible' || baseUrl !== preset.baseUrl)) {
+  if (transport === 'proxy' && (provider === 'compatible' || baseUrl !== trusted)) {
     throw new AIError('后端转发仅支持官方地址；自定义接口请使用浏览器直连', {
       code: 'CONFIG_TRANSPORT',
     });
@@ -267,7 +300,7 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
   const fetchImpl = options.fetchImpl || globalThis.fetch;
   const proxyPath = options.proxyPath || RELAY_PATH;
   const imageModel = config.imageModel || preset.defaultImageModel;
-  const videoModel = config.videoModel || preset.defaultVideoModel;
+  const videoModel = config.videoModel || custom?.defaultModel || preset.defaultVideoModel;
   const imageSize = config.imageSize || preset.imageSizes[0];
   const videoRatio = config.videoRatio || '16:9';
   const duration = Number(config.duration || preset.videoDurations[0] || 5);
@@ -366,7 +399,7 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
         url = baseUrl + path;
         init.method = method;
         init.headers = {
-          Authorization: authorizationFor(provider, key),
+          Authorization: custom ? `${custom.authScheme} ${key}` : authorizationFor(provider, key),
           ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
           ...(provider === 'dashscope' && method === 'POST' ? wan.WAN_ASYNC_HEADER : {}),
         };
@@ -525,8 +558,9 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
     }
   }
 
-  /** The built-in manifest for this provider's videos, when it has one. */
-  const videoManifest = Object.hasOwn(VIDEO_MANIFESTS, provider) ? VIDEO_MANIFESTS[provider] : null;
+  /** The manifest for this provider's videos, built in or the operator's, when it has one. */
+  const videoManifest =
+    custom ?? (Object.hasOwn(VIDEO_MANIFESTS, provider) ? VIDEO_MANIFESTS[provider] : null);
 
   function videoResult(
     task: {

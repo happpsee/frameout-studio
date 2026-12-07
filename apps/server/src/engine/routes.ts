@@ -2,8 +2,8 @@
 // Desktop only. Never log a request body: it carries the API key.
 import fs from 'node:fs/promises';
 import express, { type Request, type RequestHandler, type Response } from 'express';
-import { OFFICIAL_BASE_URLS } from '@frameout/shared';
-import { apiKeyOf, failure, officialProvider, RelayError, send } from '../relay.ts';
+import type { Catalog } from '@frameout/shared';
+import { apiKeyOf, endpointOf, failure, RelayError, send } from '../relay.ts';
 import type { Engine, EngineEvent } from './engine.ts';
 import { resultPath, type ImageFile, type ImageRequest } from './execute-image.ts';
 import type { VideoRequest } from './execute-video.ts';
@@ -26,7 +26,7 @@ const ok = (res: Response, value: unknown) =>
   send(res, { status: 200, body: JSON.stringify(value) });
 const invalid = (message: string) => new RelayError(400, 'INVALID_REQUEST', message);
 
-function readImageRequest(value: unknown): ImageRequest {
+export function readImageRequest(value: unknown): ImageRequest {
   if (!isObject(value) || typeof value.prompt !== 'string' || typeof value.size !== 'string')
     throw invalid('生成参数不正确');
   const { prompt, size, references } = value;
@@ -36,7 +36,7 @@ function readImageRequest(value: unknown): ImageRequest {
   return { prompt, size, references };
 }
 
-function readVideoRequest(value: unknown): VideoRequest {
+export function readVideoRequest(value: unknown): VideoRequest {
   if (
     !isObject(value) ||
     typeof value.prompt !== 'string' ||
@@ -88,6 +88,7 @@ export function taskRoutes(
   engine: Engine,
   directory: string,
   ready: Promise<void>,
+  catalog: Catalog,
 ): express.Router {
   // Requests wait for it and report its failure; this only stops it crashing the process first.
   ready.catch(() => {});
@@ -102,7 +103,7 @@ export function taskRoutes(
     handle(async (req, res) => {
       const body: unknown = req.body;
       if (!isObject(body)) throw invalid('请求格式不正确');
-      const provider = officialProvider(body);
+      const { provider, base } = endpointOf(body, catalog);
       const apiKey = apiKeyOf(body);
       const { id, model, context } = body;
       const kind = body.kind === 'video' ? 'video' : 'image';
@@ -112,7 +113,7 @@ export function taskRoutes(
           id: typeof id === 'string' ? id : '',
           kind,
           provider,
-          baseUrl: OFFICIAL_BASE_URLS[provider],
+          baseUrl: base,
           model,
           request:
             kind === 'video' ? readVideoRequest(body.request) : readImageRequest(body.request),
@@ -129,9 +130,9 @@ export function taskRoutes(
     handle((req, res) => {
       const body: unknown = req.body;
       if (!isObject(body)) throw invalid('请求格式不正确');
-      const provider = officialProvider(body);
+      const { provider, base } = endpointOf(body, catalog);
       const apiKey = body.apiKey === null ? null : apiKeyOf(body);
-      engine.setKey(provider, OFFICIAL_BASE_URLS[provider], apiKey);
+      engine.setKey(provider, base, apiKey);
       ok(res, { ok: true });
     }),
   );

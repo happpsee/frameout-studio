@@ -9,9 +9,12 @@ import {
   writeStoredValue,
 } from '../../core/project/desktop-storage';
 export { PREFERENCES_KEY } from '../../core/project/desktop-storage';
-/** 阿里云百炼, 可灵, 海螺 and Vidu are chosen for videos, DeepSeek for the director, not as the main provider. */
+/**
+ * 阿里云百炼, 可灵, 海螺, Vidu and the operator's video services are chosen for videos, DeepSeek
+ * for the director, not as the main provider.
+ */
 export const providerIds: readonly Provider[] = PROVIDER_IDS.filter(
-  id => !['dashscope', 'deepseek', 'kling', 'minimax', 'vidu'].includes(id),
+  id => !['dashscope', 'deepseek', 'kling', 'minimax', 'vidu', 'manifest'].includes(id),
 );
 /**
  * Default for a new profile. Ark supports image and video generation. Saved choices take precedence.

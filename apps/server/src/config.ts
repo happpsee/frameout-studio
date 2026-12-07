@@ -1,7 +1,13 @@
 // Server configuration. Users' provider keys never come from here: only FRAMEOUT's own, in the
 // cloud, for calls paid from a 帧外账号.
 import path from 'node:path';
-import { OFFICIAL_BASE_URLS, type OfficialProvider } from '@frameout/shared';
+import {
+  officialCatalog,
+  OFFICIAL_BASE_URLS,
+  type Catalog,
+  type OfficialProvider,
+} from '@frameout/shared';
+import { catalogFromEnv } from './manifests.ts';
 
 export interface Settings {
   /** Desktop only: reject requests whose Host is not one of these (DNS rebinding). */
@@ -19,6 +25,8 @@ export interface Settings {
   agentToken: string | null;
   /** Cloud only: the 帧外账号 backend (FastAPI) and the secret it shares with this server. */
   accountApi: { url: string; token: string } | null;
+  /** The engine API (/api/v1): each token, and the caller it names. Empty, the API is off. */
+  apiTokens: Record<string, string>;
   /** Cloud only: FRAMEOUT's own provider keys, for calls paid from a 帧外账号. */
   platformKeys: Partial<Record<OfficialProvider, string>>;
   /** On the user's computer: the FRAMEOUT cloud that 帧外账号 requests are forwarded to. */
@@ -27,6 +35,12 @@ export interface Settings {
   sweepHolds: boolean;
   /** What a 帧外账号 call costs over the provider's price: 1.2 is 20% more. */
   markup: number;
+  /** The operator's gateways and video services. Set only from the environment, never by a page. */
+  catalog: Catalog;
+  /** Where the operator's video manifests are (FRAMEOUT_MANIFESTS_DIR). */
+  manifestsDirectory: string | null;
+  /** Desktop only, where the user runs the server: the page may add a manifest to the folder. */
+  importManifests: boolean;
 }
 
 // apps/server/{src,dist} → apps/web/dist
@@ -42,15 +56,23 @@ export function createSettings(overrides: Partial<Settings> = {}): Settings {
     tasksDirectory: null,
     agentToken: null,
     accountApi: null,
+    apiTokens: {},
     platformKeys: {},
     cloudUrl: null,
     markup: 1,
     sweepHolds: false,
+    catalog: officialCatalog(),
+    manifestsDirectory: null,
+    importManifests: false,
     ...overrides,
   };
 }
 
-export function settingsFromEnv(env: NodeJS.ProcessEnv = process.env): Settings {
+/** `desktop`: the app's own server, where a wrong manifest file is skipped rather than fatal. */
+export function settingsFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+  { desktop = false } = {},
+): Settings {
   return createSettings({
     ...(env.FRAMEOUT_FRONTEND_DIST && { frontendDist: path.resolve(env.FRAMEOUT_FRONTEND_DIST) }),
     ...(env.FRAMEOUT_TASKS_DIR && { tasksDirectory: path.resolve(env.FRAMEOUT_TASKS_DIR) }),
@@ -59,6 +81,7 @@ export function settingsFromEnv(env: NodeJS.ProcessEnv = process.env): Settings 
       env.FRAMEOUT_INTERNAL_TOKEN && {
         accountApi: { url: env.FRAMEOUT_ACCOUNT_API_URL, token: env.FRAMEOUT_INTERNAL_TOKEN },
       }),
+    apiTokens: readApiTokens(env.FRAMEOUT_API_TOKENS),
     // FRAMEOUT_PLATFORM_ARK_KEY, FRAMEOUT_PLATFORM_KLING_KEY and so on, one per official provider.
     platformKeys: Object.fromEntries(
       Object.keys(OFFICIAL_BASE_URLS).flatMap(provider => {
@@ -69,5 +92,22 @@ export function settingsFromEnv(env: NodeJS.ProcessEnv = process.env): Settings 
     ...(env.FRAMEOUT_CLOUD_URL && { cloudUrl: env.FRAMEOUT_CLOUD_URL.replace(/\/+$/, '') }),
     sweepHolds: true,
     ...(Number(env.FRAMEOUT_MARKUP) >= 1 && { markup: Number(env.FRAMEOUT_MARKUP) }),
+    // FRAMEOUT_ARK_BASE_URL and so on, and every *.json in FRAMEOUT_MANIFESTS_DIR.
+    catalog: catalogFromEnv(env, desktop),
+    ...(env.FRAMEOUT_MANIFESTS_DIR && {
+      manifestsDirectory: path.resolve(env.FRAMEOUT_MANIFESTS_DIR),
+    }),
   });
+}
+
+/** `name:token,name:token`. A token shorter than 24 characters is too easy to guess and is refused. */
+export function readApiTokens(value = ''): Record<string, string> {
+  const tokens: Record<string, string> = {};
+  for (const pair of value.split(',').filter(Boolean)) {
+    const [name, token] = pair.split(':').map(part => part.trim());
+    if (!name || !token || token.length < 24)
+      throw new Error(`FRAMEOUT_API_TOKENS: "${name}" 需要写成 名字:令牌，令牌至少 24 位`);
+    tokens[token] = name;
+  }
+  return tokens;
 }

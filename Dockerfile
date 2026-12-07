@@ -21,6 +21,11 @@ ENV NODE_ENV=production \
     PORT=8000 \
     FRAMEOUT_FRONTEND_DIST=/app/frontend/dist
 WORKDIR /app
+# ffmpeg renders films for the engine API; the CJK fonts draw burned-in subtitles.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg fonts-noto-cjk \
+ && rm -rf /var/lib/apt/lists/* \
+ && mkdir -p /data/tasks && chown -R 10001:10001 /data
 COPY --from=build --chown=10001:10001 /build/apps/server/dist/index.cjs ./server/index.cjs
 COPY --from=build --chown=10001:10001 /build/apps/web/dist ./frontend/dist
 USER 10001:10001

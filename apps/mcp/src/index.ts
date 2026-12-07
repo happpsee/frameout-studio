@@ -7,6 +7,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { AppError, call, upload } from './app-client.ts';
 import { registerProjectTools } from './project-tools.ts';
+import { engineApiFromEnv, registerEngineTools } from './engine-tools.ts';
 
 const MEDIA_TYPES: Record<string, string> = {
   '.png': 'image/png',
@@ -237,6 +238,15 @@ ${SPEND}`,
 );
 
 registerProjectTools(server, safely);
+// With a FRAMEOUT server configured, the engine API's tools too.
+const engineApi = engineApiFromEnv();
+if (engineApi)
+  registerEngineTools(
+    server,
+    safely,
+    engineApi,
+    file => MEDIA_TYPES[path.extname(file).toLowerCase()],
+  );
 
 const RUNNING = new Set(['submitting', 'queued', 'running']);
 

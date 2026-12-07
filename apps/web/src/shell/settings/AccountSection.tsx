@@ -9,6 +9,7 @@ import {
   accountVideoLabel,
   CAPABILITIES,
   capabilityLabel,
+  customVideoOf,
   login,
   logout,
   oidcConfig,
@@ -17,14 +18,33 @@ import {
   register,
   setAccountVideo,
   setSource,
-  SOURCES,
+  sourcesOf,
   startOidc,
   subscribeAccount,
+  type Source,
 } from './account';
+import CustomVideoImport from './CustomVideoImport';
+import { isDesktop } from '../../platform';
 import { canRememberKeys } from './secrets';
 import ServiceKey from './ServiceKey';
 import TopUp from './TopUp';
 import './account.css';
+
+const sourceLabel = (source: Source) =>
+  customVideoOf(source)?.label ??
+  (
+    {
+      own: msg('自己的 Key', 'My key'),
+      account: msg('帧外账号', 'Account'),
+      wan: msg('阿里云万相', 'Alibaba Wan'),
+      kling: msg('可灵', 'Kling'),
+      minimax: msg('海螺', 'Hailuo'),
+      vidu: 'Vidu',
+      deepseek: 'DeepSeek',
+    } as Record<string, string>
+  )[source] ??
+  // An operator's service the server no longer has.
+  msg('已移除的服务', 'Removed service');
 
 export function SignIn() {
   const [email, setEmail] = useState('');
@@ -119,6 +139,7 @@ export default function AccountSection() {
     subscribeAccount,
     accountSnapshot,
   );
+  const customVideo = customVideoOf(sources.video);
   return (
     <section className="fo-account" aria-labelledby="fo-account-heading">
       <header>
@@ -155,7 +176,7 @@ export default function AccountSection() {
           <li key={capability}>
             <span>{capabilityLabel(capability)}</span>
             <div role="radiogroup" aria-label={capabilityLabel(capability)}>
-              {SOURCES[capability].map(source => (
+              {sourcesOf(capability).map(source => (
                 <button
                   key={source}
                   type="button"
@@ -163,19 +184,7 @@ export default function AccountSection() {
                   aria-checked={sources[capability] === source}
                   onClick={() => setSource(capability, source)}
                 >
-                  {source === 'own'
-                    ? msg('自己的 Key', 'My key')
-                    : source === 'account'
-                      ? msg('帧外账号', 'Account')
-                      : source === 'wan'
-                        ? msg('阿里云万相', 'Alibaba Wan')
-                        : source === 'kling'
-                          ? msg('可灵', 'Kling')
-                          : source === 'minimax'
-                            ? msg('海螺', 'Hailuo')
-                            : source === 'vidu'
-                              ? 'Vidu'
-                              : 'DeepSeek'}
+                  {sourceLabel(source)}
                 </button>
               ))}
             </div>
@@ -207,6 +216,8 @@ export default function AccountSection() {
       {sources.video === 'kling' && <ServiceKey service="kling" />}
       {sources.video === 'minimax' && <ServiceKey service="minimax" />}
       {sources.video === 'vidu' && <ServiceKey service="vidu" />}
+      {customVideo && <ServiceKey key={customVideo.id} service={customVideo} />}
+      {isDesktop() && <CustomVideoImport onImported={id => setSource('video', `manifest:${id}`)} />}
       {sources.director === 'deepseek' && <ServiceKey service="deepseek" />}
       <small>
         {msg(

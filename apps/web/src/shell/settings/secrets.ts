@@ -1,4 +1,4 @@
-import { SECRET_IDS, type SecretId } from '@frameout/shared';
+import { isSecretId, type SecretId } from '@frameout/shared';
 import { desktopBridge } from '../../platform';
 
 // Desktop only: API keys the user opted to remember, decrypted by the main process.
@@ -15,10 +15,8 @@ export async function loadRememberedKeys(): Promise<void> {
     available = await secrets.available();
     if (!available) return;
     const keys = await secrets.read();
-    for (const id of SECRET_IDS) {
-      const key = keys[id];
-      if (typeof key === 'string' && key) remembered.set(id, key);
-    }
+    for (const [id, key] of Object.entries(keys))
+      if (isSecretId(id) && typeof key === 'string' && key) remembered.set(id, key);
   } catch {
     available = false;
     remembered.clear();
