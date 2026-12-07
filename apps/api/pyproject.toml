@@ -5,8 +5,10 @@ description = "帧外后端：账号、项目、Key 保险箱、任务与用量�
 requires-python = ">=3.12"
 dependencies = [
   "fastapi>=0.115",
+  "python-alipay-sdk>=3.4",
   "sqlalchemy>=2.0",
   "uvicorn>=0.34",
+  "wechatpayv3>=2.0",
 ]
 
 [build-system]
@@ -30,3 +32,8 @@ files = ["src", "tests", "scripts"]
 
 [tool.ruff]
 line-length = 100
+
+# The payment SDKs ship no type hints.
+[[tool.mypy.overrides]]
+module = ["wechatpayv3", "alipay"]
+ignore_missing_imports = true

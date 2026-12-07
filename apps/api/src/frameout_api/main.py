@@ -15,6 +15,9 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from .library_routes import library_routes
+from .orders import Orders
+from .payment_routes import payment_routes
+from .payments import Channel, channels_from_env
 from .store import Store, StoreError, User
 from .team_library import TeamLibrary
 from .team_routes import team_routes
@@ -83,6 +86,7 @@ def create_app(
     database_url: str | None = None,
     internal_token: str | None = None,
     media_dir: Path | None = None,
+    channels: dict[str, Channel] | None = None,
 ) -> FastAPI:
     store = Store(
         database_url or os.environ.get("FRAMEOUT_DATABASE_URL", "sqlite:///./frameout.db")
@@ -113,6 +117,15 @@ def create_app(
     media = media_dir or Path(os.environ.get("FRAMEOUT_MEDIA_DIR", "./team-media"))
     app.include_router(
         library_routes(TeamLibrary(store.session, media), signed_in), dependencies=[Internal]
+    )
+    app.include_router(
+        payment_routes(
+            store,
+            Orders(store.session),
+            channels if channels is not None else channels_from_env(),
+            signed_in,
+        ),
+        dependencies=[Internal],
     )
     Me = Annotated[tuple[User, str], Depends(signed_in)]
 

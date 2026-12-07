@@ -110,7 +110,8 @@
   border: 0;
   border-radius: 999px;
 }
-.fo-account-sources [role='radio'][aria-checked='true'] {
+.fo-account-sources [role='radio'][aria-checked='true'],
+.fo-topup [role='radio'][aria-checked='true'] {
   color: var(--fo-text-1);
   background: var(--fo-hover);
 }
@@ -152,4 +153,30 @@
   background: var(--fo-card);
   border: 1px solid var(--fo-line);
   border-radius: var(--fo-radius-m);
+}
+/* 充值: amounts and channels, then the code to scan. */
+.fo-topup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fo-topup [role='radiogroup'] {
+  display: flex;
+  gap: 6px;
+}
+.fo-topup-pay {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fo-t-sm);
+}
+.fo-topup-pay svg {
+  background: #fff;
+  border-radius: var(--fo-radius-m);
+}
+.fo-topup-pay small,
+.fo-topup-off {
+  font-size: var(--fo-t-xs);
+  color: var(--fo-text-faint);
 }

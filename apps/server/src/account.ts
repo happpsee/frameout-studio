@@ -53,13 +53,19 @@ const BACKEND: Record<string, { method: string; path: string }> = {
   'POST /logout': { method: 'DELETE', path: '/sessions' },
   'GET /me': { method: 'GET', path: '/me' },
   'GET /entries': { method: 'GET', path: '/me/entries' },
+  'GET /payment-channels': { method: 'GET', path: '/payments/channels' },
+  'POST /orders': { method: 'POST', path: '/me/orders' },
 };
 
 /** Team routes keep their method and path; each part of the path is a plain id. */
 const TEAM_PATH = /^\/teams(\/[\w-]{1,64}){0,4}$/;
 const TEAM_METHODS = new Set(['GET', 'POST', 'PATCH', 'DELETE']);
+/** A top-up order the page waits on, by the order number the backend gave. */
+const ORDER_PATH = /^\/orders\/(FO\w{1,30})$/;
 function backendRoute(method: string, path: string) {
   if (TEAM_PATH.test(path) && TEAM_METHODS.has(method)) return { method, path };
+  const order = ORDER_PATH.exec(path);
+  if (order && method === 'GET') return { method, path: `/me/orders/${order[1]}` };
   return BACKEND[`${method} ${path}`];
 }
 const hasBody = (method: string, path: string) =>

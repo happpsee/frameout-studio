@@ -20,6 +20,7 @@ import {
 } from './account';
 import { canRememberKeys } from './secrets';
 import ServiceKey from './ServiceKey';
+import TopUp from './TopUp';
 import './account.css';
 
 export function SignIn() {
@@ -123,6 +124,7 @@ export default function AccountSection() {
       ) : (
         <SignIn />
       )}
+      {signedIn && view && <TopUp />}
       <ul
         className="fo-account-sources"
         aria-label={msg('每项能力用什么付费', 'How each capability is paid')}
