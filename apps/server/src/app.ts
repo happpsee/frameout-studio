@@ -14,6 +14,7 @@ import { ACCOUNT_PATH, accountRelay, accountRoutes, backend } from './account.ts
 import { startHoldSweeper } from './video-holds.ts';
 import { PAY_NOTIFY_PATH, payNotifyRoutes, startPaymentReconciler } from './payments.ts';
 import { VOICE_PATH, voiceRoutes } from './voice.ts';
+import { OIDC_PATH, oidcRoutes } from './oidc.ts';
 import { providerRoutes } from './manifests.ts';
 import { PUBLIC_API_PATH, publicApiRoutes } from './public-api.ts';
 import { objectStoreFromEnv, type ObjectStore } from './object-store.ts';
@@ -67,6 +68,7 @@ export function createApp(
         : await relay(req.body, settings, fetchImpl),
     );
   });
+  app.use(OIDC_PATH, oidcRoutes(settings, fetchImpl));
   app.use(PROVIDERS_PATH, providerRoutes(settings));
   app.use(ACCOUNT_PATH, accountRoutes(settings, fetchImpl));
   app.use(PAY_NOTIFY_PATH, payNotifyRoutes(settings, fetchImpl));

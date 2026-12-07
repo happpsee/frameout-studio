@@ -4,8 +4,12 @@ version = "2.0.0"
 description = "帧外后端：账号、项目、Key 保险箱、任务与用量。只供 BFF 在内网调用。"
 requires-python = ">=3.12"
 dependencies = [
+  "authlib>=1.9.11",
   "fastapi>=0.115",
+  "joserfc>=1.8.0",
+  "psycopg[binary]>=3.3.9",
   "python-alipay-sdk>=3.4",
+  "requests>=2.34.2",
   "sqlalchemy>=2.0",
   "uvicorn>=0.34",
   "wechatpayv3>=2.0",
@@ -21,6 +25,7 @@ dev = [
   "mypy>=1.13",
   "pytest>=8",
   "ruff>=0.8",
+  "types-requests>=2.33.0.20261030",
 ]
 
 [tool.pytest.ini_options]
@@ -33,7 +38,7 @@ files = ["src", "tests", "scripts"]
 [tool.ruff]
 line-length = 100
 
-# The payment SDKs ship no type hints.
+# The payment SDKs and Authlib ship no type hints.
 [[tool.mypy.overrides]]
-module = ["wechatpayv3", "alipay"]
+module = ["wechatpayv3", "alipay", "authlib.*"]
 ignore_missing_imports = true

@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from .library_routes import library_routes
+from .oidc import Oidc, oidc_from_env, oidc_routes
 from .orders import Orders
 from .payment_routes import payment_routes
 from .payments import Channel, channels_from_env
@@ -87,6 +88,7 @@ def create_app(
     internal_token: str | None = None,
     media_dir: Path | None = None,
     channels: dict[str, Channel] | None = None,
+    oidc: Oidc | None = None,
 ) -> FastAPI:
     store = Store(
         database_url or os.environ.get("FRAMEOUT_DATABASE_URL", "sqlite:///./frameout.db")
@@ -132,12 +134,26 @@ def create_app(
     def account(user: User) -> Account:
         return Account(id=user.id, email=user.email, balance_fen=store.balance(user.id))
 
+    if oidc is None and (found := oidc_from_env()):
+        oidc = Oidc(found)
+    app.include_router(
+        oidc_routes(
+            store,
+            oidc,
+            lambda user, token: Signed(account=account(user), token=token).model_dump(),
+            teams.join_invited,
+        ),
+        dependencies=[Internal],
+    )
+
     @app.get("/health")
     def health() -> Health:
         return Health(status="ok")
 
     @app.post("/accounts", status_code=201, dependencies=[Internal])
     def register(body: Credentials) -> Signed:
+        if oidc and oidc.settings.only:
+            raise StoreError(403, "OIDC_ONLY", "这台帧外只能用企业账号登录")
         user, token = store.register(body.email, body.password)
         teams.join_invited(user)
         return Signed(account=account(user), token=token)

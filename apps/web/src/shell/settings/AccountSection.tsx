@@ -1,6 +1,6 @@
 // 帧外账号 in API 设置: sign in (or up), see the balance, and choose for each capability whether
 // it is paid with the user's own key or from the account. Choices apply at once.
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { formatYuan } from '../../core/generation/pricing';
 import { msg } from '../../i18n';
 import {
@@ -12,11 +12,14 @@ import {
   customVideoOf,
   login,
   logout,
+  oidcConfig,
+  type OidcConfig,
   refreshAccount,
   register,
   setAccountVideo,
   setSource,
   sourcesOf,
+  startOidc,
   subscribeAccount,
   type Source,
 } from './account';
@@ -49,6 +52,15 @@ export function SignIn() {
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const { problem } = useSyncExternalStore(subscribeAccount, accountSnapshot);
+  const [oidc, setOidc] = useState<OidcConfig | null>(null);
+  useEffect(() => {
+    let live = true;
+    void oidcConfig().then(found => live && setOidc(found));
+    return () => {
+      live = false;
+    };
+  }, []);
   const ready = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()) && password.length >= 8;
   const go = (action: typeof login) => {
     setBusy(true);
@@ -70,6 +82,14 @@ export function SignIn() {
         }
       }}
     >
+      {oidc?.enabled && (
+        <div className="fo-account-actions">
+          <button type="button" className="is-primary" onClick={startOidc}>
+            {msg('用企业账号登录', 'Sign in with company account')}
+            {oidc.name && msg(`（${oidc.name}）`, ` (${oidc.name})`)}
+          </button>
+        </div>
+      )}
       <label>
         <span>{msg('邮箱', 'Email')}</span>
         <input
@@ -97,17 +117,19 @@ export function SignIn() {
       <div className="fo-account-actions">
         <button
           type="button"
-          className="is-primary"
+          className={oidc?.enabled ? undefined : 'is-primary'}
           disabled={!ready || busy}
           onClick={() => go(login)}
         >
           {busy ? msg('请稍候…', 'Please wait…') : msg('登录', 'Sign in')}
         </button>
-        <button type="button" disabled={!ready || busy} onClick={() => go(register)}>
-          {msg('注册新账号', 'Create an account')}
-        </button>
+        {!oidc?.only && (
+          <button type="button" disabled={!ready || busy} onClick={() => go(register)}>
+            {msg('注册新账号', 'Create an account')}
+          </button>
+        )}
       </div>
-      {error && <small role="alert">{error}</small>}
+      {(error || problem) && <small role="alert">{error || problem}</small>}
     </div>
   );
 }

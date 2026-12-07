@@ -9,6 +9,36 @@ services:
     init: true
     environment:
       FRAMEOUT_FRONTEND_DIST: /app/frontend/dist
+      FRAMEOUT_ACCOUNT_API_URL: http://api:8001
+      FRAMEOUT_INTERNAL_TOKEN: "${FRAMEOUT_INTERNAL_TOKEN:?Set FRAMEOUT_INTERNAL_TOKEN in deploy/.env}"
+      # Engine API (/api/v1): tasks, uploads and films live in the app_data volume.
+      FRAMEOUT_TASKS_DIR: /data/tasks
+      FRAMEOUT_API_TOKENS: "${FRAMEOUT_API_TOKENS:-}"
+      FRAMEOUT_PLATFORM_ARK_KEY: "${FRAMEOUT_PLATFORM_ARK_KEY:-}"
+      FRAMEOUT_PLATFORM_DASHSCOPE_KEY: "${FRAMEOUT_PLATFORM_DASHSCOPE_KEY:-}"
+      FRAMEOUT_PLATFORM_KLING_KEY: "${FRAMEOUT_PLATFORM_KLING_KEY:-}"
+      FRAMEOUT_PLATFORM_MINIMAX_KEY: "${FRAMEOUT_PLATFORM_MINIMAX_KEY:-}"
+      FRAMEOUT_PLATFORM_VIDU_KEY: "${FRAMEOUT_PLATFORM_VIDU_KEY:-}"
+      FRAMEOUT_PLATFORM_OPENAI_KEY: "${FRAMEOUT_PLATFORM_OPENAI_KEY:-}"
+      # Model gateway: e.g. FRAMEOUT_ARK_BASE_URL=https://gateway.corp/ark/v3
+      FRAMEOUT_ARK_BASE_URL: "${FRAMEOUT_ARK_BASE_URL:-}"
+      FRAMEOUT_DASHSCOPE_BASE_URL: "${FRAMEOUT_DASHSCOPE_BASE_URL:-}"
+      FRAMEOUT_KLING_BASE_URL: "${FRAMEOUT_KLING_BASE_URL:-}"
+      FRAMEOUT_MINIMAX_BASE_URL: "${FRAMEOUT_MINIMAX_BASE_URL:-}"
+      FRAMEOUT_VIDU_BASE_URL: "${FRAMEOUT_VIDU_BASE_URL:-}"
+      FRAMEOUT_OPENAI_BASE_URL: "${FRAMEOUT_OPENAI_BASE_URL:-}"
+      FRAMEOUT_DEEPSEEK_BASE_URL: "${FRAMEOUT_DEEPSEEK_BASE_URL:-}"
+      # S3-compatible storage for results; empty bucket keeps them on the volume only.
+      FRAMEOUT_S3_BUCKET: "${FRAMEOUT_S3_BUCKET:-}"
+      FRAMEOUT_S3_ENDPOINT: "${FRAMEOUT_S3_ENDPOINT:-}"
+      FRAMEOUT_S3_REGION: "${FRAMEOUT_S3_REGION:-}"
+      FRAMEOUT_S3_ACCESS_KEY_ID: "${FRAMEOUT_S3_ACCESS_KEY_ID:-}"
+      FRAMEOUT_S3_SECRET_ACCESS_KEY: "${FRAMEOUT_S3_SECRET_ACCESS_KEY:-}"
+    volumes:
+      - app_data:/data
+    depends_on:
+      api:
+        condition: service_healthy
     expose:
       - "8000"
     read_only: true
@@ -16,6 +46,55 @@ services:
       - /tmp:size=64m
     cap_drop:
       - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  # Accounts, teams and sign-in. Reached only by app over the compose network.
+  api:
+    image: frameout-api:${FRAMEOUT_IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    init: true
+    environment:
+      FRAMEOUT_DATABASE_URL: "postgresql+psycopg://frameout:${FRAMEOUT_DB_PASSWORD:?Set FRAMEOUT_DB_PASSWORD in deploy/.env}@db:5432/frameout"
+      FRAMEOUT_INTERNAL_TOKEN: "${FRAMEOUT_INTERNAL_TOKEN:?Set FRAMEOUT_INTERNAL_TOKEN in deploy/.env}"
+      FRAMEOUT_PUBLIC_URL: "https://${FRAMEOUT_DOMAIN:?Set FRAMEOUT_DOMAIN in deploy/.env}"
+      FRAMEOUT_OIDC_ISSUER: "${FRAMEOUT_OIDC_ISSUER:-}"
+      FRAMEOUT_OIDC_CLIENT_ID: "${FRAMEOUT_OIDC_CLIENT_ID:-}"
+      FRAMEOUT_OIDC_CLIENT_SECRET: "${FRAMEOUT_OIDC_CLIENT_SECRET:-}"
+      FRAMEOUT_OIDC_NAME: "${FRAMEOUT_OIDC_NAME:-}"
+      FRAMEOUT_OIDC_ONLY: "${FRAMEOUT_OIDC_ONLY:-}"
+    depends_on:
+      db:
+        condition: service_healthy
+    expose:
+      - "8001"
+    volumes:
+      - media:/data/media
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: frameout
+      POSTGRES_DB: frameout
+      POSTGRES_PASSWORD: "${FRAMEOUT_DB_PASSWORD:?Set FRAMEOUT_DB_PASSWORD in deploy/.env}"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U frameout -d frameout"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - db_data:/var/lib/postgresql/data
     security_opt:
       - no-new-privileges:true
 
@@ -36,5 +115,8 @@ services:
       - caddy_config:/config
 
 volumes:
+  app_data:
+  db_data:
+  media:
   caddy_data:
   caddy_config:

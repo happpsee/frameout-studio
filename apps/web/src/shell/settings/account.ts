@@ -78,15 +78,18 @@ let viduKey = '';
 let view: AccountView | null = null;
 let sources: Record<Capability, Source> = { image: 'own', video: 'own', director: 'own' };
 let accountVideo: AccountVideoService = 'ark';
+/** Why the last 企业账号 sign-in did not work, shown by the sign-in form. */
+let problem = '';
 let snapshot: {
   view: AccountView | null;
   sources: Record<Capability, Source>;
   accountVideo: AccountVideoService;
   signedIn: boolean;
-} = { view, sources, accountVideo, signedIn: false };
+  problem: string;
+} = { view, sources, accountVideo, signedIn: false, problem };
 const listeners = new Set<() => void>();
 function changed() {
-  snapshot = { view, sources, accountVideo, signedIn: Boolean(token) };
+  snapshot = { view, sources, accountVideo, signedIn: Boolean(token), problem };
   listeners.forEach(listener => listener());
 }
 
@@ -116,8 +119,55 @@ export function loadAccount() {
     accountVideo = service as AccountVideoService;
   token ||= rememberedKey('frameout-account');
   changed();
+  if (backFromOidc()) return;
   if (token) void refreshAccount();
 }
+
+/** Back from the company's identity provider: picks up the sign-in and cleans the address. */
+function backFromOidc() {
+  const url = new URL(window.location.href);
+  const back = url.searchParams.get('signin');
+  if (back !== 'oidc' && back !== 'oidc-failed') return false;
+  url.searchParams.delete('signin');
+  window.history.replaceState(window.history.state, '', url);
+  const failed = msg(
+    '企业账号登录没有成功，请重试或联系管理员',
+    'Company sign-in did not work. Try again or ask your administrator',
+  );
+  if (back === 'oidc-failed') {
+    problem = failed;
+    changed();
+    return true;
+  }
+  // The server hands the sign-in over in a one-minute cookie, so this request sends cookies.
+  void fetch(ACCOUNT_PATH + '/oidc/finish', { method: 'POST', credentials: 'same-origin' })
+    .then(async response => {
+      if (!response.ok) throw new Error(failed);
+      await adopt((await response.json()) as Signed, true);
+    })
+    .catch(() => {
+      problem = failed;
+      changed();
+    });
+  return true;
+}
+
+export interface OidcConfig {
+  enabled: boolean;
+  name: string;
+  /** Sign-up with email and password is off: only the company account. */
+  only: boolean;
+}
+let oidcConfigLoad: Promise<OidcConfig> | null = null;
+/** Whether this server signs in with a company account; asked once. */
+export function oidcConfig(): Promise<OidcConfig> {
+  const off: OidcConfig = { enabled: false, name: '', only: false };
+  oidcConfigLoad ??= fetch(ACCOUNT_PATH + '/oidc/config', { credentials: 'omit' })
+    .then(response => (response.ok ? (response.json() as Promise<OidcConfig>) : off))
+    .catch(() => off);
+  return oidcConfigLoad;
+}
+export const startOidc = () => window.location.assign(ACCOUNT_PATH + '/oidc/start');
 
 /** A request to the 帧外账号 service as the signed-in user. */
 export async function accountCall<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -170,8 +220,13 @@ async function signIn(
     method: 'POST',
     body: JSON.stringify({ email, password }),
   });
+  await adopt(signed, remember);
+}
+
+async function adopt(signed: Signed, remember: boolean) {
   token = signed.token;
   view = { email: signed.account.email, balanceFen: signed.account.balance_fen };
+  problem = '';
   if (remember && canRememberKeys()) await rememberKey('frameout-account', token);
   changed();
 }
@@ -343,5 +398,6 @@ export function resetAccountForTests() {
   view = null;
   sources = { image: 'own', video: 'own', director: 'own' };
   accountVideo = 'ark';
+  problem = '';
   changed();
 }
