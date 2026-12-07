@@ -20,6 +20,7 @@ export { MAX_MEDIA_BYTES, MEDIA_HEADER_MAX_BYTES } from './limits.ts';
 export {
   isProviderId,
   isSecretId,
+  manifestSecretId,
   SECRET_IDS,
   SERVICE_KEY_IDS,
   OFFICIAL_BASE_URLS,
@@ -34,6 +35,7 @@ export {
 export {
   ACCOUNT_KEY_PREFIX,
   isAccountKey,
+  PROVIDERS_PATH,
   RELAY_PATH,
   type ApiErrorBody,
   type RelayEnvelope,
@@ -47,6 +49,17 @@ export {
   readTask,
   routeOf,
   VIDEO_MANIFESTS,
+  type CustomVideoManifest,
+  type VideoCalls,
   type VideoManifest,
 } from './manifest/manifest.ts';
+export {
+  currentCatalog,
+  customVideo,
+  officialCatalog,
+  operatorUrl,
+  setCatalog,
+  type Catalog,
+} from './manifest/catalog.ts';
+export { ManifestError, parseVideoManifest } from './manifest/custom.ts';
 export { WAN_ASYNC_HEADER, WAN_SUBMIT_PATH } from './wan-video.ts';

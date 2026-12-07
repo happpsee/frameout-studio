@@ -1,5 +1,5 @@
-// A key for one capability's own service: 阿里云百炼, 可灵 or Vidu when videos are made there, DeepSeek
-// when the director's text work goes there.
+// A key for one capability's own service: 阿里云百炼, 可灵, Vidu or a service the operator added
+// when videos are made there, DeepSeek when the director's text work goes there.
 import { useState } from 'react';
 import { PROVIDER_KEY_PAGES } from '@frameout/shared';
 import { msg } from '../../i18n';
@@ -16,6 +16,8 @@ import {
   wanKeyValue,
 } from './account';
 import { canRememberKeys } from './secrets';
+import { customKeyValue, saveCustomKey } from './custom-videos';
+import type { CustomVideoManifest } from '@frameout/shared';
 
 const SERVICES = {
   wan: {
@@ -80,8 +82,28 @@ const SERVICES = {
   },
 };
 
-export default function ServiceKey({ service }: { service: keyof typeof SERVICES }) {
-  const own = SERVICES[service];
+type Service = Omit<(typeof SERVICES)[keyof typeof SERVICES], 'page'> & { page: string };
+
+/** The operator's video service: no console of its own to link to. */
+const customService = (video: CustomVideoManifest): Service => ({
+  value: () => customKeyValue(video.id),
+  save: (key, remember) => saveCustomKey(video.id, key, remember),
+  page: '',
+  about: () =>
+    msg(
+      `「${video.label}」是服务端添加的视频服务，用模型 ${video.defaultModel}。填上这个服务的 Key。`,
+      `"${video.label}" is a video service added on the server, using model ${video.defaultModel}. Enter its key.`,
+    ),
+  console: () => '',
+  label: () => msg(`${video.label} 的 Key`, `${video.label} key`),
+});
+
+export default function ServiceKey({
+  service,
+}: {
+  service: keyof typeof SERVICES | CustomVideoManifest;
+}) {
+  const own = typeof service === 'string' ? SERVICES[service] : customService(service);
   const [key, setKey] = useState(own.value);
   const [remember, setRemember] = useState(true);
   const [saved, setSaved] = useState(false);
@@ -99,9 +121,11 @@ export default function ServiceKey({ service }: { service: keyof typeof SERVICES
     >
       <span>
         {own.about()}{' '}
-        <a href={own.page} target="_blank" rel="noreferrer">
-          {own.console()}
-        </a>
+        {own.page && (
+          <a href={own.page} target="_blank" rel="noreferrer">
+            {own.console()}
+          </a>
+        )}
       </span>
       <label>
         <span>{own.label()}</span>

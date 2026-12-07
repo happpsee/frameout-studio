@@ -26,3 +26,6 @@ export interface ApiErrorBody {
 }
 
 export const RELAY_PATH = '/api/ai';
+
+/** GET: the operator's gateways and video services (a Catalog). */
+export const PROVIDERS_PATH = '/api/providers';

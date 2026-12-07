@@ -3,7 +3,7 @@
 // Which failures may be retried: docs/architecture/retry-and-concurrency.md §3.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { AIError, createClient, MAX_MEDIA_BYTES } from '@frameout/shared';
+import { AIError, createClient, MAX_MEDIA_BYTES, type Catalog } from '@frameout/shared';
 import {
   download,
   notCarriedOut,
@@ -40,6 +40,8 @@ export interface VideoExecutorOptions {
   fetchImpl?: (url: string, init: RequestInit) => Promise<Response>;
   /** The FRAMEOUT cloud's relay, for tasks paid from a 帧外账号 (whose key is the sign-in). */
   accountRelayUrl?: string;
+  /** The operator's gateways and video services. */
+  catalog?: Catalog;
 }
 
 const VIDEO_MIME = /^video\/(?:mp4|webm|quicktime)$/;
@@ -60,6 +62,7 @@ export function createVideoExecutor({
   maxWaitMs = 30 * 60 * 1000,
   fetchImpl = globalThis.fetch,
   accountRelayUrl,
+  catalog,
 }: VideoExecutorOptions): Execute {
   const fetcher = fetchImpl as typeof fetch;
   return async (task, { key, update }) => {
@@ -76,7 +79,12 @@ export function createVideoExecutor({
         resolution: request?.resolution,
         transport: 'direct',
       },
-      { fetchImpl: fetcher, timeoutMs, ...(accountRelayUrl && { proxyPath: accountRelayUrl }) },
+      {
+        fetchImpl: fetcher,
+        timeoutMs,
+        catalog,
+        ...(accountRelayUrl && { proxyPath: accountRelayUrl }),
+      },
     );
 
     // Submitting charges; it is retried only when the provider says it did not start.

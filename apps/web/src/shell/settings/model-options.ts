@@ -15,6 +15,7 @@ const PROVIDER_NAMES = {
   kling: 'Kling',
   minimax: 'MiniMax Hailuo',
   vidu: 'Vidu',
+  manifest: 'Custom video service',
 };
 export function providerLabel(provider: Provider) {
   return msg(PROVIDERS[provider].label, PROVIDER_NAMES[provider]);
@@ -72,6 +73,8 @@ const knownModels = (): Readonly<Record<Provider, Record<ModelKind, readonly Kno
     ],
   },
   deepseek: { image: [], video: [] },
+  // The operator's video service names its own model in its manifest.
+  manifest: { image: [], video: [] },
   kling: {
     image: [],
     video: [

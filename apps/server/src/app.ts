@@ -1,6 +1,6 @@
 import path from 'node:path';
 import express, { type ErrorRequestHandler, type RequestHandler, type Response } from 'express';
-import { RELAY_PATH } from '@frameout/shared';
+import { PROVIDERS_PATH, RELAY_PATH } from '@frameout/shared';
 import type { Settings } from './config.ts';
 import { Engine } from './engine/engine.ts';
 import { createImageExecutor } from './engine/execute-image.ts';
@@ -14,6 +14,7 @@ import { ACCOUNT_PATH, accountRelay, accountRoutes, backend } from './account.ts
 import { startHoldSweeper } from './video-holds.ts';
 import { PAY_NOTIFY_PATH, payNotifyRoutes, startPaymentReconciler } from './payments.ts';
 import { VOICE_PATH, voiceRoutes } from './voice.ts';
+import { providerRoutes } from './manifests.ts';
 
 // The page is small and names the current build's files, so it is always revalidated.
 const HTML_HEADERS = { 'cache-control': 'no-cache' };
@@ -62,6 +63,7 @@ export function createApp(
         : await relay(req.body, settings, fetchImpl),
     );
   });
+  app.use(PROVIDERS_PATH, providerRoutes(settings));
   app.use(ACCOUNT_PATH, accountRoutes(settings, fetchImpl));
   app.use(PAY_NOTIFY_PATH, payNotifyRoutes(settings, fetchImpl));
   // In the cloud: holds nobody came back for are settled or given back; unpaid orders checked.
@@ -79,18 +81,20 @@ export function createApp(
       timeoutMs: settings.imageTimeout,
       fetchImpl,
       accountRelayUrl,
+      catalog: settings.catalog,
     });
     const video = createVideoExecutor({
       directory,
       timeoutMs: settings.queryTimeout,
       fetchImpl,
       accountRelayUrl,
+      catalog: settings.catalog,
     });
     const engine = new Engine({
       store: createFileStore(directory),
       execute: (task, execution) => (task.kind === 'video' ? video : image)(task, execution),
     });
-    const router = taskRoutes(engine, directory, engine.start());
+    const router = taskRoutes(engine, directory, engine.start(), settings.catalog);
     // A video with reference images and audio may send up to Ark's 64 MB.
     const limit = Math.max(settings.requestLimit, 64 * 1024 * 1024);
     app.use('/api/tasks', express.json({ limit }), router);

@@ -180,3 +180,16 @@
   font-size: var(--fo-t-xs);
   color: var(--fo-text-faint);
 }
+/* Desktop: a video service from a manifest file. */
+.fo-account-import {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fo-t-xs);
+  color: var(--fo-text-faint);
+}
+.fo-account-import label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}

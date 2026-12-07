@@ -2,7 +2,7 @@
 // Which failures may be retried: docs/architecture/retry-and-concurrency.md §3.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { AIError, createClient, MAX_MEDIA_BYTES } from '@frameout/shared';
+import { AIError, createClient, MAX_MEDIA_BYTES, type Catalog } from '@frameout/shared';
 import { withRetry } from './retry.ts';
 import { TASK_ID, type Execute, type Outcome } from './task.ts';
 
@@ -27,6 +27,8 @@ export interface ImageExecutorOptions {
   fetchImpl?: (url: string, init: RequestInit) => Promise<Response>;
   /** The FRAMEOUT cloud's relay, for tasks paid from a 帧外账号 (whose key is the sign-in). */
   accountRelayUrl?: string;
+  /** The operator's gateways and video services. */
+  catalog?: Catalog;
 }
 
 export const UNKNOWN_MESSAGE =
@@ -85,6 +87,7 @@ export function createImageExecutor({
   timeoutMs,
   fetchImpl = globalThis.fetch,
   accountRelayUrl,
+  catalog,
 }: ImageExecutorOptions): Execute {
   // createClient only ever calls it with a URL string.
   const fetcher = fetchImpl as typeof fetch;
@@ -101,7 +104,12 @@ export function createImageExecutor({
           imageSize: size,
           transport: 'direct',
         },
-        { fetchImpl: fetcher, timeoutMs, ...(accountRelayUrl && { proxyPath: accountRelayUrl }) },
+        {
+          fetchImpl: fetcher,
+          timeoutMs,
+          catalog,
+          ...(accountRelayUrl && { proxyPath: accountRelayUrl }),
+        },
       );
       ({ src } = await withRetry(() => client.generateImage({ prompt, references }), {
         retries: 2,

@@ -117,6 +117,9 @@ function startBackend(): Promise<string> {
         // Turns the task engine on; the web deployment leaves it unset.
         FRAMEOUT_TASKS_DIR: path.join(userData, 'tasks'),
         FRAMEOUT_AGENT_TOKEN: agentToken,
+        // Video services the user imported in the settings; an operator's own folder wins.
+        FRAMEOUT_MANIFESTS_DIR:
+          process.env.FRAMEOUT_MANIFESTS_DIR || path.join(userData, 'manifests'),
       },
       serviceName: nativeText('帧外服务', 'FRAMEOUT service'),
       stdio: ['ignore', 'inherit', 'pipe'],

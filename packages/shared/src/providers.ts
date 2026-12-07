@@ -8,6 +8,8 @@ export const PROVIDER_IDS = [
   'kling',
   'minimax',
   'vidu',
+  // A video service from the operator's own manifest, the one at the config's base URL.
+  'manifest',
 ] as const;
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 
@@ -28,11 +30,15 @@ export const SERVICE_KEY_IDS = [
   'doubao-voice',
 ] as const;
 export type ServiceKeyId = (typeof SERVICE_KEY_IDS)[number];
-/** Everything the desktop keychain may hold. */
+/** Everything the desktop keychain may hold, and a key for each of the operator's video services. */
 export const SECRET_IDS = [...PROVIDER_IDS, ...SERVICE_KEY_IDS] as const;
-export type SecretId = (typeof SECRET_IDS)[number];
+export type SecretId = (typeof SECRET_IDS)[number] | `manifest-${string}`;
+/** Where the key of the operator's video service with this manifest id is kept. */
+export const manifestSecretId = (id: string): SecretId => `manifest-${id}`;
 export const isSecretId = (value: unknown): value is SecretId =>
-  typeof value === 'string' && (SECRET_IDS as readonly string[]).includes(value);
+  typeof value === 'string' &&
+  ((SECRET_IDS as readonly string[]).includes(value) ||
+    /^manifest-[a-z0-9][a-z0-9-]{0,39}$/.test(value));
 
 /** Official base URLs the server-side relay may forward to. */
 export const OFFICIAL_BASE_URLS = {
@@ -64,6 +70,7 @@ export const PROVIDER_CAPABILITIES: Readonly<
   kling: { video: true, references: false },
   minimax: { video: true, references: false },
   vidu: { video: true, references: false },
+  manifest: { video: true, references: false },
 };
 
 /** Pages where a user creates an API key. The desktop app opens only these hosts. */

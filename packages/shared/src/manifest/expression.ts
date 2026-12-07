@@ -96,6 +96,9 @@ const OPERATORS: Record<string, (arg: unknown, context: Context) => unknown> = {
   },
 };
 
+/** Every operator a manifest may use. */
+export const OPERATOR_NAMES: ReadonlySet<string> = new Set(['$ref', ...Object.keys(OPERATORS)]);
+
 /** These look at their argument themselves, before it is worked out. */
 const LAZY = new Set(['$if', '$lookup', '$map']);
 

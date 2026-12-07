@@ -40,6 +40,19 @@ export interface VideoManifest {
   statuses: Record<string, TaskStatus>;
 }
 
+/** What making and asking about a video needs; a service's own manifest leaves billing out. */
+export type VideoCalls = Omit<VideoManifest, 'billing'>;
+
+/**
+ * A video service added by whoever runs the server, from a JSON file in FRAMEOUT_MANIFESTS_DIR.
+ * It says where it is and how its key is sent, and which model to ask for.
+ */
+export interface CustomVideoManifest extends VideoCalls {
+  baseUrl: string;
+  authScheme: string;
+  defaultModel: string;
+}
+
 /** What a manifest is given to build a request with. */
 export interface VideoRequest {
   model: string;
@@ -69,16 +82,16 @@ export const authorizationFor = (provider: string, key: string) =>
 const text = (value: unknown) =>
   typeof value === 'string' || typeof value === 'number' ? String(value) : '';
 
-export const createCall = (manifest: VideoManifest, request: VideoRequest) => ({
+export const createCall = (manifest: VideoCalls, request: VideoRequest) => ({
   path: String(evaluate(manifest.create.path, { request })),
   body: evaluate(manifest.create.body, { request }),
 });
 
-export const pollPath = (manifest: VideoManifest, taskId: string) =>
+export const pollPath = (manifest: VideoCalls, taskId: string) =>
   manifest.poll.path.replaceAll('{{taskId}}', encodeURIComponent(taskId));
 
 /** A reply, read the manifest's way. `status` is null when the service's word is not listed. */
-export function readTask(manifest: VideoManifest, response: unknown) {
+export function readTask(manifest: VideoCalls, response: unknown) {
   const read = (field: Json | undefined) =>
     field === undefined ? undefined : evaluate(field, { response });
   const rawStatus = text(read(manifest.response.status));
@@ -95,14 +108,14 @@ export function readTask(manifest: VideoManifest, response: unknown) {
 }
 
 /** Whether a path creates a task (`create`), asks about one (`poll`), or neither (null). */
-export function routeOf(manifest: VideoManifest, method: string, path: string) {
+export function routeOf(manifest: VideoCalls, method: string, path: string) {
   if (method === 'POST' && new RegExp(manifest.routes.create).test(path)) return 'create';
   if (method === 'GET' && new RegExp(manifest.routes.poll).test(path)) return 'poll';
   return null;
 }
 
 /** The id of the task a poll path asks about; null when it is not a poll path. */
-export const polledTaskId = (manifest: VideoManifest, path: string) =>
+export const polledTaskId = (manifest: VideoCalls, path: string) =>
   new RegExp(manifest.routes.poll).exec(path)?.[1] ?? null;
 
 /** What a create request is charged by. */
