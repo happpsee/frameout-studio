@@ -11,7 +11,7 @@ import hmac
 import secrets
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import ForeignKey, Integer, String, create_engine, func, select
+from sqlalchemy import ForeignKey, Integer, String, create_engine, func, inspect, select, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -61,6 +61,8 @@ class Hold(Base):
     status: Mapped[str] = mapped_column(String(10), default="open")  # open | settled | void
     detail: Mapped[str] = mapped_column(String(200), default="")
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+    # 视频是异步任务：提交后记下任务号，出片才结算，失败就作废。
+    task: Mapped[str | None] = mapped_column(String(200), index=True, default=None)
 
 
 class StoreError(Exception):
@@ -99,6 +101,10 @@ class Store:
         else:
             self.engine = create_engine(url)
         Base.metadata.create_all(self.engine)
+        # 早先建的库没有 holds.task：补上这一列，旧数据不动。
+        if "task" not in {c["name"] for c in inspect(self.engine).get_columns("holds")}:
+            with self.engine.begin() as db:
+                db.execute(text("ALTER TABLE holds ADD COLUMN task VARCHAR(200)"))
         self.session = sessionmaker(self.engine, expire_on_commit=False)
 
     # ---- 账号与登录
@@ -210,3 +216,35 @@ class Store:
             hold = db.get(Hold, hold_id)
             if hold and hold.status == "open":
                 hold.status = "void"
+
+    def wait_for_task(self, hold_id: int, task: str) -> None:
+        """预扣留着，等这个任务出结果再结算或作废。"""
+        with self.session.begin() as db:
+            hold = db.get(Hold, hold_id)
+            if not hold or hold.status != "open":
+                raise StoreError(409, "HOLD_CLOSED", "这笔预扣已经结算或作废")
+            hold.task = task[:200]
+
+    def finish_task(self, task: str, ok: bool) -> bool:
+        """任务出了结果：成功按预扣金额结算，失败作废。没有等它的预扣时什么也不做。"""
+        with self.session() as db:
+            hold_id = db.scalar(select(Hold.id).where(Hold.task == task, Hold.status == "open"))
+        if hold_id is None:
+            return False
+        try:
+            if ok:
+                self.settle(hold_id, None)
+            else:
+                self.void(hold_id)
+        except StoreError:
+            return False  # 同时被别处结算了
+        return True
+
+    def stale_holds(self, minutes: int) -> list[Hold]:
+        """开了这么久还没结的预扣：等任务的去查任务，其余的是结算没送到。"""
+        since = datetime.now(UTC) - timedelta(minutes=minutes)
+        with self.session() as db:
+            rows = db.scalars(
+                select(Hold).where(Hold.status == "open", Hold.created_at < since).limit(200)
+            )
+            return list(rows)

@@ -38,3 +38,6 @@ team-media/
 # The frameout plugin's MCP bundle (pnpm --filter @frameout/mcp build)
 plugins/frameout/server/
 
+
+# 本机假云端（pnpm cloud:local）的数据
+.cloud-local/

@@ -17,7 +17,9 @@
     "desktop": "turbo run build --filter=@frameout/desktop && pnpm --filter @frameout/desktop start",
     "build:desktop": "turbo run build --filter=@frameout/desktop && pnpm --filter @frameout/desktop package",
     "format": "prettier --write \"**/*.{ts,mts,tsx,js,mjs,cjs,css}\"",
-    "format:check": "prettier --check \"**/*.{ts,mts,tsx,js,mjs,cjs,css}\""
+    "format:check": "prettier --check \"**/*.{ts,mts,tsx,js,mjs,cjs,css}\"",
+    "cloud:local": "node tools/cloud-local.mts",
+    "cloud:top-up": "cd apps/api && FRAMEOUT_DATABASE_URL=sqlite:///../../.cloud-local/frameout.db uv run python scripts/top_up.py"
   },
   "engines": {
     "node": ">=22.18.0"
