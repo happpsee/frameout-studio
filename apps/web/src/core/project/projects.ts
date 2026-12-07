@@ -1,7 +1,7 @@
 import type { ProjectWorld } from '../world/cast';
 import { cleanTeam, type Team } from '../team/teams';
 import { editorText as t } from '../editor-text';
-import type { ProjectState } from '../../types';
+import type { Note, ProjectState } from '../../types';
 import {
   CHECKPOINTS_STORAGE_KEY,
   PROJECT_STORAGE_KEY,
@@ -259,9 +259,15 @@ export function findProject(id: string): ProjectSummary | undefined {
 
 /**
  * A new project; with `world`, the first episode of a world's next part starts in it; with `team`,
- * it belongs to that team and can use its assets.
+ * it belongs to that team and can use its assets; with `notes`, it starts with them (an episode's
+ * script, say).
  */
-export function createProject(title?: string, world?: ProjectWorld, team?: Team): ProjectSummary {
+export function createProject(
+  title?: string,
+  world?: ProjectWorld,
+  team?: Team,
+  notes?: Note[],
+): ProjectSummary {
   const now = Date.now();
   const entry: ProjectSummary = {
     id: newId(),
@@ -277,6 +283,7 @@ export function createProject(title?: string, world?: ProjectWorld, team?: Team)
     ...initialState(),
     title: entry.title,
     ...(world && { world }),
+    ...(notes && { notes }),
   });
   void writeStoredValue(projectDataKeys(entry.id).project, JSON.stringify(project))?.catch(
     () => {},

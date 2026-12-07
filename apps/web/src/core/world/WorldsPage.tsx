@@ -1,5 +1,6 @@
 // 世界观: the characters, props, scenes and styles a series shares, and the episodes (projects)
 // set in each world. Opened from the project list.
+import BookPlan from './BookPlan';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { msg } from '../../i18n';
 import Icon from '../../ui/Icon';
@@ -74,6 +75,13 @@ function NewWorld({ onCreated }: { onCreated: (world: World) => void }) {
   );
 }
 
+/** The next part starts with the cast of the latest one: a series mostly keeps its people. */
+const latestCast = (projects: WorldProject[]) =>
+  projects.reduce<WorldProject | undefined>(
+    (last, item) => (!last || item.updatedAt > last.updatedAt ? item : last),
+    undefined,
+  )?.cast ?? [];
+
 function Episodes({
   world,
   projects,
@@ -83,17 +91,13 @@ function Episodes({
   projects: WorldProject[];
   onOpenProject: (id: string) => void;
 }) {
+  const [planning, setPlanning] = useState(false);
   const next = () => {
     const title = msg(
       `${world.name} · 第 ${projects.length + 1} 集`,
       `${world.name} · Part ${projects.length + 1}`,
     );
-    // The next part starts with the cast of the latest one: a series mostly keeps its people.
-    const latest = projects.reduce<WorldProject | undefined>(
-      (last, item) => (!last || item.updatedAt > last.updatedAt ? item : last),
-      undefined,
-    );
-    onOpenProject(createProject(title, { id: world.id, cast: latest?.cast ?? [] }).id);
+    onOpenProject(createProject(title, { id: world.id, cast: latestCast(projects) }).id);
   };
   return (
     <div
@@ -108,6 +112,18 @@ function Episodes({
       <button type="button" className="is-dashed" onClick={next}>
         + {msg('新的一集', 'New part')}
       </button>
+      <button type="button" className="is-dashed" onClick={() => setPlanning(true)}>
+        {msg('整部导入，按集分好', 'Plan a whole book')}
+      </button>
+      {planning && (
+        <BookPlan
+          worldName={world.name}
+          existing={projects.length}
+          world={{ id: world.id, cast: latestCast(projects) }}
+          onDone={onOpenProject}
+          onClose={() => setPlanning(false)}
+        />
+      )}
     </div>
   );
 }

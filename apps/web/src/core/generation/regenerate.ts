@@ -1,5 +1,9 @@
 import { msg } from '../../i18n';
-import type { Card, GenerationMode } from '../../types';
+import type { AIConfig, Card, GenerationMode } from '../../types';
+import { sourced } from '../../shell/settings/account';
+import { supportsReferences } from './consistency';
+import { partRequest } from './part-edit';
+import { quote } from './pricing';
 import { failedImage } from './failed-image';
 
 export type Regeneration =
@@ -56,4 +60,23 @@ export function regeneration(card: Card, cards: Card[]): Regeneration | null {
       ),
     };
   return { ok: true, prompt, mode, source };
+}
+
+/**
+ * 局部修改 for a picture: its price and what it runs. Undefined where the image service takes
+ * no reference pictures, since the change is made from this one.
+ */
+export function partEditOf(
+  card: Card,
+  generation: {
+    config: AIConfig;
+    generate: (source?: Card, request?: ReturnType<typeof partRequest>) => Promise<void>;
+  },
+) {
+  if (!supportsReferences(sourced(generation.config, 'image').provider)) return undefined;
+  return {
+    price: (painted: boolean) => quote(generation.config, 'image', painted ? 2 : 1),
+    run: (ask: string, marked: Blob | null) =>
+      void generation.generate(undefined, partRequest(card, ask, marked)),
+  };
 }

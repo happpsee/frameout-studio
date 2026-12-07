@@ -51,7 +51,7 @@ import { projectDataKeys } from './project/projects';
 import APISettings from '../shell/settings/APISettings';
 import Icon from '../ui/Icon';
 import { CanvasCard, jobNote, pending } from './canvas/CanvasCard';
-import { regeneration } from './generation/regenerate';
+import { partEditOf, regeneration } from './generation/regenerate';
 import FilmTimeline from './film/FilmTimeline';
 import { useFilm } from './film/useFilm';
 import PreviewDialog from './film/PreviewDialog';
@@ -836,6 +836,7 @@ export default function Studio({
                   }
                   onDownload={() => void generation.download(selected)}
                   onRemove={removeSelected}
+                  partEdit={partEditOf(selected, generation)}
                 />
               )}
               <MultiSelectionBar
