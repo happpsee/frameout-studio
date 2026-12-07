@@ -47,47 +47,59 @@ export type Backend = (
 export const finishTask = (backend: Backend, task: string, ok: boolean) =>
   backend('POST', `/tasks/finish?task=${encodeURIComponent(task)}`, { body: { ok } });
 
-/** One sweep over holds open longer than `minutes`. */
+/** One sweep over every hold open longer than `minutes`, page by page. */
 export async function sweepHolds(
   settings: Settings,
   fetchImpl: FetchImpl,
   backend: Backend,
   minutes = 30,
 ) {
-  const stale = (await (await backend('GET', `/holds/stale?minutes=${minutes}`)).json()) as {
-    hold_id: number;
-    task: string | null;
-  }[];
-  for (const hold of stale) {
-    if (!hold.task) {
-      // A call whose settlement never arrived: the user is not charged for it.
-      await backend('POST', `/holds/${hold.hold_id}/void`);
-      continue;
-    }
-    const [provider, id] = hold.task.split(':') as [OfficialProvider, string];
-    const key = settings.platformKeys[provider];
-    if (!key || !(provider in OFFICIAL_BASE_URLS)) continue;
-    const answer = await relay(
-      {
-        provider,
-        baseUrl: OFFICIAL_BASE_URLS[provider],
-        apiKey: key,
-        method: 'GET',
-        path: provider === 'dashscope' ? `/tasks/${id}` : `/contents/generations/tasks/${id}`,
-      },
-      settings,
-      fetchImpl,
-    );
-    let body: unknown = null;
-    try {
-      body = JSON.parse(answer.body);
-    } catch {
-      /* Not an answer about the task: ask again next time. */
-    }
-    // A task the provider no longer knows was not made.
-    const ok = answer.status === 404 ? false : taskOutcome(provider, body);
-    if (ok !== null) await finishTask(backend, hold.task, ok);
+  for (let after = 0; ;) {
+    const page = (await (
+      await backend('GET', `/holds/stale?minutes=${minutes}&after=${after}`)
+    ).json()) as { hold_id: number; task: string | null }[];
+    if (!page.length) return;
+    for (const hold of page)
+      // One hold that cannot be checked now is tried again next time; the rest go on.
+      await sweepHold(settings, fetchImpl, backend, hold).catch(() => {});
+    after = page.at(-1)!.hold_id;
   }
+}
+
+async function sweepHold(
+  settings: Settings,
+  fetchImpl: FetchImpl,
+  backend: Backend,
+  hold: { hold_id: number; task: string | null },
+) {
+  if (!hold.task) {
+    // A call whose settlement never arrived: the user is not charged for it.
+    await backend('POST', `/holds/${hold.hold_id}/void`);
+    return;
+  }
+  const [provider, id] = hold.task.split(':') as [OfficialProvider, string];
+  const key = settings.platformKeys[provider];
+  if (!key || !(provider in OFFICIAL_BASE_URLS)) return;
+  const answer = await relay(
+    {
+      provider,
+      baseUrl: OFFICIAL_BASE_URLS[provider],
+      apiKey: key,
+      method: 'GET',
+      path: provider === 'dashscope' ? `/tasks/${id}` : `/contents/generations/tasks/${id}`,
+    },
+    settings,
+    fetchImpl,
+  );
+  let body: unknown = null;
+  try {
+    body = JSON.parse(answer.body);
+  } catch {
+    /* Not an answer about the task: ask again next time. */
+  }
+  // A task the provider no longer knows was not made.
+  const ok = answer.status === 404 ? false : taskOutcome(provider, body);
+  if (ok !== null) await finishTask(backend, hold.task, ok);
 }
 
 /** Sweeps every few minutes while the cloud server runs; returns a stop. */

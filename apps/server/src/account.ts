@@ -258,8 +258,10 @@ async function platformCall(
     if (!held.ok) return reply(held);
     holdId = ((await held.json()) as { hold_id: number }).hold_id;
   } else {
-    // A query costs nothing, but only a signed-in user may make it.
-    const me = await backend(settings, fetchImpl, 'GET', '/me', { authorization });
+    // A query costs nothing, but only a signed-in user may make it, and only about their own task.
+    const task = queriedTask(provider, target.url);
+    const check = task ? `/me/tasks?task=${encodeURIComponent(task)}` : '/me';
+    const me = await backend(settings, fetchImpl, 'GET', check, { authorization });
     if (!me.ok) return reply(me);
   }
   let result = await relay(call, settings, fetchImpl);
@@ -275,15 +277,19 @@ async function platformCall(
     const done = result.status < 400;
     // A video is paid for when it is made: its hold waits for the task.
     const task = done && submitsVideo ? submittedTask(provider, parsed(result.body)) : null;
-    await (
-      task
-        ? ask('POST', `/holds/${holdId}/task`, { body: { task } })
-        : ask('POST', `/holds/${holdId}/${done ? 'settle' : 'void'}`, {
-            body: done ? {} : undefined,
-          })
-    ).catch(() => {
-      /* The hold stays open; the cloud's sweep settles or gives it back later. */
-    });
+    // When the hold cannot be told to wait (or no task came back), the call is settled now.
+    const waiting = task
+      ? await ask('POST', `/holds/${holdId}/task`, { body: { task } }).then(
+          answer => answer.ok,
+          () => false,
+        )
+      : false;
+    if (!waiting)
+      await ask('POST', `/holds/${holdId}/${done ? 'settle' : 'void'}`, {
+        body: done ? {} : undefined,
+      }).catch(() => {
+        /* The hold stays open; the cloud's sweep gives it back later. */
+      });
   } else if (target.method === 'GET') {
     // The user's app asking about a video: when it is over, its hold is settled or given back.
     const task = queriedTask(provider, target.url);

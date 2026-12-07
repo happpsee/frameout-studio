@@ -32,13 +32,14 @@ function world() {
     if (url === ark + '/contents/generations/tasks') return Response.json({ id: 'cgt-1' });
     if (url.endsWith('/tasks/ok')) return Response.json({ id: 'ok', status: 'succeeded' });
     if (url.endsWith('/tasks/bad')) return Response.json({ id: 'bad', status: 'failed' });
+    if (url.endsWith('/tasks/gone')) throw new Error('network');
     if (url.endsWith('/tasks/run')) return Response.json({ id: 'run', status: 'running' });
     throw new Error(`unexpected ${url}`);
   });
 }
-const sent = (fetch: ReturnType<typeof world>) =>
+const sent = (fetch: { mock: { calls: [string, RequestInit][] } }) =>
   fetch.mock.calls
-    .filter(([url]) => url.startsWith('http://api.internal/') && !url.endsWith('/me'))
+    .filter(([url]) => url.startsWith('http://api.internal/') && !url.includes('/me'))
     .map(([url, init]) => `${url.slice(19)} ${String(init.body ?? '')}`);
 
 it('charges a video when it is made and gives the money back when it fails', async () => {
@@ -56,13 +57,17 @@ it('charges a video when it is made and gives the money back when it fails', asy
 });
 
 it('sweeps holds nobody came back for: asks Ark about tasks, gives back lost settlements', async () => {
-  const fetch = world();
-  fetch.mockImplementationOnce(async () =>
-    Response.json([
-      { hold_id: 1, task: 'ark:ok' },
-      { hold_id: 2, task: 'ark:run' },
-      { hold_id: 3, task: null },
-    ]),
+  const stale = [
+    { hold_id: 1, task: 'ark:ok' },
+    { hold_id: 2, task: 'ark:run' },
+    { hold_id: 3, task: 'ark:gone' },
+    { hold_id: 4, task: null },
+  ];
+  const ask = world();
+  const fetch = vi.fn(async (url: string, init: RequestInit) =>
+    url.includes('/holds/stale')
+      ? Response.json(url.endsWith('after=0') ? stale : [])
+      : ask(url, init),
   );
   await sweepHolds(cloud, fetch, (method, path, o) =>
     fetch('http://api.internal' + path, {
@@ -70,8 +75,27 @@ it('sweeps holds nobody came back for: asks Ark about tasks, gives back lost set
       body: o?.body === undefined ? undefined : JSON.stringify(o.body),
     }),
   );
+  // Ark could not be reached about `gone`: the sweep goes on and asks again next time.
   expect(sent(fetch).slice(1)).toEqual([
     '/tasks/finish?task=ark%3Aok {"ok":true}',
-    '/holds/3/void ',
+    '/holds/4/void ',
+    '/holds/stale?minutes=30&after=4 ',
   ]);
+});
+
+it('settles a video at once when its hold cannot wait, and keeps others from a task', async () => {
+  const fetch = world();
+  const lost = vi.fn(async (url: string, init: RequestInit) =>
+    url.endsWith('/holds/7/task') ? Response.json({}, { status: 500 }) : fetch(url, init),
+  );
+  await accountRelay(video, 'Bearer t', cloud, lost);
+  expect(lost.mock.calls.at(-1)?.[0]).toBe('http://api.internal/holds/7/settle');
+
+  const stranger = vi.fn(async (url: string, init: RequestInit) =>
+    url.includes('/me/tasks')
+      ? Response.json({ error: { code: 'NO_TASK', message: '没有这个任务' } }, { status: 404 })
+      : fetch(url, init),
+  );
+  expect((await accountRelay(query('ok'), 'Bearer other', cloud, stranger)).status).toBe(404);
+  expect(stranger.mock.calls.some(([url]) => url.startsWith(ark))).toBe(false);
 });

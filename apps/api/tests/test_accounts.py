@@ -187,3 +187,32 @@ def test_a_video_is_charged_when_it_is_made_and_given_back_when_it_fails() -> No
     # A hold left open shows up as stale after a while.
     submit("ark:c")
     assert api.get("/holds/stale?minutes=0", headers=INTERNAL).json()[0]["task"] == "ark:c"
+
+
+def test_a_hold_is_closed_once_and_a_task_is_only_its_owners() -> None:
+    api, store = client()
+    users = []
+    for email in ("a@v.co", "b@v.co"):
+        made = api.post(
+            "/accounts", json={"email": email, "password": "12345678"}, headers=INTERNAL
+        )
+        users.append({**INTERNAL, "Authorization": f"Bearer {made.json()['token']}"})
+        store.top_up(email, 1000, "test")
+    hold = api.post("/holds", json={"amount_fen": 300}, headers=users[0]).json()["hold_id"]
+    api.post(f"/holds/{hold}/task", json={"task": "ark:x"}, headers=INTERNAL)
+
+    # Settling twice charges once; giving back after settling changes nothing.
+    assert api.post(f"/holds/{hold}/settle", json={}, headers=INTERNAL).status_code == 200
+    assert api.post(f"/holds/{hold}/settle", json={}, headers=INTERNAL).status_code == 409
+    api.post(f"/holds/{hold}/void", headers=INTERNAL)
+    assert api.get("/me", headers=users[0]).json()["balance_fen"] == 700
+
+    assert api.get("/me/tasks?task=ark:x", headers=users[0]).status_code == 204
+    assert api.get("/me/tasks?task=ark:x", headers=users[1]).status_code == 404
+
+    # Stale holds come page by page, so a long-running task never hides the ones after it.
+    for _ in range(3):
+        api.post("/holds", json={"amount_fen": 1}, headers=users[1])
+    first = [h["hold_id"] for h in api.get("/holds/stale?minutes=0", headers=INTERNAL).json()]
+    after = api.get(f"/holds/stale?minutes=0&after={first[0]}", headers=INTERNAL).json()
+    assert [h["hold_id"] for h in after] == first[1:]
