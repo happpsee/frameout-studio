@@ -1,10 +1,15 @@
 // The small expression language a provider manifest is written in. A value is plain JSON; an
 // object whose only key starts with `$` is an operator and is replaced by what it works out to.
 //
-//   {"$ref": "request.prompt"}                         a value from the context, by dotted path
+//   {"$ref": "request.prompt"}                         a value from the context, by dotted path;
+//                                                       a number picks from a list (data.0.id)
 //   {"$coalesce": [a, b]}                               the first that is not empty
 //   {"$if": {"condition": c, "then": a, "else": b}}     c is true when not empty and not false
 //   {"$includes": [text, part]}                         whether text contains part
+//   {"$startsWith": [text, start]}                      whether text starts with start
+//   {"$concat": [a, b]}                                 text joined
+//   {"$after": [text, mark]}                            text after the first mark, or all of it
+//   {"$gt": [a, b]}                                     whether number a is more than b
 //   {"$lookup": {"key": k, "in": {...}, "default": d}}  a value from a table
 //   {"$min": [a, b]}, {"$max": [a, b]}, {"$round": a}   numbers
 //   {"$concatArrays": [a, b]}                           one list from several
@@ -25,8 +30,9 @@ const isEmpty = (value: unknown) =>
 function lookUp(context: Context, path: string): unknown {
   let value: unknown = context;
   for (const part of path.split('.')) {
-    if (!isObject(value) || !Object.hasOwn(value, part)) return undefined;
-    value = value[part];
+    if (Array.isArray(value) && /^\d+$/.test(part)) value = value[Number(part)];
+    else if (isObject(value) && Object.hasOwn(value, part)) value = value[part];
+    else return undefined;
   }
   return value;
 }
@@ -52,6 +58,23 @@ const OPERATORS: Record<string, (arg: unknown, context: Context) => unknown> = {
   $includes: arg => {
     const [text, part] = list(arg, '$includes');
     return String(text ?? '').includes(String(part));
+  },
+  $startsWith: arg => {
+    const [text, start] = list(arg, '$startsWith');
+    return String(text ?? '').startsWith(String(start));
+  },
+  $concat: arg =>
+    list(arg, '$concat')
+      .map(part => String(part ?? ''))
+      .join(''),
+  $after: arg => {
+    const [text, mark] = list(arg, '$after').map(part => String(part ?? ''));
+    const at = text.indexOf(mark);
+    return at < 0 ? text : text.slice(at + mark.length);
+  },
+  $gt: arg => {
+    const [a, b] = list(arg, '$gt');
+    return number(a, '$gt') > number(b, '$gt');
   },
   $lookup: (arg, context) => {
     if (!isObject(arg) || !isObject(arg.in)) throw new Error('$lookup 需要 key 和 in');

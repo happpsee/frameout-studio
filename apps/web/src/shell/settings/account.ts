@@ -11,13 +11,14 @@ import { canRememberKeys, rememberedKey, rememberKey } from './secrets';
 export type Capability = 'image' | 'video' | 'director';
 /**
  * `wan`: videos only, on the user's 阿里云百炼 key (万相, cheaper than Seedance).
+ * `kling`: videos only, on the user's 可灵 key.
  * `deepseek`: the director's text work only, on the user's DeepSeek key.
  */
-export type Source = 'own' | 'account' | 'wan' | 'deepseek';
+export type Source = 'own' | 'account' | 'wan' | 'kling' | 'deepseek';
 /** The sources each capability can be paid from. */
 export const SOURCES: Record<Capability, readonly Source[]> = {
   image: ['own', 'account'],
-  video: ['own', 'account', 'wan'],
+  video: ['own', 'account', 'wan', 'kling'],
   director: ['own', 'account', 'deepseek'],
 };
 /** DeepSeek's chat model: fast, and the director's work here is text. */
@@ -43,6 +44,8 @@ let token = '';
 let wanKey = '';
 /** The DeepSeek key for this session, when it is not remembered in the keychain. */
 let deepseekKey = '';
+/** The 可灵 key for this session, when it is not remembered in the keychain. */
+let klingKey = '';
 let view: AccountView | null = null;
 let sources: Record<Capability, Source> = { image: 'own', video: 'own', director: 'own' };
 let snapshot: { view: AccountView | null; sources: Record<Capability, Source>; signedIn: boolean } =
@@ -181,6 +184,13 @@ export async function saveWanKey(key: string, remember: boolean) {
   changed();
 }
 
+export const klingKeyValue = () => klingKey || rememberedKey('kling');
+export async function saveKlingKey(key: string, remember: boolean) {
+  klingKey = key.trim();
+  if (canRememberKeys()) await rememberKey('kling', remember && klingKey ? klingKey : null);
+  changed();
+}
+
 export const deepseekKeyValue = () => deepseekKey || rememberedKey('deepseek');
 export async function saveDeepseekKey(key: string, remember: boolean) {
   deepseekKey = key.trim();
@@ -189,16 +199,16 @@ export async function saveDeepseekKey(key: string, remember: boolean) {
   changed();
 }
 
-/** Videos on 万相: 阿里云百炼's official address with the user's 百炼 key. */
-function onWan(config: AIConfig): AIConfig {
-  const wan = PROVIDERS.dashscope;
+/** Videos on a video-only service (万相, 可灵): its official address with the user's key for it. */
+function onVideoService(config: AIConfig, provider: 'dashscope' | 'kling', key: string): AIConfig {
+  const service = PROVIDERS[provider];
   return {
     ...config,
-    provider: 'dashscope',
-    baseUrl: wan.baseUrl,
+    provider,
+    baseUrl: service.baseUrl,
     transport: 'proxy',
-    key: wanKeyValue(),
-    videoModel: wan.defaultVideoModel,
+    key,
+    videoModel: service.defaultVideoModel,
   };
 }
 
@@ -208,7 +218,10 @@ function onWan(config: AIConfig): AIConfig {
  * the key is empty, so the call asks the user to connect, as with no key.
  */
 export function sourced(config: AIConfig, capability: Capability, images = false): AIConfig {
-  if (capability === 'video' && sources.video === 'wan') return onWan(config);
+  if (capability === 'video' && sources.video === 'wan')
+    return onVideoService(config, 'dashscope', wanKeyValue());
+  if (capability === 'video' && sources.video === 'kling')
+    return onVideoService(config, 'kling', klingKeyValue());
   // DeepSeek reads no pictures: a question about a picture goes to the provider of the rest.
   if (capability === 'director' && sources.director === 'deepseek')
     return images
@@ -242,6 +255,7 @@ export function resetAccountForTests() {
   token = '';
   wanKey = '';
   deepseekKey = '';
+  klingKey = '';
   view = null;
   sources = { image: 'own', video: 'own', director: 'own' };
   changed();

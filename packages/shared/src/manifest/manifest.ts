@@ -3,6 +3,7 @@
 // manifest only shapes requests and reads replies, so a new service is a new file, not new code.
 import { evaluate, type Json } from './expression.ts';
 import arkVideo from './ark-video.json' with { type: 'json' };
+import klingVideo from './kling-video.json' with { type: 'json' };
 import wanVideo from './wan-video.json' with { type: 'json' };
 
 export type TaskStatus = 'queued' | 'running' | 'succeeded' | 'failed';
@@ -10,8 +11,8 @@ export type TaskStatus = 'queued' | 'running' | 'succeeded' | 'failed';
 export interface VideoManifest {
   id: string;
   label: string;
-  /** Paths are relative to the provider's base URL. */
-  create: { path: string; body: Json };
+  /** Paths are relative to the provider's base URL; the create path may be worked out from `{request}`. */
+  create: { path: Json; body: Json };
   /** `{{taskId}}` is replaced by the task's id. */
   poll: { path: string };
   /** Each read from `{response}`: the reply's JSON. */
@@ -41,19 +42,23 @@ export interface VideoRequest {
   audios: string[];
 }
 
+// JSON files are typed by their contents; they are trusted to be manifests here, and are tested.
 export const VIDEO_MANIFESTS: Readonly<Record<string, VideoManifest>> = Object.freeze({
-  ark: arkVideo as VideoManifest,
-  dashscope: wanVideo as VideoManifest,
+  ark: arkVideo as unknown as VideoManifest,
+  dashscope: wanVideo as unknown as VideoManifest,
+  kling: klingVideo as unknown as VideoManifest,
 });
-
-export const createBody = (manifest: VideoManifest, request: VideoRequest) =>
-  evaluate(manifest.create.body, { request });
-
-export const pollPath = (manifest: VideoManifest, taskId: string) =>
-  manifest.poll.path.replaceAll('{{taskId}}', encodeURIComponent(taskId));
 
 const text = (value: unknown) =>
   typeof value === 'string' || typeof value === 'number' ? String(value) : '';
+
+export const createCall = (manifest: VideoManifest, request: VideoRequest) => ({
+  path: String(evaluate(manifest.create.path, { request })),
+  body: evaluate(manifest.create.body, { request }),
+});
+
+export const pollPath = (manifest: VideoManifest, taskId: string) =>
+  manifest.poll.path.replaceAll('{{taskId}}', encodeURIComponent(taskId));
 
 /** A reply, read the manifest's way. `status` is null when the service's word is not listed. */
 export function readTask(manifest: VideoManifest, response: unknown) {

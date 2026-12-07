@@ -12,6 +12,7 @@ const PROVIDER_NAMES = {
   compatible: 'OpenAI-compatible service',
   dashscope: 'Alibaba Cloud Model Studio',
   deepseek: 'DeepSeek',
+  kling: 'Kling',
 };
 export function providerLabel(provider: Provider) {
   return msg(PROVIDERS[provider].label, PROVIDER_NAMES[provider]);
@@ -69,6 +70,16 @@ const knownModels = (): Readonly<Record<Provider, Record<ModelKind, readonly Kno
     ],
   },
   deepseek: { image: [], video: [] },
+  kling: {
+    image: [],
+    video: [
+      {
+        id: 'kling-2.6',
+        name: '可灵 2.6',
+        note: msg('便宜，可从文字或首帧生成', 'Cheap, from words or a first frame'),
+      },
+    ],
+  },
 });
 
 /** Whether the provider's models are picked from a list rather than typed in. */
@@ -113,9 +124,11 @@ export function parameterOptions(config: AIConfig) {
   // The compatible video adapter only maps 16:9 / 9:16 at 720p or 1080p.
   const compatible = config.provider === 'compatible';
   const ratios = compatible ? ['16:9', '9:16'] : ['16:9', '9:16', '1:1'];
-  // 万相 makes 720P or 1080P.
+  // 万相 and 可灵 make 720P or 1080P.
   const resolutions =
-    compatible || config.provider === 'dashscope' ? ['720p', '1080p'] : ['480p', '720p', '1080p'];
+    compatible || config.provider === 'dashscope' || config.provider === 'kling'
+      ? ['720p', '1080p']
+      : ['480p', '720p', '1080p'];
   const durations = preset.videoDurations.length ? preset.videoDurations : ['5'];
   return {
     sizes: withCurrent(preset.imageSizes, config.imageSize).map(value => ({

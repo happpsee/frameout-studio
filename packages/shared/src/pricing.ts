@@ -27,6 +27,8 @@ const VIDEO: Record<string, Record<string, number>> = {
   'wan2.6-i2v-flash': { '720p': 0.3, '1080p': 0.5 },
   'wan2.6-i2v': { '720p': 0.6, '1080p': 1 },
   'wan2.6-t2v': { '720p': 0.6, '1080p': 1 },
+  // 可灵 (klingai.com/document-api/pricing/base/video, 2026-12-07): 2.6 without sound.
+  'kling-2.6': { '720p': 0.3, '1080p': 0.5 },
 };
 
 /** Model ids carry a date suffix (…-260628); prices are listed by the name before it. */
@@ -56,7 +58,8 @@ export function videoPrice(o: {
   resolution?: string;
   seconds: number;
 }) {
-  if ((o.provider !== 'ark' && o.provider !== 'dashscope') || !o.seconds) return null;
+  if ((o.provider !== 'ark' && o.provider !== 'dashscope' && o.provider !== 'kling') || !o.seconds)
+    return null;
   const rates = VIDEO[family(o.model || PROVIDERS[o.provider].defaultVideoModel)];
   const perSecond = rates?.[String(o.resolution ?? '720p').toLowerCase()];
   return perSecond ? round(perSecond * Math.round(o.seconds)) : null;

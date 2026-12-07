@@ -9,9 +9,9 @@ import {
   writeStoredValue,
 } from '../../core/project/desktop-storage';
 export { PREFERENCES_KEY } from '../../core/project/desktop-storage';
-/** 阿里云百炼 is only chosen for videos, in the account section, not as the main provider. */
+/** 阿里云百炼 and 可灵 are chosen for videos, DeepSeek for the director, not as the main provider. */
 export const providerIds: readonly Provider[] = PROVIDER_IDS.filter(
-  id => id !== 'dashscope' && id !== 'deepseek',
+  id => id !== 'dashscope' && id !== 'deepseek' && id !== 'kling',
 );
 /**
  * Default for a new profile. Ark supports image and video generation. Saved choices take precedence.

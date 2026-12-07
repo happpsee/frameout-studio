@@ -9,7 +9,7 @@ import {
   type ProviderId,
 } from './providers.ts';
 import { ACCOUNT_KEY_PREFIX, isAccountKey, RELAY_PATH, type RelayEnvelope } from './relay.ts';
-import { createBody, pollPath, readTask, VIDEO_MANIFESTS } from './manifest/manifest.ts';
+import { createCall, pollPath, readTask, VIDEO_MANIFESTS } from './manifest/manifest.ts';
 import * as wan from './wan-video.ts';
 
 type Provider = ProviderId;
@@ -97,6 +97,18 @@ const PROVIDERS: Readonly<Record<Provider, Readonly<ProviderPreset>>> = Object.f
     canVideo: true,
     note: '万相视频，在阿里云百炼开通后用百炼的 API Key。',
     keyUrl: PROVIDER_KEY_PAGES.dashscope,
+  }),
+  // Videos only, like 百炼: 可灵's own API with the user's 可灵 key.
+  kling: Object.freeze({
+    label: '可灵',
+    baseUrl: OFFICIAL_BASE_URLS.kling,
+    defaultImageModel: '',
+    defaultVideoModel: 'kling-2.6',
+    imageSizes: [],
+    videoDurations: ['5', '10'],
+    canVideo: true,
+    note: '可灵视频，在可灵开发者平台创建 API Key。',
+    keyUrl: PROVIDER_KEY_PAGES.kling,
   }),
   // The director only: chosen for AI 导演 in the settings, next to the provider of the rest.
   deepseek: Object.freeze({
@@ -532,7 +544,8 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
       return videoResult(
         {
           ...task,
-          id: task.taskId || fallbackId,
+          // A task is asked about by the id it was given here, which the reply may not repeat.
+          id: fallbackId || task.taskId,
           src: task.video,
           code: task.errorCode,
           detail: task.errorMessage,
@@ -616,19 +629,19 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
       throw new AIError('参考图需为公开 HTTPS 图片或 Base64 图片', { code: 'CONFIG_REFERENCE' });
     if (audios.some(audio => !/^data:audio\/(?:wav|mp3|mpeg);base64,[A-Za-z0-9+/=]+$/.test(audio)))
       throw new AIError('参考音频需为 Base64 的 wav 或 mp3', { code: 'CONFIG_REFERENCE' });
-    let body: ProviderJson;
-    if (videoManifest)
-      body = createBody(videoManifest, {
-        model: videoModel,
-        prompt,
-        duration,
-        resolution,
-        ratio: videoRatio,
-        ...(reference ? { firstFrame: reference } : {}),
-        ...(lastFrame ? { lastFrame } : {}),
-        images,
-        audios,
-      });
+    const asked = {
+      model: videoModel,
+      prompt,
+      duration,
+      resolution,
+      ratio: videoRatio,
+      ...(reference ? { firstFrame: reference } : {}),
+      ...(lastFrame ? { lastFrame } : {}),
+      images,
+      audios,
+    };
+    let call: { path: string; body: ProviderJson };
+    if (videoManifest) call = createCall(videoManifest, asked);
     else {
       const portrait = videoRatio === '9:16';
       const size =
@@ -639,15 +652,14 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
           : portrait
             ? '720x1280'
             : '1280x720';
-      body = { model: videoModel, prompt, seconds: String(duration), size };
+      const body: ProviderJson = { model: videoModel, prompt, seconds: String(duration), size };
       if (reference) body.input_reference = { image_url: reference };
+      call = { path: '/videos', body };
     }
-    const { json, requestId } = await request(
-      videoManifest ? videoManifest.create.path : '/videos',
-      'POST',
-      body,
-      { signal, timeout: 90000 },
-    );
+    const { json, requestId } = await request(call.path, 'POST', call.body, {
+      signal,
+      timeout: 90000,
+    });
     return normalizeVideo(json, '', requestId);
   }
 

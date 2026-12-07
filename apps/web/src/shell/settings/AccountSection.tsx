@@ -139,7 +139,9 @@ export default function AccountSection() {
                       ? msg('帧外账号', 'Account')
                       : source === 'wan'
                         ? msg('阿里云万相', 'Alibaba Wan')
-                        : 'DeepSeek'}
+                        : source === 'kling'
+                          ? msg('可灵', 'Kling')
+                          : 'DeepSeek'}
                 </button>
               ))}
             </div>
@@ -147,6 +149,7 @@ export default function AccountSection() {
         ))}
       </ul>
       {sources.video === 'wan' && <ServiceKey service="wan" />}
+      {sources.video === 'kling' && <ServiceKey service="kling" />}
       {sources.director === 'deepseek' && <ServiceKey service="deepseek" />}
       <small>
         {msg(

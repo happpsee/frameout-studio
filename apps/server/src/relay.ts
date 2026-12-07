@@ -95,7 +95,7 @@ export function officialProvider(envelope: Record<string, unknown>): OfficialPro
     throw new RelayError(
       400,
       'UNSUPPORTED_PROVIDER',
-      '此转发仅支持 OpenAI、火山方舟和阿里云百炼官方接口',
+      '此转发仅支持 OpenAI、火山方舟、阿里云百炼、DeepSeek 和可灵官方接口',
     );
   const base = OFFICIAL_BASE_URLS[provider];
   if (envelope.baseUrl !== base && envelope.baseUrl !== `${base}/`) {
@@ -129,9 +129,15 @@ export function validateTarget(envelope: unknown): Target {
   const image = path === '/images/generations' || path === '/images/edits';
   let allowed =
     provider !== 'dashscope' &&
+    provider !== 'kling' &&
     method === 'POST' &&
     (path === '/images/generations' || path === '/chat/completions');
   if (provider === 'deepseek') allowed = method === 'POST' && path === '/chat/completions';
+  else if (provider === 'kling')
+    // 可灵 videos only: create a task from words or a first frame, then ask about it.
+    allowed =
+      (method === 'POST' && /^\/(?:text|image)-to-video\/kling-[\w.-]{1,40}$/.test(path)) ||
+      (method === 'GET' && /^\/tasks\?task_ids=[A-Za-z0-9_-]{1,160}$/.test(path));
   else if (provider === 'dashscope') {
     // 万相 videos only: create a task, then ask about it.
     allowed ||= method === 'POST' && path === WAN_SUBMIT_PATH;

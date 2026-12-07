@@ -1,5 +1,12 @@
 /** Every provider the app can be configured for. */
-export const PROVIDER_IDS = ['openai', 'ark', 'compatible', 'dashscope', 'deepseek'] as const;
+export const PROVIDER_IDS = [
+  'openai',
+  'ark',
+  'compatible',
+  'dashscope',
+  'deepseek',
+  'kling',
+] as const;
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 
 export const isProviderId = (value: unknown): value is ProviderId =>
@@ -33,6 +40,8 @@ export const OFFICIAL_BASE_URLS = {
   dashscope: 'https://dashscope.aliyuncs.com/api/v1',
   // DeepSeek, for the director's text work only.
   deepseek: 'https://api.deepseek.com/v1',
+  // 可灵, for videos; its address for users in China.
+  kling: 'https://api-beijing.klingai.com',
 } as const;
 
 export type OfficialProvider = keyof typeof OFFICIAL_BASE_URLS;
@@ -46,6 +55,7 @@ export const PROVIDER_CAPABILITIES: Readonly<
   compatible: { video: true, references: false },
   dashscope: { video: true, references: false },
   deepseek: { video: false, references: false },
+  kling: { video: true, references: false },
 };
 
 /** Pages where a user creates an API key. The desktop app opens only these hosts. */
@@ -54,4 +64,5 @@ export const PROVIDER_KEY_PAGES = {
   ark: 'https://console.volcengine.com/ark',
   dashscope: 'https://bailian.console.aliyun.com/',
   deepseek: 'https://platform.deepseek.com/api_keys',
+  kling: 'https://klingai.com/dev/api-key',
 } as const;

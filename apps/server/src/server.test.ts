@@ -131,6 +131,23 @@ test('阿里云百炼 is reached only for 万相 video tasks, asked to run them 
     assert.throws(() => validateTarget({ ...wan, path }), RelayError, path);
 });
 
+test('可灵 is reached only to make a video and ask about it', () => {
+  const kling: Envelope = {
+    ...BASE,
+    provider: 'kling',
+    baseUrl: 'https://api-beijing.klingai.com',
+  };
+  assert.equal(
+    validateTarget({ ...kling, path: '/image-to-video/kling-2.6' }).url,
+    'https://api-beijing.klingai.com/image-to-video/kling-2.6',
+  );
+  const query: Envelope = { ...kling, path: '/tasks?task_ids=8936', method: 'GET' };
+  delete query.body;
+  assert.equal(validateTarget(query).url, 'https://api-beijing.klingai.com/tasks?task_ids=8936');
+  for (const path of ['/tasks', '/image-to-video/other', '/chat/completions', '/v1/videos'])
+    assert.throws(() => validateTarget({ ...kling, path }), RelayError, path);
+});
+
 test('DeepSeek is reached only for the director’s chat', () => {
   const deepseek: Envelope = {
     ...BASE,
