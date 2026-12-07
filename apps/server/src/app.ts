@@ -14,6 +14,7 @@ import { ACCOUNT_PATH, accountRelay, accountRoutes, backend } from './account.ts
 import { startHoldSweeper } from './video-holds.ts';
 import { PAY_NOTIFY_PATH, payNotifyRoutes, startPaymentReconciler } from './payments.ts';
 import { VOICE_PATH, voiceRoutes } from './voice.ts';
+import { PUBLIC_API_PATH, publicApiRoutes } from './public-api.ts';
 
 // The page is small and names the current build's files, so it is always revalidated.
 const HTML_HEADERS = { 'cache-control': 'no-cache' };
@@ -90,10 +91,22 @@ export function createApp(
       store: createFileStore(directory),
       execute: (task, execution) => (task.kind === 'video' ? video : image)(task, execution),
     });
-    const router = taskRoutes(engine, directory, engine.start());
+    const started = engine.start();
     // A video with reference images and audio may send up to Ark's 64 MB.
     const limit = Math.max(settings.requestLimit, 64 * 1024 * 1024);
-    app.use('/api/tasks', express.json({ limit }), router);
+    // The page's own task routes take keys and have no sign-in: only on the user's computer.
+    if (settings.allowedHosts)
+      app.use('/api/tasks', express.json({ limit }), taskRoutes(engine, directory, started));
+    if (Object.keys(settings.apiTokens).length)
+      app.use(
+        PUBLIC_API_PATH,
+        express.json({ limit }),
+        async (_req, _res, next) => {
+          await started;
+          next();
+        },
+        publicApiRoutes(engine, directory, settings),
+      );
   }
   if (settings.agentToken) app.use('/api/agent', agentRoutes(settings.agentToken));
   // 精剪: clips and edits go to AI MediaKit with the user's own key.

@@ -1,0 +1,169 @@
+// The engine API for other systems: generate pictures and videos with a token, no page needed.
+// Whoever runs the server gives each caller a token (FRAMEOUT_API_TOKENS) and gives the server
+// its provider keys (FRAMEOUT_PLATFORM_<PROVIDER>_KEY). A caller sees only its own tasks.
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import fs from 'node:fs/promises';
+import express, { type Request, type RequestHandler, type Response } from 'express';
+import { OFFICIAL_BASE_URLS, PROVIDER_CAPABILITIES, type OfficialProvider } from '@frameout/shared';
+import type { Settings } from './config.ts';
+import type { Engine } from './engine/engine.ts';
+import type { ImageFile } from './engine/execute-image.ts';
+import { resultPath } from './engine/execute-image.ts';
+import { readImageRequest, readVideoRequest } from './engine/routes.ts';
+import { EngineError, type TaskView } from './engine/task.ts';
+import { OPENAPI } from './openapi.ts';
+import { failure, RelayError, send } from './relay.ts';
+
+export const PUBLIC_API_PATH = '/api/v1';
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const digest = (value: string) => createHash('sha256').update(value).digest();
+const invalid = (message: string) => new RelayError(400, 'INVALID_REQUEST', message);
+const STATUS: Record<string, number> = {
+  INVALID_TASK: 400,
+  NOT_FOUND: 404,
+  NOT_CANCELLABLE: 409,
+  NOT_FINISHED: 409,
+};
+
+/** The caller a bearer token names, compared in constant time; null when it names none. */
+export function callerOf(tokens: Settings['apiTokens'], header: string | undefined) {
+  const given = digest(header?.startsWith('Bearer ') ? header.slice(7) : '');
+  let found: string | null = null;
+  for (const [token, name] of Object.entries(tokens))
+    if (timingSafeEqual(digest(token), given)) found = name;
+  return found;
+}
+
+type Context = { caller: string; metadata?: unknown };
+const callerOfTask = (task: TaskView) => (task.context as Context | undefined)?.caller;
+
+/** What a caller sees of a task: never the request (it can hold large pictures). */
+const shown = ({
+  id,
+  kind,
+  provider,
+  model,
+  status,
+  error,
+  progress,
+  createdAt,
+  ...rest
+}: TaskView) => ({
+  id,
+  kind,
+  provider,
+  model,
+  status,
+  ...(error ? { error } : {}),
+  ...(progress === undefined ? {} : { progress }),
+  metadata: (rest.context as Context | undefined)?.metadata,
+  createdAt,
+  ...(rest.finishedAt ? { finishedAt: rest.finishedAt } : {}),
+});
+
+export function publicApiRoutes(engine: Engine, directory: string, settings: Settings) {
+  const keyed = Object.keys(settings.platformKeys) as OfficialProvider[];
+  for (const provider of keyed)
+    engine.setKey(provider, OFFICIAL_BASE_URLS[provider], settings.platformKeys[provider]!);
+
+  const router = express.Router();
+  const handle =
+    (route: (req: Request, res: Response) => unknown): RequestHandler =>
+    async (req, res) => {
+      try {
+        await route(req, res);
+      } catch (error) {
+        if (error instanceof RelayError)
+          send(res, failure(error.status, error.code, error.message));
+        else if (error instanceof EngineError)
+          send(res, failure(STATUS[error.code] ?? 500, error.code, error.message));
+        else throw error;
+      }
+    };
+  const reply = (res: Response, status: number, value: unknown) =>
+    send(res, { status, body: JSON.stringify(value) });
+
+  router.get('/openapi.json', (_req, res) => void res.json(OPENAPI));
+  router.use((req, res, next) => {
+    const name = callerOf(settings.apiTokens, req.headers.authorization);
+    if (!name) return send(res, failure(401, 'UNAUTHORIZED', '缺少或无效的 API 令牌'));
+    res.locals.caller = name;
+    next();
+  });
+
+  /** The caller's own task, or 404 as if it did not exist. */
+  const own = (res: Response, id: string) => {
+    const task = engine.list().find(item => item.id === id);
+    if (!task || callerOfTask(task) !== res.locals.caller)
+      throw new EngineError('NOT_FOUND', '找不到这个任务');
+    return task;
+  };
+
+  const add = (kind: 'image' | 'video') =>
+    handle(async (req, res) => {
+      const body: unknown = req.body;
+      if (!isObject(body)) throw invalid('请求格式不正确');
+      const provider = body.provider as OfficialProvider;
+      if (!keyed.includes(provider))
+        throw new RelayError(400, 'PROVIDER_OFF', `这台服务没有配置 ${String(provider)} 的 Key`);
+      if (kind === 'video' && !PROVIDER_CAPABILITIES[provider].video)
+        throw invalid('这个服务商不能生成视频');
+      const { model } = body;
+      if (typeof model !== 'string' || !model || model.length > 200) throw invalid('模型名无效');
+      const task = await engine.add({
+        id: `api_${randomBytes(12).toString('hex')}`,
+        kind,
+        provider,
+        baseUrl: OFFICIAL_BASE_URLS[provider],
+        model,
+        request: kind === 'video' ? readVideoRequest(body) : readImageRequest(body),
+        context: { caller: res.locals.caller as string, metadata: body.metadata } satisfies Context,
+      });
+      reply(res, 202, shown(task));
+    });
+  router.post('/images', add('image'));
+  router.post('/videos', add('video'));
+
+  router.get('/tasks', (_req, res) => {
+    const tasks = engine.list().filter(task => callerOfTask(task) === res.locals.caller);
+    reply(res, 200, { tasks: tasks.map(shown) });
+  });
+  router.get(
+    '/tasks/:id',
+    handle((req, res) => reply(res, 200, shown(own(res, String(req.params.id))))),
+  );
+  router.post(
+    '/tasks/:id/cancel',
+    handle(async (req, res) => {
+      const { id } = own(res, String(req.params.id));
+      reply(res, 200, shown(await engine.cancel(id)));
+    }),
+  );
+  router.get(
+    '/tasks/:id/result',
+    handle((req, res) => {
+      const task = own(res, String(req.params.id));
+      if (task.status !== 'succeeded') throw new EngineError('NOT_FINISHED', '任务还没有结果');
+      res
+        .type((task.result as ImageFile).mime)
+        .set('cache-control', 'no-store')
+        .sendFile(resultPath(directory, task.id), { dotfiles: 'allow' }, error => {
+          if (error && !res.headersSent)
+            send(res, failure(404, 'RESULT_MISSING', '结果文件不存在'));
+        });
+    }),
+  );
+  // Done with a finished task: forget it and its file.
+  router.delete(
+    '/tasks/:id',
+    handle(async (req, res) => {
+      const { id } = own(res, String(req.params.id));
+      await engine.acknowledge(id);
+      await fs.rm(resultPath(directory, id), { force: true });
+      res.status(204).end();
+    }),
+  );
+  return router;
+}
