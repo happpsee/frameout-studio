@@ -223,6 +223,7 @@ const english = {
   项目文件格式无法读取: 'Cannot read this project file',
   已保存到本机: 'Saved locally',
   已保存到此浏览器: 'Saved to this browser',
+  已保存到服务器: 'Saved to the server',
   '请先保存或移除仅本次可用的素材，再创建版本':
     'Save or remove session-only assets before creating a version.',
   手动版本: 'Manual version',

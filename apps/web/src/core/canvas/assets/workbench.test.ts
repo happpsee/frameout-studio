@@ -22,7 +22,11 @@ vi.mock('../../project/media-store', () => ({
     blobs.delete(id);
   }),
 }));
-vi.mock('../../../platform', () => ({ isDesktop: () => false, desktopBridge: () => undefined }));
+vi.mock('../../../platform', () => ({
+  isDesktop: () => false,
+  desktopBridge: () => undefined,
+  storageBridge: () => undefined,
+}));
 beforeEach(() => {
   vi.stubGlobal('Blob', NodeBlob);
   vi.stubGlobal('File', NodeFile);

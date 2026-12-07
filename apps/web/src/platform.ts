@@ -12,3 +12,15 @@ declare global {
 export const desktopBridge = (): DesktopBridge | undefined => window.frameoutDesktop;
 
 export const isDesktop = (): boolean => desktopBridge() !== undefined;
+
+type Storage = DesktopBridge['storage'];
+let serverStorage: Storage | undefined;
+/** A self-hosted server that keeps the signed-in person's work; see core/project/server-storage. */
+export function setServerStorage(storage: Storage | undefined) {
+  serverStorage = storage;
+}
+/**
+ * Where projects, settings and media are kept as key → bytes: the desktop app's disk, the
+ * server, or undefined for the browser's own storage.
+ */
+export const storageBridge = (): Storage | undefined => desktopBridge()?.storage ?? serverStorage;

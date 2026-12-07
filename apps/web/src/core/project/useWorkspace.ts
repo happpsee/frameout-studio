@@ -20,6 +20,7 @@ import { isDesktop } from '../../platform';
 import { useProjectSync } from './useProjectSync';
 import { projectCost, totalCost } from '../generation/pricing';
 import { withUsage } from '../generation/usage-history';
+import { usesServerStorage } from './server-storage';
 
 /**
  * Everything an edit can change, which undo puts back: the whole project except where the canvas
@@ -87,7 +88,11 @@ export function useWorkspace(projectId: string) {
   const [project, setProject] = useState(() => restore(projectId));
   const [keys] = useState(() => projectDataKeys(projectId));
   const projectRef = useRef(project);
-  const savedLabel = isDesktop() ? '已保存到本机' : '已保存到此浏览器';
+  const savedLabel = isDesktop()
+    ? '已保存到本机'
+    : usesServerStorage()
+      ? '已保存到服务器'
+      : '已保存到此浏览器';
   const [saveStatus, setSaveStatus] = useState<EditorMessage>(savedLabel);
   const undoStack = useRef<Snapshot[]>([]);
   const redoStack = useRef<Snapshot[]>([]);

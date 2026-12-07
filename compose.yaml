@@ -13,6 +13,8 @@ services:
       FRAMEOUT_INTERNAL_TOKEN: "${FRAMEOUT_INTERNAL_TOKEN:?Set FRAMEOUT_INTERNAL_TOKEN in deploy/.env}"
       # Engine API (/api/v1): tasks, uploads and films live in the app_data volume.
       FRAMEOUT_TASKS_DIR: /data/tasks
+      # Signed-in people's projects and media, kept on the server instead of in their browsers.
+      FRAMEOUT_STORAGE_DIR: /data/storage
       FRAMEOUT_API_TOKENS: "${FRAMEOUT_API_TOKENS:-}"
       FRAMEOUT_PLATFORM_ARK_KEY: "${FRAMEOUT_PLATFORM_ARK_KEY:-}"
       FRAMEOUT_PLATFORM_DASHSCOPE_KEY: "${FRAMEOUT_PLATFORM_DASHSCOPE_KEY:-}"

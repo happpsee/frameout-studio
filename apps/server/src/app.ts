@@ -17,6 +17,7 @@ import { VOICE_PATH, voiceRoutes } from './voice.ts';
 import { OIDC_PATH, oidcRoutes } from './oidc.ts';
 import { providerRoutes } from './manifests.ts';
 import { PUBLIC_API_PATH, publicApiRoutes } from './public-api.ts';
+import { STORAGE_PATH, storageRoutes } from './storage.ts';
 import { objectStoreFromEnv, type ObjectStore } from './object-store.ts';
 
 // The page is small and names the current build's files, so it is always revalidated.
@@ -71,6 +72,7 @@ export function createApp(
   app.use(OIDC_PATH, oidcRoutes(settings, fetchImpl));
   app.use(PROVIDERS_PATH, providerRoutes(settings));
   app.use(ACCOUNT_PATH, accountRoutes(settings, fetchImpl));
+  app.use(STORAGE_PATH, storageRoutes(settings, fetchImpl));
   app.use(PAY_NOTIFY_PATH, payNotifyRoutes(settings, fetchImpl));
   // In the cloud: holds nobody came back for are settled or given back; unpaid orders checked.
   if (settings.accountApi && settings.sweepHolds) {

@@ -1,7 +1,7 @@
 import { msg } from '../../i18n';
 import { useId, useState } from 'react';
 import { readStoredValue, writeStoredValue } from '../../core/project/desktop-storage';
-import { isDesktop } from '../../platform';
+import { storageBridge } from '../../platform';
 import '../../styles/browser-notice.css';
 
 export const BROWSER_NOTICE_KEY = 'frameout-browser-storage-notice-v1';
@@ -15,13 +15,13 @@ function dismissed(): boolean {
 }
 
 /**
- * Web only: works live in this browser's storage, so say once that clearing
+ * Browser storage only (not the desktop app, not a server that keeps the work): works live here, so say once that clearing
  * browser data or switching browsers loses them. The desktop app saves to disk.
  * One short line in the canvas label row, so it never covers the empty-canvas headline;
  * the full explanation opens on request.
  */
 export default function BrowserStorageNotice() {
-  const [open, setOpen] = useState(() => !isDesktop() && !dismissed());
+  const [open, setOpen] = useState(() => !storageBridge() && !dismissed());
   const [details, setDetails] = useState(false);
   const detailsId = useId();
   if (!open) return null;

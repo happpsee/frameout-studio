@@ -28,6 +28,7 @@ import { isDesktop } from '../../platform';
 import { canRememberKeys } from './secrets';
 import ServiceKey from './ServiceKey';
 import TopUp from './TopUp';
+import { serverKeepsWork, usesServerStorage } from '../../core/project/server-storage';
 import './account.css';
 
 const sourceLabel = (source: Source) =>
@@ -168,6 +169,19 @@ export default function AccountSection() {
         <SignIn />
       )}
       {signedIn && view && <TopUp />}
+      {serverKeepsWork() && (
+        <small className="fo-account-storage">
+          {usesServerStorage()
+            ? msg(
+                '项目和素材存在这台服务器上，换电脑登录也能看到。这台浏览器里原来的项目还在本机，退出登录后可见。',
+                'Projects and media are kept on this server and follow you to any computer. Projects made in this browser before stay here; sign out to see them.',
+              )
+            : msg(
+                '登录后，项目和素材会存到这台服务器上，换电脑也能接着做。',
+                'Sign in and your projects and media are kept on this server, on any computer.',
+              )}
+        </small>
+      )}
       <ul
         className="fo-account-sources"
         aria-label={msg('每项能力用什么付费', 'How each capability is paid')}

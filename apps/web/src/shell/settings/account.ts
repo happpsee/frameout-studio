@@ -7,6 +7,7 @@ import { msg } from '../../i18n';
 import type { AIConfig } from '../../types';
 import { readStoredValue, writeStoredValue } from '../../core/project/desktop-storage';
 import { canRememberKeys, rememberedKey, rememberKey } from './secrets';
+import { rememberServerSession, serverSession } from '../../core/project/server-storage';
 import { customKeyValue, customVideos, findCustomVideo } from './custom-videos';
 
 export type Capability = 'image' | 'video' | 'director';
@@ -117,7 +118,7 @@ export function loadAccount() {
   const service = readStoredValue(ACCOUNT_VIDEO_KEY);
   if ((ACCOUNT_VIDEO_SERVICES as readonly (string | null)[]).includes(service))
     accountVideo = service as AccountVideoService;
-  token ||= rememberedKey('frameout-account');
+  token ||= rememberedKey('frameout-account') || serverSession();
   changed();
   if (backFromOidc()) return;
   if (token) void refreshAccount();
@@ -229,6 +230,8 @@ async function adopt(signed: Signed, remember: boolean) {
   problem = '';
   if (remember && canRememberKeys()) await rememberKey('frameout-account', token);
   changed();
+  // On a server that keeps people's work: from now on the projects are the ones stored there.
+  rememberServerSession(token);
 }
 
 export const register = (email: string, password: string, remember: boolean) =>
@@ -241,6 +244,7 @@ async function forget() {
   view = null;
   if (canRememberKeys()) await rememberKey('frameout-account', null).catch(() => {});
   changed();
+  rememberServerSession(null);
 }
 
 export async function logout() {

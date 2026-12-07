@@ -3,6 +3,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import { loadDesktopStorage } from './core/project/desktop-storage';
+import { connectServerStorage } from './core/project/server-storage';
 import { loadRememberedKeys } from './shell/settings/secrets';
 import { loadAccount } from './shell/settings/account';
 import { loadCatalog } from './shell/settings/custom-videos';
@@ -59,4 +60,19 @@ if (desktop) {
       </main>,
     );
   });
-} else render();
+} else
+  // A self-hosted server may keep this person's projects; then they are read from it first.
+  void connectServerStorage()
+    .then(loadDesktopStorage)
+    .then(render, () => {
+      initializeLocale();
+      root.render(
+        <main style={{ padding: 32 }}>
+          <h1>{msg('项目读取失败', 'Could not load projects')}</h1>
+          <p>{msg('连不上服务器，请稍后重试。', 'Could not reach the server. Try again later.')}</p>
+          <button type="button" onClick={() => location.reload()}>
+            {msg('重试', 'Retry')}
+          </button>
+        </main>,
+      );
+    });
