@@ -6,8 +6,10 @@ import { msg } from '../../i18n';
 import {
   deepseekKeyValue,
   klingKeyValue,
+  minimaxKeyValue,
   saveDeepseekKey,
   saveKlingKey,
+  saveMinimaxKey,
   saveWanKey,
   wanKeyValue,
 } from './account';
@@ -37,6 +39,18 @@ const SERVICES = {
       ),
     console: () => msg('去可灵开发者平台', 'Open the console'),
     label: () => msg('可灵 API Key', 'Kling API key'),
+  },
+  minimax: {
+    value: minimaxKeyValue,
+    save: saveMinimaxKey,
+    page: PROVIDER_KEY_PAGES.minimax,
+    about: () =>
+      msg(
+        '海螺 H3 极速版 768P 有声约 0.4 元/秒，可从文字或首帧生成。在 MiniMax 开放平台创建 API Key 填在这里。',
+        'Hailuo H3 Highspeed with sound is about ¥0.4 a second at 768P, from words or a first frame. Create an API key on the MiniMax platform.',
+      ),
+    console: () => msg('去 MiniMax 开放平台', 'Open the console'),
+    label: () => msg('MiniMax API Key', 'MiniMax API key'),
   },
   deepseek: {
     value: deepseekKeyValue,

@@ -148,6 +148,19 @@ test('可灵 is reached only to make a video and ask about it', () => {
     assert.throws(() => validateTarget({ ...kling, path }), RelayError, path);
 });
 
+test('海螺 is reached only to make a video and ask about it', () => {
+  const minimax: Envelope = { ...BASE, provider: 'minimax', baseUrl: 'https://api.minimax.cn' };
+  assert.equal(
+    validateTarget({ ...minimax, path: '/v2/video_generation' }).url,
+    'https://api.minimax.cn/v2/video_generation',
+  );
+  const query: Envelope = { ...minimax, path: '/v2/query/video_generation/4240', method: 'GET' };
+  delete query.body;
+  assert.equal(validateTarget(query).url, 'https://api.minimax.cn/v2/query/video_generation/4240');
+  for (const path of ['/v1/chat/completions', '/v1/video_generation', '/v2/files'])
+    assert.throws(() => validateTarget({ ...minimax, path }), RelayError, path);
+});
+
 test('DeepSeek is reached only for the director’s chat', () => {
   const deepseek: Envelope = {
     ...BASE,

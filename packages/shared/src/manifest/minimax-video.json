@@ -1,0 +1,66 @@
+{
+  "id": "minimax",
+  "label": "海螺",
+  "create": {
+    "path": "/v2/video_generation",
+    "body": {
+      "model": { "$ref": "request.model" },
+      "content": {
+        "$concatArrays": [
+          [{ "type": "text", "text": { "$ref": "request.prompt" } }],
+          {
+            "$if": {
+              "condition": { "$ref": "request.firstFrame" },
+              "then": [
+                {
+                  "type": "image_url",
+                  "image_url": { "url": { "$ref": "request.firstFrame" } },
+                  "role": "first_frame"
+                }
+              ],
+              "else": []
+            }
+          }
+        ]
+      },
+      "resolution": {
+        "$if": {
+          "condition": { "$includes": [{ "$ref": "request.resolution" }, "480"] },
+          "then": "480P",
+          "else": "768P"
+        }
+      },
+      "duration": { "$max": [4, { "$min": [15, { "$round": { "$ref": "request.duration" } }] }] },
+      "ratio": {
+        "$if": {
+          "condition": { "$ref": "request.firstFrame" },
+          "then": "adaptive",
+          "else": {
+            "$lookup": {
+              "key": { "$ref": "request.ratio" },
+              "in": { "16:9": "16:9", "9:16": "9:16", "1:1": "1:1", "4:3": "4:3", "3:4": "3:4" },
+              "default": "16:9"
+            }
+          }
+        }
+      },
+      "aigc_watermark": false
+    }
+  },
+  "poll": { "path": "/v2/query/video_generation/{{taskId}}" },
+  "response": {
+    "taskId": { "$coalesce": [{ "$ref": "response.task_id" }, { "$ref": "response.task.id" }] },
+    "status": { "$coalesce": [{ "$ref": "response.task.status" }, "queued"] },
+    "video": { "$ref": "response.task.content.url" },
+    "model": { "$ref": "response.task.model" },
+    "errorCode": { "$ref": "response.task.error.code" },
+    "errorMessage": { "$ref": "response.task.error.message" }
+  },
+  "statuses": {
+    "queued": "queued",
+    "running": "running",
+    "succeeded": "succeeded",
+    "failed": "failed",
+    "cancelled": "failed"
+  }
+}

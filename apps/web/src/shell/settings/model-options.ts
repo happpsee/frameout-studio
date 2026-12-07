@@ -13,6 +13,7 @@ const PROVIDER_NAMES = {
   dashscope: 'Alibaba Cloud Model Studio',
   deepseek: 'DeepSeek',
   kling: 'Kling',
+  minimax: 'MiniMax Hailuo',
 };
 export function providerLabel(provider: Provider) {
   return msg(PROVIDERS[provider].label, PROVIDER_NAMES[provider]);
@@ -80,6 +81,16 @@ const knownModels = (): Readonly<Record<Provider, Record<ModelKind, readonly Kno
       },
     ],
   },
+  minimax: {
+    image: [],
+    video: [
+      {
+        id: 'MiniMax-H3-Highspeed',
+        name: '海螺 H3 极速版',
+        note: msg('有声，可从文字或首帧生成', 'With sound, from words or a first frame'),
+      },
+    ],
+  },
 });
 
 /** Whether the provider's models are picked from a list rather than typed in. */
@@ -124,11 +135,13 @@ export function parameterOptions(config: AIConfig) {
   // The compatible video adapter only maps 16:9 / 9:16 at 720p or 1080p.
   const compatible = config.provider === 'compatible';
   const ratios = compatible ? ['16:9', '9:16'] : ['16:9', '9:16', '1:1'];
-  // 万相 and 可灵 make 720P or 1080P.
+  // 万相 and 可灵 make 720P or 1080P; 海螺's fast model 480P or 768P.
   const resolutions =
-    compatible || config.provider === 'dashscope' || config.provider === 'kling'
-      ? ['720p', '1080p']
-      : ['480p', '720p', '1080p'];
+    config.provider === 'minimax'
+      ? ['480p', '768p']
+      : compatible || config.provider === 'dashscope' || config.provider === 'kling'
+        ? ['720p', '1080p']
+        : ['480p', '720p', '1080p'];
   const durations = preset.videoDurations.length ? preset.videoDurations : ['5'];
   return {
     sizes: withCurrent(preset.imageSizes, config.imageSize).map(value => ({

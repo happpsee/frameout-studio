@@ -110,6 +110,18 @@ const PROVIDERS: Readonly<Record<Provider, Readonly<ProviderPreset>>> = Object.f
     note: '可灵视频，在可灵开发者平台创建 API Key。',
     keyUrl: PROVIDER_KEY_PAGES.kling,
   }),
+  // Videos only, like 百炼: MiniMax's own API with the user's MiniMax key.
+  minimax: Object.freeze({
+    label: '海螺',
+    baseUrl: OFFICIAL_BASE_URLS.minimax,
+    defaultImageModel: '',
+    defaultVideoModel: 'MiniMax-H3-Highspeed',
+    imageSizes: [],
+    videoDurations: ['5', '6', '8', '10', '15'],
+    canVideo: true,
+    note: '海螺视频，在 MiniMax 开放平台创建 API Key。',
+    keyUrl: PROVIDER_KEY_PAGES.minimax,
+  }),
   // The director only: chosen for AI 导演 in the settings, next to the provider of the rest.
   deepseek: Object.freeze({
     label: 'DeepSeek',

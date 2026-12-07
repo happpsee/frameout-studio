@@ -4,6 +4,7 @@
 import { evaluate, type Json } from './expression.ts';
 import arkVideo from './ark-video.json' with { type: 'json' };
 import klingVideo from './kling-video.json' with { type: 'json' };
+import minimaxVideo from './minimax-video.json' with { type: 'json' };
 import wanVideo from './wan-video.json' with { type: 'json' };
 
 export type TaskStatus = 'queued' | 'running' | 'succeeded' | 'failed';
@@ -47,6 +48,7 @@ export const VIDEO_MANIFESTS: Readonly<Record<string, VideoManifest>> = Object.f
   ark: arkVideo as unknown as VideoManifest,
   dashscope: wanVideo as unknown as VideoManifest,
   kling: klingVideo as unknown as VideoManifest,
+  minimax: minimaxVideo as unknown as VideoManifest,
 });
 
 const text = (value: unknown) =>

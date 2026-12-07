@@ -162,7 +162,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
   }, [engineOn, config.provider, config.baseUrl, config.key]);
   // Videos on their own service (万相, 可灵) need that service's key too.
   const video = sourced(config, 'video');
-  const videoKey = video.provider === 'dashscope' || video.provider === 'kling' ? video.key : '';
+  const videoKey = ['dashscope', 'kling', 'minimax'].includes(video.provider) ? video.key : '';
   useEffect(() => {
     if (engineOn && videoKey) giveKey(video.provider, video.baseUrl, videoKey).catch(() => {});
   }, [engineOn, video.provider, video.baseUrl, videoKey]);

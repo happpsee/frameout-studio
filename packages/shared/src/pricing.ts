@@ -29,7 +29,14 @@ const VIDEO: Record<string, Record<string, number>> = {
   'wan2.6-t2v': { '720p': 0.6, '1080p': 1 },
   // 可灵 (klingai.com/document-api/pricing/base/video, 2026-12-07): 2.6 without sound.
   'kling-2.6': { '720p': 0.3, '1080p': 0.5 },
+  // MiniMax 海螺 (platform.minimaxi.com/docs/guides/pricing-paygo, 2026-12-07), with sound.
+  'MiniMax-H3-Highspeed': { '480p': 0.26, '768p': 0.4 },
 };
+
+/** Providers whose videos have listed prices. */
+const VIDEO_PROVIDERS = ['ark', 'dashscope', 'kling', 'minimax'] as const;
+const isVideoProvider = (provider: string): provider is (typeof VIDEO_PROVIDERS)[number] =>
+  (VIDEO_PROVIDERS as readonly string[]).includes(provider);
 
 /** Model ids carry a date suffix (…-260628); prices are listed by the name before it. */
 const family = (model: string) => model.replace(/-\d{6}$/, '');
@@ -58,8 +65,7 @@ export function videoPrice(o: {
   resolution?: string;
   seconds: number;
 }) {
-  if ((o.provider !== 'ark' && o.provider !== 'dashscope' && o.provider !== 'kling') || !o.seconds)
-    return null;
+  if (!isVideoProvider(o.provider) || !o.seconds) return null;
   const rates = VIDEO[family(o.model || PROVIDERS[o.provider].defaultVideoModel)];
   const perSecond = rates?.[String(o.resolution ?? '720p').toLowerCase()];
   return perSecond ? round(perSecond * Math.round(o.seconds)) : null;
