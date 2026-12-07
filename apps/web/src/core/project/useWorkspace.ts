@@ -99,7 +99,7 @@ export function useWorkspace(projectId: string) {
     if (next === projectRef.current) return;
     if (record) {
       undoStack.current.push(snapshot(projectRef.current));
-      if (undoStack.current.length > 40) undoStack.current.shift();
+      if (undoStack.current.length > 200) undoStack.current.shift();
       redoStack.current = [];
     }
     projectRef.current = next;
