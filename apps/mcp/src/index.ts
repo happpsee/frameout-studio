@@ -7,6 +7,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { AppError, call, upload } from './app-client.ts';
 import { registerProjectTools } from './project-tools.ts';
+import { isPersonalToken, registerEngineProjectTools } from './engine-project-tools.ts';
 import { engineApiFromEnv, registerEngineTools } from './engine-tools.ts';
 
 const MEDIA_TYPES: Record<string, string> = {
@@ -240,13 +241,11 @@ ${SPEND}`,
 registerProjectTools(server, safely);
 // With a FRAMEOUT server configured, the engine API's tools too.
 const engineApi = engineApiFromEnv();
-if (engineApi)
-  registerEngineTools(
-    server,
-    safely,
-    engineApi,
-    file => MEDIA_TYPES[path.extname(file).toLowerCase()],
-  );
+const mediaType = (file: string) => MEDIA_TYPES[path.extname(file).toLowerCase()];
+if (engineApi) registerEngineTools(server, safely, engineApi, mediaType);
+// A person's own token also reaches the projects they keep on that server.
+if (engineApi && isPersonalToken(engineApi))
+  registerEngineProjectTools(server, safely, engineApi, mediaType);
 
 const RUNNING = new Set(['submitting', 'queued', 'running']);
 

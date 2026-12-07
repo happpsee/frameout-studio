@@ -26,7 +26,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg fonts-noto-cjk \
  && rm -rf /var/lib/apt/lists/* \
  && mkdir -p /data/tasks && chown -R 10001:10001 /data
-COPY --from=build --chown=10001:10001 /build/apps/server/dist/index.cjs ./server/index.cjs
+COPY --from=build --chown=10001:10001 /build/apps/server/dist/index.cjs /build/apps/server/dist/project-ops.mjs ./server/
 COPY --from=build --chown=10001:10001 /build/apps/web/dist ./frontend/dist
 USER 10001:10001
 EXPOSE 8000

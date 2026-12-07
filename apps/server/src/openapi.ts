@@ -11,7 +11,8 @@ export const OPENAPI = {
     title: 'FRAMEOUT engine API',
     version: '1.0.0',
     description:
-      '用令牌生成图片和视频。任务异步执行：提交后拿到任务，轮询 GET /tasks/{id} 直到 succeeded，再取 /tasks/{id}/result。',
+      '用令牌生成图片和视频。任务异步执行：提交后拿到任务，轮询 GET /tasks/{id} 直到 succeeded，再取 /tasks/{id}/result。' +
+      '开了帧外账号的服务器也接受个人令牌（fo_pat_…，在帧外账号里创建），并可读写这个人保存在服务器上的画布项目（/projects）。',
   },
   servers: [{ url: '/api/v1' }],
   security: [{ bearer: [] }],
@@ -138,6 +139,75 @@ export const OPENAPI = {
       get: {
         summary: '取成片 MP4',
         responses: { 200: { description: '成片', content: { 'video/mp4': {} } }, 409: error },
+      },
+    },
+    '/projects': {
+      get: {
+        summary: '自己的画布项目（只限个人令牌）',
+        responses: { 200: { description: '项目列表', ...json(ref('ProjectList')) }, 403: error },
+      },
+      post: {
+        summary: '新建项目',
+        requestBody: json({ type: 'object', properties: { title: { type: 'string' } } }),
+        responses: {
+          201: {
+            description: '已建好',
+            ...json({
+              type: 'object',
+              properties: {
+                id: { type: 'string' },
+                title: { type: 'string' },
+                version: { type: 'string' },
+              },
+            }),
+          },
+          403: error,
+        },
+      },
+    },
+    '/projects/{id}': {
+      parameters: [taskId],
+      get: {
+        summary: '读项目：卡片、连线、笔记、成片和音轨；version 用于修改',
+        responses: { 200: { description: '项目', ...json({ type: 'object' }) }, 404: error },
+      },
+      patch: {
+        summary: '修改项目，操作和帧外插件的 edit_project 相同；整批成功或整批不改',
+        requestBody: {
+          required: true,
+          ...json({
+            type: 'object',
+            required: ['version', 'operations'],
+            properties: {
+              version: { type: 'string', description: '读到的版本；项目已被改过时返回 409' },
+              operations: { type: 'array', items: { type: 'object' } },
+            },
+          }),
+        },
+        responses: {
+          200: { description: '新版本和每个操作的结果', ...json({ type: 'object' }) },
+          400: error,
+          404: error,
+          409: error,
+        },
+      },
+    },
+    '/projects/{id}/media': {
+      parameters: [taskId, { name: 'name', in: 'query', schema: { type: 'string' } }],
+      post: {
+        summary: '把图片、视频或音频放到画布上，成为一张新卡片',
+        requestBody: { required: true, content: { 'image/*': {}, 'video/*': {}, 'audio/*': {} } },
+        responses: {
+          201: {
+            description: '新卡片',
+            ...json({
+              type: 'object',
+              properties: { cardId: { type: 'string' }, version: { type: 'string' } },
+            }),
+          },
+          400: error,
+          404: error,
+        },
       },
     },
   },
@@ -281,6 +351,25 @@ export const OPENAPI = {
           metadata: {},
           createdAt: { type: 'number' },
           finishedAt: { type: 'number' },
+        },
+      },
+      ProjectList: {
+        type: 'object',
+        properties: {
+          projects: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                id: { type: 'string' },
+                title: { type: 'string' },
+                updatedAt: { type: 'number' },
+                cardCount: { type: 'number' },
+                shotCount: { type: 'number' },
+                durationSeconds: { type: 'number' },
+              },
+            },
+          },
         },
       },
       ErrorBody: {

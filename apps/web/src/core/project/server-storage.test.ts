@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { setServerStorage } from '../../platform';
 import { loadDesktopStorage, readStoredValue, writeStoredValue } from './desktop-storage';
 import { getMedia, putMedia } from './media-store';
+import { prepareProject } from './projects';
 import { connectServerStorage, usesServerStorage } from './server-storage';
 
 // jsdom's Blob has no arrayBuffer() or text(); browsers do.
@@ -36,12 +37,19 @@ it('signed in on a server that keeps work, projects and media are stored there',
   });
   vi.stubGlobal('fetch', fetch);
   localStorage.setItem('frameout-account-session', 'tok');
-  stored.set('frameout-projects-v1', new TextEncoder().encode('{"projects":[]}').buffer);
+  const bytes = (text: string) => new TextEncoder().encode(text).buffer as ArrayBuffer;
+  const index = '{"version":1,"projects":[{"id":"p1","title":"码头","createdAt":1,"updatedAt":1}]}';
+  stored.set('frameout-projects-v1', bytes(index));
+  const project = '{"version":1,"title":"码头","cards":[],"sequence":[]}';
+  stored.set('frameout-project-p1', bytes(project));
 
   await connectServerStorage();
   await loadDesktopStorage();
   expect(usesServerStorage()).toBe(true);
-  expect(readStoredValue('frameout-projects-v1')).toBe('{"projects":[]}');
+  expect(readStoredValue('frameout-projects-v1')).toBe(index);
+  // A project is read from the server before it opens, not started empty (and saved over).
+  await prepareProject('p1');
+  expect(readStoredValue('frameout-project-p1')).toBe(project);
   await writeStoredValue('frameout-theme', 'dark');
   expect(new TextDecoder().decode(stored.get('frameout-theme'))).toBe('dark');
   // Nothing went to the browser's own storage.

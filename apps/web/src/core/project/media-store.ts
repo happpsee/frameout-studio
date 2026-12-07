@@ -27,6 +27,13 @@ function open(): Promise<IDBDatabase> {
     });
   return database;
 }
+/** A file as the desktop and the server keep it: the type's length, the type, then the bytes. */
+export async function encodeMedia(blob: Blob): Promise<ArrayBuffer> {
+  const type = new TextEncoder().encode(blob.type);
+  if (type.length > 255) throw new Error(t('素材类型不可用'));
+  return new Blob([Uint8Array.of(type.length), type, blob]).arrayBuffer();
+}
+
 export async function putMedia(blob: Blob): Promise<string> {
   if (!/^(image|video|audio)\//.test(blob.type))
     throw new Error(
@@ -36,10 +43,7 @@ export async function putMedia(blob: Blob): Promise<string> {
   const storage = storageBridge();
   if (storage) {
     if (blob.size > MAX_MEDIA_BYTES) throw new DesktopMediaTooLargeError();
-    const type = new TextEncoder().encode(blob.type);
-    if (type.length > 255) throw new Error(t('素材类型不可用'));
-    const data = await new Blob([Uint8Array.of(type.length), type, blob]).arrayBuffer();
-    await storage.write(id, data);
+    await storage.write(id, await encodeMedia(blob));
     return id;
   }
   const db = await open();
@@ -65,6 +69,11 @@ export async function getMedia(id: string): Promise<Blob | null> {
       throw new Error(msg('本地素材类型不可用', 'Unsupported local media type'));
     return new Blob([new Uint8Array(data, headerLength)], { type });
   }
+  return browserMedia(id);
+}
+
+/** A file kept in this browser, even while the server keeps this person's work. */
+export async function browserMedia(id: string): Promise<Blob | null> {
   const db = await open();
   return new Promise((resolve, reject) => {
     const request = db.transaction('media', 'readonly').objectStore('media').get(id);

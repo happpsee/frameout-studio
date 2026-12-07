@@ -4,6 +4,7 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import { loadDesktopStorage } from './core/project/desktop-storage';
 import { connectServerStorage } from './core/project/server-storage';
+import { prepareProject } from './core/project/projects';
 import { loadRememberedKeys } from './shell/settings/secrets';
 import { loadAccount } from './shell/settings/account';
 import { loadCatalog } from './shell/settings/custom-videos';
@@ -64,6 +65,13 @@ if (desktop) {
   // A self-hosted server may keep this person's projects; then they are read from it first.
   void connectServerStorage()
     .then(loadDesktopStorage)
+    // Reloaded inside a project: its files are read before the studio shows it.
+    .then(() => {
+      const id = /^#\/studio\/([a-z0-9]{1,40})/.exec(location.hash)?.[1];
+      return id
+        ? prepareProject(id).catch(() => history.replaceState(null, '', '#/projects'))
+        : undefined;
+    })
     .then(render, () => {
       initializeLocale();
       root.render(

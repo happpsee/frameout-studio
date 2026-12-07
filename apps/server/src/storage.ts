@@ -1,12 +1,12 @@
 // Server storage for the page: on a self-hosted FRAMEOUT, a signed-in person's projects, settings
 // and media live here instead of in the browser, so they follow the person to any computer.
 // It is the same key → bytes store the desktop app keeps on disk; the page uses it the same way.
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import express, { type Router } from 'express';
-import { backend } from './account.ts';
 import type { Settings } from './config.ts';
+import { whoIs } from './people.ts';
 import { failure, send, type FetchImpl } from './relay.ts';
 
 export const STORAGE_PATH = '/api/storage';
@@ -14,22 +14,16 @@ const KEY = /^[\w.:-]{1,160}$/;
 // A little over the page's largest media file (100 MB).
 const LIMIT = '110mb';
 
-/** Signed-in people by session token, for a minute, so each read does not ask the backend. */
-function whoIs(settings: Settings, fetchImpl: FetchImpl) {
-  const seen = new Map<string, { id: number; until: number }>();
-  return async (authorization: string | undefined) => {
-    if (!authorization?.startsWith('Bearer ')) return null;
-    const hash = createHash('sha256').update(authorization).digest('hex');
-    const known = seen.get(hash);
-    if (known && known.until > Date.now()) return known.id;
-    const answer = await backend(settings, fetchImpl, 'GET', '/me', { authorization });
-    if (!answer.ok) return null;
-    const { id } = (await answer.json()) as { id?: unknown };
-    if (typeof id !== 'number') return null;
-    if (seen.size > 10_000) seen.clear();
-    seen.set(hash, { id, until: Date.now() + 60_000 });
-    return id;
-  };
+/** Where a person's stored value lives. */
+export const storedFile = (root: string, user: number, key: string) =>
+  path.join(root, 'users', String(user), key);
+
+/** Written beside it, then moved over it: a reader never sees half a file. */
+export async function writeStored(file: string, bytes: Buffer | string) {
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const partial = `${file}.${randomBytes(6).toString('hex')}.partial`;
+  await fs.writeFile(partial, bytes);
+  await fs.rename(partial, file);
 }
 
 export function storageRoutes(settings: Settings, fetchImpl: FetchImpl): Router {
@@ -46,7 +40,7 @@ export function storageRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
     if (!KEY.test(key)) return send(res, failure(404, 'NOT_FOUND', '接口不存在'));
     const user = await who(req.headers.authorization).catch(() => null);
     if (user === null) return send(res, failure(401, 'SIGN_IN_REQUIRED', '请先登录帧外账号'));
-    res.locals.file = path.join(root!, 'users', String(user), key);
+    res.locals.file = storedFile(root!, user, key);
     next();
   });
   router.get('/:key', (_req, res) => {
@@ -63,11 +57,7 @@ export function storageRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
       await fs.rm(file, { force: true });
       return void res.status(204).end();
     }
-    await fs.mkdir(path.dirname(file), { recursive: true });
-    // Written beside it, then moved over it: a reader never sees half a file.
-    const partial = `${file}.${randomBytes(6).toString('hex')}.partial`;
-    await fs.writeFile(partial, bytes);
-    await fs.rename(partial, file);
+    await writeStored(file, bytes);
     res.status(204).end();
   });
   return router;

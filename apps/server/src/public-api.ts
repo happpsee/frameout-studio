@@ -1,6 +1,7 @@
 // The engine API for other systems: generate pictures and videos with a token, no page needed.
 // Whoever runs the server gives each caller a token (FRAMEOUT_API_TOKENS) and gives the server
 // its provider keys (FRAMEOUT_PLATFORM_<PROVIDER>_KEY). A caller sees only its own tasks.
+// With accounts, a person's own token (fo_pat_…) works too, and also reaches their projects.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs/promises';
 import express, { type Request, type RequestHandler, type Response } from 'express';
@@ -12,10 +13,12 @@ import { resultPath } from './engine/execute-image.ts';
 import { readImageRequest, readVideoRequest } from './engine/routes.ts';
 import { EngineError, type TaskView } from './engine/task.ts';
 import { OPENAPI } from './openapi.ts';
+import { PERSONAL_TOKEN_PREFIX, whoIs } from './people.ts';
+import { loadProjectOps, projectRoutes } from './projects-api.ts';
 import { sendResult, type ObjectStore } from './object-store.ts';
 import { Renders } from './render/renders.ts';
 import { renderRoutes } from './render/routes.ts';
-import { failure, RelayError, send } from './relay.ts';
+import { failure, RelayError, send, type FetchImpl } from './relay.ts';
 
 export const PUBLIC_API_PATH = '/api/v1';
 
@@ -71,6 +74,7 @@ export function publicApiRoutes(
   directory: string,
   settings: Settings,
   store: ObjectStore | null = null,
+  fetchImpl: FetchImpl = fetch,
 ) {
   const keyed = Object.keys(settings.platformKeys) as OfficialProvider[];
   for (const provider of keyed)
@@ -87,6 +91,12 @@ export function publicApiRoutes(
           send(res, failure(error.status, error.code, error.message));
         else if (error instanceof EngineError)
           send(res, failure(STATUS[error.code] ?? 500, error.code, error.message));
+        // The studio's project rules refuse an edit they cannot make (INVALID_OPERATION…).
+        else if (/^INVALID_/.test(String((error as { code?: unknown }).code)))
+          send(
+            res,
+            failure(400, String((error as { code: string }).code), (error as Error).message),
+          );
         else throw error;
       }
     };
@@ -111,8 +121,16 @@ export function publicApiRoutes(
   ready.catch(() => {});
 
   router.get('/openapi.json', (_req, res) => void res.json(OPENAPI));
-  router.use((req, res, next) => {
-    const name = callerOf(settings.apiTokens, req.headers.authorization);
+  // People's own tokens, checked by the account backend; their projects are in server storage.
+  const people = settings.accountApi ? whoIs(settings, fetchImpl) : null;
+  const root = people ? settings.storageDirectory : undefined;
+  router.use(async (req, res, next) => {
+    const header = req.headers.authorization;
+    let name = callerOf(settings.apiTokens, header);
+    if (!name && people && header?.startsWith(`Bearer ${PERSONAL_TOKEN_PREFIX}`)) {
+      const user = await people(header).catch(() => null);
+      if (user !== null) [name, res.locals.user] = [`user:${user}`, user];
+    }
     if (!name) return send(res, failure(401, 'UNAUTHORIZED', '缺少或无效的 API 令牌'));
     res.locals.caller = name;
     ready.then(() => next(), next);
@@ -191,5 +209,10 @@ export function publicApiRoutes(
     }),
   );
   renderRoutes(router, renders);
+  if (root) {
+    const ops = loadProjectOps();
+    ops.catch(() => {});
+    projectRoutes(router, root, ops, handle);
+  }
   return router;
 }

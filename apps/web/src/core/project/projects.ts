@@ -11,7 +11,7 @@ import {
   removeStoredValue,
   writeStoredValue,
 } from './desktop-storage';
-import { isDesktop } from '../../platform';
+import { storageBridge } from '../../platform';
 import {
   DEFAULT_PROJECT_TITLE,
   initialState,
@@ -395,9 +395,9 @@ export function subscribeProjects(listener: () => void): () => void {
   };
 }
 
-/** Desktop: loads the project's files so the studio can read them synchronously. */
+/** Desktop or server storage: loads the project's files so the studio can read them synchronously. */
 export async function prepareProject(id: string): Promise<void> {
-  if (!isDesktop()) return;
+  if (!storageBridge()) return;
   const keys = projectDataKeys(id);
   await loadDesktopKeys([keys.project, keys.checkpoints], (key, value) => {
     if (key !== keys.project) return;
