@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import type { Card, ProjectState } from '../../types';
 import { assistantSteps } from './assistant-steps';
 import { wordText } from './read-document';
+import { plainHan } from './read-pdf';
 
 const shot = (id: string, extra: Partial<Card> = {}): Card => ({
   id,
@@ -60,4 +61,10 @@ it('reads a Word file paragraph by paragraph', async () => {
   const w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
   const xml = `<w:document ${w}><w:body><w:p><w:r><w:t>第一集</w:t></w:r></w:p><w:p><w:r><w:t>老周：</w:t></w:r><w:r><w:t>东西带来了？</w:t></w:r></w:p></w:body></w:document>`;
   expect(await wordText(await zip('word/document.xml', xml))).toBe('第一集\n老周：东西带来了？');
+});
+
+it('puts look-alike radicals from PDF fonts back as characters, and keeps Chinese punctuation', () => {
+  expect(plainHan('⽼周推着三轮⻋⾛进夜市，⼀盏盏亮起。')).toBe(
+    '老周推着三轮车走进夜市，一盏盏亮起。',
+  );
 });

@@ -79,8 +79,8 @@ function Intake(props: Props) {
     >
       <p>
         {msg(
-          '把剧本、小说片段交给我：贴进来，或者导入 .txt、.md、Word 文件。图片和音视频会放到画布上当素材。',
-          'Give me a script or a story: paste it, or import a text or Word file. Pictures and media go on the canvas.',
+          '把剧本、小说片段交给我：贴进来，或者导入 .txt、Word、PDF 文件。图片和音视频会放到画布上当素材。',
+          'Give me a script or a story: paste it, or import a text, Word or PDF file. Pictures and media go on the canvas.',
         )}
       </p>
       <textarea

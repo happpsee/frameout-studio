@@ -1,5 +1,5 @@
 // The text of a document handed to the assistant: plain text as it is, a Word file (.docx) by its
-// paragraphs. A .docx is a zip; the browser's own inflater opens it, so nothing is downloaded.
+// paragraphs, a PDF by its lines. A .docx is a zip; the browser's own inflater opens it, so nothing is downloaded.
 import { msg } from '../../i18n';
 
 const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -70,12 +70,6 @@ export async function documentText(file: File) {
         'Save the .doc as .docx in Word first',
       ),
     );
-  if (name.endsWith('.pdf'))
-    throw new Error(
-      msg(
-        'PDF 还读不了，请把里面的文字复制出来贴进来',
-        'PDFs cannot be read yet: copy the text and paste it',
-      ),
-    );
+  if (name.endsWith('.pdf')) return (await import('./read-pdf')).pdfText(await file.arrayBuffer());
   return file.text();
 }
