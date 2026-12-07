@@ -22,6 +22,7 @@ const OPERATIONS = `每个操作是 { op, ... }：
 - trim_shot { shotId, from?, seconds?, hold? }：裁剪一个镜头，去掉开头就把 from 调大；不能超出素材长度，除非 hold: true（视频放完后定住最后一帧，用来让结尾停留一会儿）
 - split_shot { shotId, at } → 返回新镜头的 shotId：在镜头内第 at 秒拆成两段，常用来删掉中间一段（拆两次，再用 set_film 去掉中间那段）
 - cut_shot { shotId, start, end }：去掉镜头内第 start 到 end 秒（比如中间画面不动的一段），镜头变成前后两段，跟随镜头的声音留在各自画面上
+- remove_shots { shotIds }：把这些镜头移出成片（卡片还在画布上），至少留一镜
 - move_shot { shotId, index }：把镜头挪到成片第 index 个（从 1 数），声音跟着走；不要用 set_film 重排，那样会断开声音的跟随
 - set_shot { shotId, volume?, fadeIn?, fadeOut? }：这一镜原声的音量（0 是静音，比如镜头自带的背景音乐和后配音乐打架时）；fadeIn、fadeOut 是从黑场淡入、淡出到黑场的秒数，画面和原声一起；片尾淡出就给最后一镜设 fadeOut
 - add_sound { cardId, from, length, at, mode?: "replace"|"mix", volume?, follow? } → 返回 soundId：从视频或音频卡片取 from 秒起 length 秒的声音，放在成片第 at 秒；replace 替换镜头原声，mix 叠加；follow: true 让它跟着第 at 秒所在镜头的画面走（之后裁剪、挪动前面的镜头，它会一起移动，适合哈气、台词这种要对口型的声音）

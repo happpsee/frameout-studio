@@ -397,3 +397,62 @@
   pointer-events: none;
   z-index: 1;
 }
+.fo-edit-assistant {
+  position: relative;
+}
+.fo-edit-assistant form {
+  display: flex;
+  gap: 6px;
+}
+.fo-edit-assistant input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--fo-line-2);
+  border-radius: var(--fo-radius-s);
+  background: transparent;
+  color: var(--fo-text-2);
+  font-size: var(--fo-t-xs);
+}
+.fo-edit-assistant button {
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid var(--fo-line-2);
+  border-radius: var(--fo-radius-s);
+  background: transparent;
+  color: var(--fo-text-3);
+}
+.fo-edit-assistant button.is-primary,
+.fo-edit-assistant form button:not(:disabled) {
+  background: var(--fo-lime);
+  border-color: var(--fo-lime);
+  color: var(--fo-on-lime);
+}
+.fo-edit-plan {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 6px);
+  left: 0;
+  width: min(420px, 100%);
+  padding: 12px 14px;
+  border: 1px solid var(--fo-line-2);
+  border-radius: var(--fo-radius-m);
+  background: var(--fo-surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+  font-size: var(--fo-t-xs);
+}
+.fo-edit-plan p {
+  margin: 0 0 6px;
+  color: var(--fo-text-2);
+}
+.fo-edit-plan ol {
+  margin: 0 0 10px;
+  padding-left: 18px;
+  color: var(--fo-text-3);
+}
+.fo-edit-plan div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
