@@ -131,6 +131,19 @@ test('阿里云百炼 is reached only for 万相 video tasks, asked to run them 
     assert.throws(() => validateTarget({ ...wan, path }), RelayError, path);
 });
 
+test('DeepSeek is reached only for the director’s chat', () => {
+  const deepseek: Envelope = {
+    ...BASE,
+    provider: 'deepseek',
+    baseUrl: 'https://api.deepseek.com/v1',
+  };
+  assert.equal(
+    validateTarget({ ...deepseek, path: '/chat/completions' }).url,
+    'https://api.deepseek.com/v1/chat/completions',
+  );
+  assert.throws(() => validateTarget(deepseek), RelayError);
+});
+
 test('forwards once, with the key and nothing from the browser', async () => {
   const calls: { url: string; init: RequestInit }[] = [];
   const upstream: FetchImpl = async (url, init) => {

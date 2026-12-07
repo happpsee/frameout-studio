@@ -11,6 +11,7 @@ const PROVIDER_NAMES = {
   ark: 'Volcengine Ark',
   compatible: 'OpenAI-compatible service',
   dashscope: 'Alibaba Cloud Model Studio',
+  deepseek: 'DeepSeek',
 };
 export function providerLabel(provider: Provider) {
   return msg(PROVIDERS[provider].label, PROVIDER_NAMES[provider]);
@@ -67,6 +68,7 @@ const knownModels = (): Readonly<Record<Provider, Record<ModelKind, readonly Kno
       },
     ],
   },
+  deepseek: { image: [], video: [] },
 });
 
 /** Whether the provider's models are picked from a list rather than typed in. */
