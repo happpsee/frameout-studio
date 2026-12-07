@@ -15,6 +15,7 @@ import { startHoldSweeper } from './video-holds.ts';
 import { PAY_NOTIFY_PATH, payNotifyRoutes, startPaymentReconciler } from './payments.ts';
 import { VOICE_PATH, voiceRoutes } from './voice.ts';
 import { PUBLIC_API_PATH, publicApiRoutes } from './public-api.ts';
+import { objectStoreFromEnv, type ObjectStore } from './object-store.ts';
 
 // The page is small and names the current build's files, so it is always revalidated.
 const HTML_HEADERS = { 'cache-control': 'no-cache' };
@@ -39,11 +40,13 @@ const sameOrigin: RequestHandler = (req, res, next) => {
 
 export interface AppOptions {
   fetch?: FetchImpl;
+  /** Where the engine API keeps results; by default from FRAMEOUT_S3_* in the environment. */
+  objectStore?: ObjectStore | null;
 }
 
 export function createApp(
   settings: Settings,
-  { fetch: fetchImpl = globalThis.fetch }: AppOptions = {},
+  { fetch: fetchImpl = globalThis.fetch, objectStore = objectStoreFromEnv() }: AppOptions = {},
 ): express.Express {
   const app = express();
   app.disable('x-powered-by');
@@ -105,7 +108,7 @@ export function createApp(
           await started;
           next();
         },
-        publicApiRoutes(engine, directory, settings),
+        publicApiRoutes(engine, directory, settings, objectStore),
       );
   }
   if (settings.agentToken) app.use('/api/agent', agentRoutes(settings.agentToken));

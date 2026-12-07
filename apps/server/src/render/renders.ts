@@ -6,6 +6,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { EngineError } from '../engine/task.ts';
+import type { ObjectStore } from '../object-store.ts';
 import { ffmpeg, probe, renderArgs, toSrt, type Media } from './ffmpeg.ts';
 import type { RenderSpec, Source } from './spec.ts';
 
@@ -36,9 +37,11 @@ export class Renders {
   readonly #files: string;
   readonly #renders = new Map<string, Render>();
   readonly #taskFile: TaskFile;
+  readonly #store: ObjectStore | null;
   #queue: Promise<void> = Promise.resolve();
 
-  constructor(directory: string, taskFile: TaskFile) {
+  constructor(directory: string, store: ObjectStore | null, taskFile: TaskFile) {
+    this.#store = store;
     this.#dir = path.join(directory, 'renders');
     this.#files = path.join(directory, 'files');
     this.#taskFile = taskFile;
@@ -117,6 +120,10 @@ export class Renders {
     return [...this.#renders.values()].filter(render => render.caller === caller);
   }
 
+  get store() {
+    return this.#store;
+  }
+
   output(render: Render) {
     return path.join(this.#dir, `${render.id}.mp4`);
   }
@@ -128,6 +135,7 @@ export class Renders {
     this.#renders.delete(id);
     await fs.rm(path.join(this.#dir, `${id}.json`), { force: true });
     await fs.rm(this.output(render), { force: true });
+    await this.#store?.remove(`renders/${id}.mp4`).catch(() => {});
   }
 
   /** Resolves once everything queued so far has run; for tests. */
@@ -164,6 +172,9 @@ export class Renders {
         }),
       );
       await fs.copyFile(partial, this.output(render));
+      await this.#store
+        ?.put(`renders/${render.id}.mp4`, this.output(render), 'video/mp4')
+        .catch(() => {});
       await this.#finish(render);
     } catch (error) {
       const message =

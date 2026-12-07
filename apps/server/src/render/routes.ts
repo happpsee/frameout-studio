@@ -3,6 +3,7 @@
 import express, { type Request, type RequestHandler, type Response, type Router } from 'express';
 import { failure, RelayError, send } from '../relay.ts';
 import { EngineError } from '../engine/task.ts';
+import { sendResult } from '../object-store.ts';
 import type { Render, Renders } from './renders.ts';
 import { readSpec } from './spec.ts';
 
@@ -64,10 +65,14 @@ export function renderRoutes(router: Router, renders: Renders) {
   );
   router.get(
     '/renders/:id/result',
-    handle((req, res) => {
+    handle(async (req, res) => {
       const render = renders.get(caller(res), String(req.params.id));
       if (render.status !== 'succeeded') throw new EngineError('NOT_FINISHED', '渲染还没有结果');
-      res.type('video/mp4').sendFile(renders.output(render), { dotfiles: 'allow' });
+      await sendResult(res, renders.store, {
+        key: `renders/${render.id}.mp4`,
+        file: renders.output(render),
+        mime: 'video/mp4',
+      });
     }),
   );
   router.delete(

@@ -12,6 +12,7 @@ import { resultPath } from './engine/execute-image.ts';
 import { readImageRequest, readVideoRequest } from './engine/routes.ts';
 import { EngineError, type TaskView } from './engine/task.ts';
 import { OPENAPI } from './openapi.ts';
+import { sendResult, type ObjectStore } from './object-store.ts';
 import { Renders } from './render/renders.ts';
 import { renderRoutes } from './render/routes.ts';
 import { failure, RelayError, send } from './relay.ts';
@@ -65,7 +66,12 @@ const shown = ({
   ...(rest.finishedAt ? { finishedAt: rest.finishedAt } : {}),
 });
 
-export function publicApiRoutes(engine: Engine, directory: string, settings: Settings) {
+export function publicApiRoutes(
+  engine: Engine,
+  directory: string,
+  settings: Settings,
+  store: ObjectStore | null = null,
+) {
   const keyed = Object.keys(settings.platformKeys) as OfficialProvider[];
   for (const provider of keyed)
     engine.setKey(provider, OFFICIAL_BASE_URLS[provider], settings.platformKeys[provider]!);
@@ -87,7 +93,16 @@ export function publicApiRoutes(engine: Engine, directory: string, settings: Set
   const reply = (res: Response, status: number, value: unknown) =>
     send(res, { status, body: JSON.stringify(value) });
 
-  const renders = new Renders(directory, (caller, id) => {
+  // Finished results are copied to the object store; a failed copy leaves the local file in use.
+  engine.subscribe(event => {
+    if (!store || event.type !== 'task' || event.task.status !== 'succeeded') return;
+    if (!callerOfTask(event.task)) return;
+    const { id, result } = event.task;
+    void store
+      .put(`tasks/${id}`, resultPath(directory, id), (result as ImageFile).mime)
+      .catch(() => {});
+  });
+  const renders = new Renders(directory, store, (caller, id) => {
     const task = engine.list().find(item => item.id === id);
     if (!task || callerOfTask(task) !== caller || task.status !== 'succeeded') return null;
     return { path: resultPath(directory, id), mime: (task.result as ImageFile).mime };
@@ -153,16 +168,14 @@ export function publicApiRoutes(engine: Engine, directory: string, settings: Set
   );
   router.get(
     '/tasks/:id/result',
-    handle((req, res) => {
+    handle(async (req, res) => {
       const task = own(res, String(req.params.id));
       if (task.status !== 'succeeded') throw new EngineError('NOT_FINISHED', '任务还没有结果');
-      res
-        .type((task.result as ImageFile).mime)
-        .set('cache-control', 'no-store')
-        .sendFile(resultPath(directory, task.id), { dotfiles: 'allow' }, error => {
-          if (error && !res.headersSent)
-            send(res, failure(404, 'RESULT_MISSING', '结果文件不存在'));
-        });
+      await sendResult(res, store, {
+        key: `tasks/${task.id}`,
+        file: resultPath(directory, task.id),
+        mime: (task.result as ImageFile).mime,
+      });
     }),
   );
   // Done with a finished task: forget it and its file.
@@ -172,6 +185,7 @@ export function publicApiRoutes(engine: Engine, directory: string, settings: Set
       const { id } = own(res, String(req.params.id));
       await engine.acknowledge(id);
       await fs.rm(resultPath(directory, id), { force: true });
+      await store?.remove(`tasks/${id}`).catch(() => {});
       res.status(204).end();
     }),
   );
