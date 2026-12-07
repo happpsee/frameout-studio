@@ -48,3 +48,36 @@ it('makes a 万相 video from a first frame: async task, then the finished URL',
   expect(done).toMatchObject({ status: 'succeeded', src: 'https://oss.test/v.mp4' });
   expect(videoPrice({ provider: 'dashscope', resolution: '720P', seconds: 5 })).toBe(1.5);
 });
+
+it('makes a 万相 video from words alone, and reads a failed task', async () => {
+  const fetchImpl = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ output: { task_id: 'wan-2', task_status: 'PENDING' } }))
+    .mockResolvedValueOnce(
+      Response.json({
+        output: { task_id: 'wan-2', task_status: 'UNKNOWN', code: 'Timeout', message: '超时' },
+      }),
+    );
+  const client = createClient(
+    {
+      provider: 'dashscope',
+      baseUrl: 'https://dashscope.aliyuncs.com/api/v1',
+      key: 'test-key',
+      transport: 'direct',
+      imageModel: '',
+      videoModel: 'wan2.6-i2v-flash',
+      imageSize: '',
+      duration: 20,
+      videoRatio: '9:16',
+      resolution: '1080p',
+    },
+    { fetchImpl },
+  );
+  await client.submitVideo({ prompt: '雨夜' });
+  expect(JSON.parse(fetchImpl.mock.calls[0][1].body)).toEqual({
+    model: 'wan2.6-t2v',
+    input: { prompt: '雨夜' },
+    parameters: { size: '1080*1920', duration: 15, prompt_extend: false, watermark: false },
+  });
+  expect(await client.getVideo({ id: 'wan-2' })).toMatchObject({ status: 'failed', error: '超时' });
+});

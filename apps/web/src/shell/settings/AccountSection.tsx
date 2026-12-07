@@ -4,19 +4,23 @@ import { useState, useSyncExternalStore } from 'react';
 import { formatYuan } from '../../core/generation/pricing';
 import { msg } from '../../i18n';
 import {
+  ACCOUNT_VIDEO_SERVICES,
   accountSnapshot,
+  accountVideoLabel,
   CAPABILITIES,
   capabilityLabel,
   login,
   logout,
   refreshAccount,
   register,
+  setAccountVideo,
   setSource,
   SOURCES,
   subscribeAccount,
 } from './account';
 import { canRememberKeys } from './secrets';
 import ServiceKey from './ServiceKey';
+import TopUp from './TopUp';
 import './account.css';
 
 export function SignIn() {
@@ -89,7 +93,10 @@ export function SignIn() {
 }
 
 export default function AccountSection() {
-  const { view, sources, signedIn } = useSyncExternalStore(subscribeAccount, accountSnapshot);
+  const { view, sources, accountVideo, signedIn } = useSyncExternalStore(
+    subscribeAccount,
+    accountSnapshot,
+  );
   return (
     <section className="fo-account" aria-labelledby="fo-account-heading">
       <header>
@@ -117,6 +124,7 @@ export default function AccountSection() {
       ) : (
         <SignIn />
       )}
+      {signedIn && view && <TopUp />}
       <ul
         className="fo-account-sources"
         aria-label={msg('每项能力用什么付费', 'How each capability is paid')}
@@ -139,19 +147,49 @@ export default function AccountSection() {
                       ? msg('帧外账号', 'Account')
                       : source === 'wan'
                         ? msg('阿里云万相', 'Alibaba Wan')
-                        : 'DeepSeek'}
+                        : source === 'kling'
+                          ? msg('可灵', 'Kling')
+                          : source === 'minimax'
+                            ? msg('海螺', 'Hailuo')
+                            : source === 'vidu'
+                              ? 'Vidu'
+                              : 'DeepSeek'}
                 </button>
               ))}
             </div>
           </li>
         ))}
+        {sources.video === 'account' && (
+          <li>
+            <span>{msg('帧外账号生成视频用', 'Account videos are made with')}</span>
+            <div
+              role="radiogroup"
+              aria-label={msg('帧外账号生成视频用', 'Account videos are made with')}
+            >
+              {ACCOUNT_VIDEO_SERVICES.map(service => (
+                <button
+                  key={service}
+                  type="button"
+                  role="radio"
+                  aria-checked={accountVideo === service}
+                  onClick={() => setAccountVideo(service)}
+                >
+                  {accountVideoLabel(service)}
+                </button>
+              ))}
+            </div>
+          </li>
+        )}
       </ul>
       {sources.video === 'wan' && <ServiceKey service="wan" />}
+      {sources.video === 'kling' && <ServiceKey service="kling" />}
+      {sources.video === 'minimax' && <ServiceKey service="minimax" />}
+      {sources.video === 'vidu' && <ServiceKey service="vidu" />}
       {sources.director === 'deepseek' && <ServiceKey service="deepseek" />}
       <small>
         {msg(
-          '用帧外账号时统一走火山方舟，按方舟价目表计价，从余额里扣。精剪暂时只能用自己的火山引擎账号。',
-          'The account uses Volcano Ark at its listed prices, paid from your balance. Fine cut still needs your own Volcengine account.',
+          '用帧外账号时，图片和 AI 导演走火山方舟，视频走上面选的服务，都按各家价目表计价、从余额里扣；视频做成才扣钱。精剪暂时只能用自己的火山引擎账号。',
+          'With the account, images and the director use Volcano Ark and videos the service chosen above, at their listed prices, paid from your balance; a video is paid for only when it is made. Fine cut still needs your own Volcengine account.',
         )}
       </small>
     </section>

@@ -1,0 +1,165 @@
+{
+  "id": "ark",
+  "label": "火山方舟 Seedance",
+  "routes": {
+    "create": "^/contents/generations/tasks$",
+    "poll": "^/contents/generations/tasks/([A-Za-z0-9_-]{1,160})$"
+  },
+  "create": {
+    "path": "/contents/generations/tasks",
+    "body": {
+      "model": {
+        "$ref": "request.model"
+      },
+      "content": {
+        "$concatArrays": [
+          [
+            {
+              "type": "text",
+              "text": {
+                "$ref": "request.prompt"
+              }
+            }
+          ],
+          {
+            "$if": {
+              "condition": {
+                "$ref": "request.firstFrame"
+              },
+              "then": [
+                {
+                  "type": "image_url",
+                  "image_url": {
+                    "url": {
+                      "$ref": "request.firstFrame"
+                    }
+                  },
+                  "role": "first_frame"
+                }
+              ],
+              "else": []
+            }
+          },
+          {
+            "$if": {
+              "condition": {
+                "$ref": "request.lastFrame"
+              },
+              "then": [
+                {
+                  "type": "image_url",
+                  "image_url": {
+                    "url": {
+                      "$ref": "request.lastFrame"
+                    }
+                  },
+                  "role": "last_frame"
+                }
+              ],
+              "else": []
+            }
+          },
+          {
+            "$map": {
+              "from": {
+                "$ref": "request.images"
+              },
+              "as": "url",
+              "in": {
+                "type": "image_url",
+                "image_url": {
+                  "url": {
+                    "$ref": "url"
+                  }
+                },
+                "role": "reference_image"
+              }
+            }
+          },
+          {
+            "$map": {
+              "from": {
+                "$ref": "request.audios"
+              },
+              "as": "url",
+              "in": {
+                "type": "audio_url",
+                "audio_url": {
+                  "url": {
+                    "$ref": "url"
+                  }
+                },
+                "role": "reference_audio"
+              }
+            }
+          }
+        ]
+      },
+      "duration": {
+        "$ref": "request.duration"
+      },
+      "ratio": {
+        "$if": {
+          "condition": {
+            "$ref": "request.firstFrame"
+          },
+          "then": "adaptive",
+          "else": {
+            "$ref": "request.ratio"
+          }
+        }
+      },
+      "resolution": {
+        "$ref": "request.resolution"
+      },
+      "watermark": false
+    }
+  },
+  "poll": {
+    "path": "/contents/generations/tasks/{{taskId}}"
+  },
+  "response": {
+    "taskId": {
+      "$ref": "response.id"
+    },
+    "status": {
+      "$coalesce": [
+        {
+          "$ref": "response.status"
+        },
+        "queued"
+      ]
+    },
+    "video": {
+      "$ref": "response.content.video_url"
+    },
+    "model": {
+      "$ref": "response.model"
+    },
+    "errorCode": {
+      "$ref": "response.error.code"
+    },
+    "errorMessage": {
+      "$ref": "response.error.message"
+    }
+  },
+  "statuses": {
+    "queued": "queued",
+    "running": "running",
+    "succeeded": "succeeded",
+    "failed": "failed",
+    "cancelled": "failed",
+    "expired": "failed"
+  },
+  "billing": {
+    "model": {
+      "$ref": "body.model"
+    },
+    "resolution": {
+      "$ref": "body.resolution"
+    },
+    "seconds": {
+      "$ref": "body.duration"
+    }
+  }
+}

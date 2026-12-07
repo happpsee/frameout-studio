@@ -11,7 +11,8 @@ import {
   OFFICIAL_BASE_URLS,
   RELAY_PATH,
   videoPrice,
-  WAN_SUBMIT_PATH,
+  billedVideo,
+  VIDEO_MANIFESTS,
   type OfficialProvider,
 } from '@frameout/shared';
 import type { Settings } from './config.ts';
@@ -25,6 +26,21 @@ import {
   type Reply,
   type Target,
 } from './relay.ts';
+import {
+  finishTask,
+  queriedTask,
+  submittedTask,
+  taskOutcome,
+  type Backend,
+} from './video-holds.ts';
+
+const parsed = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
 
 export const ACCOUNT_PATH = '/api/account';
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -37,13 +53,19 @@ const BACKEND: Record<string, { method: string; path: string }> = {
   'POST /logout': { method: 'DELETE', path: '/sessions' },
   'GET /me': { method: 'GET', path: '/me' },
   'GET /entries': { method: 'GET', path: '/me/entries' },
+  'GET /payment-channels': { method: 'GET', path: '/payments/channels' },
+  'POST /orders': { method: 'POST', path: '/me/orders' },
 };
 
 /** Team routes keep their method and path; each part of the path is a plain id. */
 const TEAM_PATH = /^\/teams(\/[\w-]{1,64}){0,4}$/;
 const TEAM_METHODS = new Set(['GET', 'POST', 'PATCH', 'DELETE']);
+/** A top-up order the page waits on, by the order number the backend gave. */
+const ORDER_PATH = /^\/orders\/(FO\w{1,30})$/;
 function backendRoute(method: string, path: string) {
   if (TEAM_PATH.test(path) && TEAM_METHODS.has(method)) return { method, path };
+  const order = ORDER_PATH.exec(path);
+  if (order && method === 'GET') return { method, path: `/me/orders/${order[1]}` };
   return BACKEND[`${method} ${path}`];
 }
 const hasBody = (method: string, path: string) =>
@@ -56,7 +78,7 @@ async function reply(response: Response): Promise<Reply> {
 }
 
 /** One request to the account backend, as the user (`authorization`) when given. */
-function backend(
+export function backend(
   settings: Settings,
   fetchImpl: FetchImpl,
   method: string,
@@ -161,7 +183,6 @@ export function accountRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
 /** What a call costs a 帧外账号, in fen; 0 for queries; null when there is no price for it. */
 export function priceFen(target: Target, provider: OfficialProvider, markup: number) {
   if (target.method === 'GET') return 0;
-  const path = new URL(target.url).pathname;
   const body = target.body ?? {};
   let yuan: number | null;
   if (target.image) {
@@ -172,16 +193,16 @@ export function priceFen(target: Target, provider: OfficialProvider, markup: num
       size: typeof body.size === 'string' ? body.size : undefined,
       references: Array.isArray(image) ? image.length : image ? 1 : 0,
     });
-  } else if (path.endsWith('/contents/generations/tasks') || path.endsWith(WAN_SUBMIT_PATH)) {
-    // 万相 keeps its settings under `parameters`.
-    const settings = (provider === 'dashscope' ? body.parameters : body) as Record<string, unknown>;
+  } else if (target.video === 'create') {
+    // Each service says in its manifest where its model, resolution and length are.
+    const video = billedVideo(VIDEO_MANIFESTS[provider], target.path, body);
     yuan = videoPrice({
       provider,
-      model: typeof body.model === 'string' ? body.model : undefined,
-      resolution: typeof settings?.resolution === 'string' ? settings.resolution : undefined,
-      seconds: Number(settings?.duration) || 0,
+      model: video.model || undefined,
+      resolution: video.resolution || undefined,
+      seconds: video.seconds,
     });
-  } else if (path.endsWith('/chat/completions')) yuan = 0.01;
+  } else if (target.path === '/chat/completions') yuan = 0.01;
   else yuan = null;
   return yuan === null ? null : Math.ceil(yuan * 100 * markup);
 }
@@ -232,13 +253,9 @@ async function platformCall(
   const fen = priceFen(target, provider, settings.markup);
   if (fen === null) return failure(400, 'NO_PRICE', '这个模型还没有帧外价格，请改用自己的 Key');
   let holdId: number | null = null;
+  const submitsVideo = target.video === 'create';
   if (fen > 0) {
-    const path = new URL(target.url).pathname;
-    const detail = target.image
-      ? '生成图片'
-      : path.endsWith('/tasks') || path.endsWith(WAN_SUBMIT_PATH)
-        ? '生成视频'
-        : '导演';
+    const detail = target.image ? '生成图片' : submitsVideo ? '生成视频' : '导演';
     const held = await backend(settings, fetchImpl, 'POST', '/holds', {
       body: { amount_fen: fen, detail },
       authorization,
@@ -246,8 +263,10 @@ async function platformCall(
     if (!held.ok) return reply(held);
     holdId = ((await held.json()) as { hold_id: number }).hold_id;
   } else {
-    // A query costs nothing, but only a signed-in user may make it.
-    const me = await backend(settings, fetchImpl, 'GET', '/me', { authorization });
+    // A query costs nothing, but only a signed-in user may make it, and only about their own task.
+    const task = queriedTask(provider, target.path);
+    const check = task ? `/me/tasks?task=${encodeURIComponent(task)}` : '/me';
+    const me = await backend(settings, fetchImpl, 'GET', check, { authorization });
     if (!me.ok) return reply(me);
   }
   let result = await relay(call, settings, fetchImpl);
@@ -258,13 +277,29 @@ async function platformCall(
       'PLATFORM_KEY_REFUSED',
       '帧外服务这边暂时出了问题，这次没有扣费。请稍后再试，或先改用自己的 Key',
     );
+  const ask: Backend = (method, route, o) => backend(settings, fetchImpl, method, route, o);
   if (holdId !== null) {
     const done = result.status < 400;
-    await backend(settings, fetchImpl, 'POST', `/holds/${holdId}/${done ? 'settle' : 'void'}`, {
-      body: done ? {} : undefined,
-    }).catch(() => {
-      /* The hold stays open and is reconciled later; the user's call already has its answer. */
-    });
+    // A video is paid for when it is made: its hold waits for the task.
+    const task = done && submitsVideo ? submittedTask(provider, parsed(result.body)) : null;
+    // When the hold cannot be told to wait (or no task came back), the call is settled now.
+    const waiting = task
+      ? await ask('POST', `/holds/${holdId}/task`, { body: { task } }).then(
+          answer => answer.ok,
+          () => false,
+        )
+      : false;
+    if (!waiting)
+      await ask('POST', `/holds/${holdId}/${done ? 'settle' : 'void'}`, {
+        body: done ? {} : undefined,
+      }).catch(() => {
+        /* The hold stays open; the cloud's sweep gives it back later. */
+      });
+  } else if (target.method === 'GET') {
+    // The user's app asking about a video: when it is over, its hold is settled or given back.
+    const task = queriedTask(provider, target.path);
+    const ok = task && result.status < 400 ? taskOutcome(provider, parsed(result.body)) : null;
+    if (task && ok !== null) await finishTask(ask, task, ok).catch(() => {});
   }
   return result;
 }

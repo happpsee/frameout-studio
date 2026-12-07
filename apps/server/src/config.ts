@@ -1,7 +1,7 @@
 // Server configuration. Users' provider keys never come from here: only FRAMEOUT's own, in the
 // cloud, for calls paid from a 帧外账号.
 import path from 'node:path';
-import type { OfficialProvider } from '@frameout/shared';
+import { OFFICIAL_BASE_URLS, type OfficialProvider } from '@frameout/shared';
 
 export interface Settings {
   /** Desktop only: reject requests whose Host is not one of these (DNS rebinding). */
@@ -23,6 +23,8 @@ export interface Settings {
   platformKeys: Partial<Record<OfficialProvider, string>>;
   /** On the user's computer: the FRAMEOUT cloud that 帧外账号 requests are forwarded to. */
   cloudUrl: string | null;
+  /** Cloud only: every few minutes, settle or give back holds left open. Off in tests. */
+  sweepHolds: boolean;
   /** What a 帧外账号 call costs over the provider's price: 1.2 is 20% more. */
   markup: number;
 }
@@ -43,6 +45,7 @@ export function createSettings(overrides: Partial<Settings> = {}): Settings {
     platformKeys: {},
     cloudUrl: null,
     markup: 1,
+    sweepHolds: false,
     ...overrides,
   };
 }
@@ -56,11 +59,15 @@ export function settingsFromEnv(env: NodeJS.ProcessEnv = process.env): Settings 
       env.FRAMEOUT_INTERNAL_TOKEN && {
         accountApi: { url: env.FRAMEOUT_ACCOUNT_API_URL, token: env.FRAMEOUT_INTERNAL_TOKEN },
       }),
-    platformKeys: {
-      ...(env.FRAMEOUT_PLATFORM_ARK_KEY && { ark: env.FRAMEOUT_PLATFORM_ARK_KEY }),
-      ...(env.FRAMEOUT_PLATFORM_OPENAI_KEY && { openai: env.FRAMEOUT_PLATFORM_OPENAI_KEY }),
-    },
+    // FRAMEOUT_PLATFORM_ARK_KEY, FRAMEOUT_PLATFORM_KLING_KEY and so on, one per official provider.
+    platformKeys: Object.fromEntries(
+      Object.keys(OFFICIAL_BASE_URLS).flatMap(provider => {
+        const key = env[`FRAMEOUT_PLATFORM_${provider.toUpperCase()}_KEY`];
+        return key ? [[provider, key]] : [];
+      }),
+    ),
     ...(env.FRAMEOUT_CLOUD_URL && { cloudUrl: env.FRAMEOUT_CLOUD_URL.replace(/\/+$/, '') }),
+    sweepHolds: true,
     ...(Number(env.FRAMEOUT_MARKUP) >= 1 && { markup: Number(env.FRAMEOUT_MARKUP) }),
   });
 }

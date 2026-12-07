@@ -160,11 +160,16 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
     if (engineOn && config.key)
       giveKey(config.provider, config.baseUrl, config.key).catch(() => {});
   }, [engineOn, config.provider, config.baseUrl, config.key]);
-  const wan = sourced(config, 'video');
-  const wanKey = wan.provider === 'dashscope' ? wan.key : '';
+  // Videos on their own service (万相, 可灵, Vidu) need that service's key too.
+  const video = sourced(config, 'video');
+  // (A video paid from the 帧外账号 carries the sign-in, which the engine is not given.)
+  const videoKey =
+    ['dashscope', 'kling', 'minimax', 'vidu'].includes(video.provider) && !isAccountKey(video.key)
+      ? video.key
+      : '';
   useEffect(() => {
-    if (engineOn && wanKey) giveKey('dashscope', wan.baseUrl, wanKey).catch(() => {});
-  }, [engineOn, wan.baseUrl, wanKey]);
+    if (engineOn && videoKey) giveKey(video.provider, video.baseUrl, videoKey).catch(() => {});
+  }, [engineOn, video.provider, video.baseUrl, videoKey]);
   useEffect(() => {
     mounted.current = true;
     const createdUrls = urls.current;

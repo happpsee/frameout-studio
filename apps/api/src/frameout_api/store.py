@@ -10,8 +10,20 @@ import hashlib
 import hmac
 import secrets
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
-from sqlalchemy import ForeignKey, Integer, String, create_engine, func, select
+from sqlalchemy import (
+    ForeignKey,
+    Integer,
+    String,
+    create_engine,
+    func,
+    inspect,
+    select,
+    text,
+    update,
+)
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -61,6 +73,8 @@ class Hold(Base):
     status: Mapped[str] = mapped_column(String(10), default="open")  # open | settled | void
     detail: Mapped[str] = mapped_column(String(200), default="")
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+    # 视频是异步任务：提交后记下任务号，出片才结算，失败就作废。
+    task: Mapped[str | None] = mapped_column(String(200), index=True, default=None)
 
 
 class StoreError(Exception):
@@ -99,6 +113,10 @@ class Store:
         else:
             self.engine = create_engine(url)
         Base.metadata.create_all(self.engine)
+        # 早先建的库没有 holds.task：补上这一列，旧数据不动。
+        if "task" not in {c["name"] for c in inspect(self.engine).get_columns("holds")}:
+            with self.engine.begin() as db:
+                db.execute(text("ALTER TABLE holds ADD COLUMN task VARCHAR(200)"))
         self.session = sessionmaker(self.engine, expire_on_commit=False)
 
     # ---- 账号与登录
@@ -188,14 +206,23 @@ class Store:
             db.flush()
             return hold
 
+    def _close(self, db: Session, hold_id: int, status: str) -> Hold | None:
+        """把一笔还开着的预扣关掉；同时有两处来关时，只有一处能成，另一处得到 None。"""
+        closed: CursorResult[Any] = db.execute(  # type: ignore[assignment]  # UPDATE 给出行数
+            update(Hold)
+            .where(Hold.id == hold_id, Hold.status == "open")
+            .values(status=status)
+            .execution_options(synchronize_session=False)
+        )
+        return db.get(Hold, hold_id) if closed.rowcount == 1 else None
+
     def settle(self, hold_id: int, amount_fen: int | None) -> int:
         """按实际金额扣费（不超过预扣），返回结算后的余额。"""
         with self.session.begin() as db:
-            hold = db.get(Hold, hold_id)
-            if not hold or hold.status != "open":
+            hold = self._close(db, hold_id, "settled")
+            if not hold:
                 raise StoreError(409, "HOLD_CLOSED", "这笔预扣已经结算或作废")
             charged = hold.amount_fen if amount_fen is None else min(amount_fen, hold.amount_fen)
-            hold.status = "settled"
             if charged > 0:
                 db.add(
                     Entry(
@@ -207,6 +234,45 @@ class Store:
 
     def void(self, hold_id: int) -> None:
         with self.session.begin() as db:
+            self._close(db, hold_id, "void")
+
+    def wait_for_task(self, hold_id: int, task: str) -> None:
+        """预扣留着，等这个任务出结果再结算或作废。"""
+        with self.session.begin() as db:
             hold = db.get(Hold, hold_id)
-            if hold and hold.status == "open":
-                hold.status = "void"
+            if not hold or hold.status != "open":
+                raise StoreError(409, "HOLD_CLOSED", "这笔预扣已经结算或作废")
+            hold.task = task[:200]
+
+    def finish_task(self, task: str, ok: bool) -> bool:
+        """任务出了结果：成功按预扣金额结算，失败作废。没有等它的预扣时什么也不做。"""
+        with self.session() as db:
+            hold_id = db.scalar(select(Hold.id).where(Hold.task == task, Hold.status == "open"))
+        if hold_id is None:
+            return False
+        try:
+            if ok:
+                self.settle(hold_id, None)
+            else:
+                self.void(hold_id)
+        except StoreError:
+            return False  # 同时被别处结算了
+        return True
+
+    def stale_holds(self, minutes: int, after: int = 0, limit: int = 200) -> list[Hold]:
+        """开了这么久还没结的预扣，按编号一页页取：等任务的去查任务，其余的是结算没送到。"""
+        since = datetime.now(UTC) - timedelta(minutes=minutes)
+        with self.session() as db:
+            rows = db.scalars(
+                select(Hold)
+                .where(Hold.status == "open", Hold.created_at < since, Hold.id > after)
+                .order_by(Hold.id)
+                .limit(limit)
+            )
+            return list(rows)
+
+    def owns_task(self, user_id: int, task: str) -> bool:
+        """这个任务是不是这个用户用帧外账号提交的。"""
+        with self.session() as db:
+            found = db.scalar(select(Hold.id).where(Hold.task == task, Hold.user_id == user_id))
+            return found is not None

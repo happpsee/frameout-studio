@@ -1,0 +1,215 @@
+{
+  "id": "kling",
+  "label": "可灵",
+  "routes": {
+    "create": "^/(?:text|image)-to-video/kling-[\\w.-]{1,40}$",
+    "poll": "^/tasks\\?task_ids=([A-Za-z0-9_-]{1,160})$"
+  },
+  "create": {
+    "path": {
+      "$concat": [
+        {
+          "$if": {
+            "condition": {
+              "$ref": "request.firstFrame"
+            },
+            "then": "/image-to-video/",
+            "else": "/text-to-video/"
+          }
+        },
+        {
+          "$ref": "request.model"
+        }
+      ]
+    },
+    "body": {
+      "contents": {
+        "$concatArrays": [
+          [
+            {
+              "type": "prompt",
+              "text": {
+                "$ref": "request.prompt"
+              }
+            }
+          ],
+          {
+            "$if": {
+              "condition": {
+                "$ref": "request.firstFrame"
+              },
+              "then": [
+                {
+                  "type": "first_frame",
+                  "url": {
+                    "$if": {
+                      "condition": {
+                        "$startsWith": [
+                          {
+                            "$ref": "request.firstFrame"
+                          },
+                          "data:"
+                        ]
+                      },
+                      "then": {
+                        "$after": [
+                          {
+                            "$ref": "request.firstFrame"
+                          },
+                          ","
+                        ]
+                      },
+                      "else": {
+                        "$ref": "request.firstFrame"
+                      }
+                    }
+                  }
+                }
+              ],
+              "else": []
+            }
+          }
+        ]
+      },
+      "settings": {
+        "$if": {
+          "condition": {
+            "$ref": "request.firstFrame"
+          },
+          "then": {
+            "resolution": {
+              "$if": {
+                "condition": {
+                  "$includes": [
+                    {
+                      "$ref": "request.resolution"
+                    },
+                    "1080"
+                  ]
+                },
+                "then": "1080p",
+                "else": "720p"
+              }
+            },
+            "duration": {
+              "$if": {
+                "condition": {
+                  "$gt": [
+                    {
+                      "$ref": "request.duration"
+                    },
+                    7
+                  ]
+                },
+                "then": 10,
+                "else": 5
+              }
+            }
+          },
+          "else": {
+            "resolution": {
+              "$if": {
+                "condition": {
+                  "$includes": [
+                    {
+                      "$ref": "request.resolution"
+                    },
+                    "1080"
+                  ]
+                },
+                "then": "1080p",
+                "else": "720p"
+              }
+            },
+            "duration": {
+              "$if": {
+                "condition": {
+                  "$gt": [
+                    {
+                      "$ref": "request.duration"
+                    },
+                    7
+                  ]
+                },
+                "then": 10,
+                "else": 5
+              }
+            },
+            "aspect_ratio": {
+              "$lookup": {
+                "key": {
+                  "$ref": "request.ratio"
+                },
+                "in": {
+                  "16:9": "16:9",
+                  "9:16": "9:16",
+                  "1:1": "1:1"
+                },
+                "default": "16:9"
+              }
+            }
+          }
+        }
+      },
+      "options": {
+        "watermark_info": {
+          "enabled": false
+        }
+      }
+    }
+  },
+  "poll": {
+    "path": "/tasks?task_ids={{taskId}}"
+  },
+  "response": {
+    "taskId": {
+      "$coalesce": [
+        {
+          "$ref": "response.data.id"
+        },
+        {
+          "$ref": "response.data.0.id"
+        }
+      ]
+    },
+    "status": {
+      "$coalesce": [
+        {
+          "$ref": "response.data.status"
+        },
+        {
+          "$ref": "response.data.0.status"
+        },
+        "submitted"
+      ]
+    },
+    "video": {
+      "$ref": "response.data.0.outputs.0.url"
+    },
+    "errorMessage": {
+      "$ref": "response.data.0.message"
+    }
+  },
+  "statuses": {
+    "submitted": "queued",
+    "processing": "running",
+    "succeeded": "succeeded",
+    "failed": "failed"
+  },
+  "billing": {
+    "model": {
+      "$after": [
+        {
+          "$ref": "path"
+        },
+        "-to-video/"
+      ]
+    },
+    "resolution": {
+      "$ref": "body.settings.resolution"
+    },
+    "seconds": {
+      "$ref": "body.settings.duration"
+    }
+  }
+}

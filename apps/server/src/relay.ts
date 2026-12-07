@@ -4,9 +4,11 @@
 // No redirects, retries, cookies, incoming authorization headers, or response cache.
 import type { Response as ExpressResponse } from 'express';
 import {
+  authorizationFor,
   OFFICIAL_BASE_URLS,
   WAN_ASYNC_HEADER,
-  WAN_SUBMIT_PATH,
+  routeOf,
+  VIDEO_MANIFESTS,
   type ApiErrorBody,
   type OfficialProvider,
 } from '@frameout/shared';
@@ -28,10 +30,15 @@ export interface Reply {
 }
 
 export interface Target {
+  provider: OfficialProvider;
   url: string;
   method: 'GET' | 'POST';
   body: Record<string, unknown> | undefined;
   image: boolean;
+  /** The path asked for, after the base URL. */
+  path: string;
+  /** For a video service: whether this creates a task or asks about one, as its manifest says. */
+  video: 'create' | 'poll' | null;
   /** Headers a provider needs beyond the key and content type. */
   headers: Record<string, string>;
   /** Non-enumerable, so logging or serializing a target never prints the key. */
@@ -95,7 +102,7 @@ export function officialProvider(envelope: Record<string, unknown>): OfficialPro
     throw new RelayError(
       400,
       'UNSUPPORTED_PROVIDER',
-      '此转发仅支持 OpenAI、火山方舟和阿里云百炼官方接口',
+      '此转发仅支持 OpenAI、火山方舟、阿里云百炼、DeepSeek、可灵、海螺和 Vidu 官方接口',
     );
   const base = OFFICIAL_BASE_URLS[provider];
   if (envelope.baseUrl !== base && envelope.baseUrl !== `${base}/`) {
@@ -127,26 +134,20 @@ export function validateTarget(envelope: unknown): Target {
     throw new RelayError(400, 'INVALID_OPERATION', '不支持此接口或请求方式');
   }
   const image = path === '/images/generations' || path === '/images/edits';
-  let allowed =
-    provider !== 'dashscope' &&
-    method === 'POST' &&
-    (path === '/images/generations' || path === '/chat/completions');
-  if (provider === 'deepseek') allowed = method === 'POST' && path === '/chat/completions';
-  else if (provider === 'dashscope') {
-    // 万相 videos only: create a task, then ask about it.
-    allowed ||= method === 'POST' && path === WAN_SUBMIT_PATH;
-    allowed ||= method === 'GET' && /^\/tasks\/[A-Za-z0-9_-]{1,160}$/.test(path);
-  } else if (provider === 'openai') {
-    allowed ||= method === 'GET' && path === '/models';
-    // GPT Image models take reference images through the JSON edit endpoint.
-    allowed ||= method === 'POST' && path === '/images/edits';
-  } else {
-    allowed ||= method === 'POST' && path === '/contents/generations/tasks';
+  // A video service's create and query paths are the ones its built-in manifest names.
+  const manifest = Object.hasOwn(VIDEO_MANIFESTS, provider) ? VIDEO_MANIFESTS[provider] : null;
+  const video = manifest && routeOf(manifest, method, path);
+  let allowed = Boolean(video);
+  if (provider === 'openai' || provider === 'ark') {
     allowed ||=
-      method === 'GET' &&
-      (path === '/contents/generations/tasks?page_size=1' ||
-        /^\/contents\/generations\/tasks\/[A-Za-z0-9_-]{1,160}$/.test(path));
-  }
+      method === 'POST' && (path === '/images/generations' || path === '/chat/completions');
+    // GPT Image models take reference images through the JSON edit endpoint.
+    if (provider === 'openai')
+      allowed ||=
+        (method === 'GET' && path === '/models') || (method === 'POST' && path === '/images/edits');
+    // The connection test lists one task.
+    else allowed ||= method === 'GET' && path === '/contents/generations/tasks?page_size=1';
+  } else if (provider === 'deepseek') allowed = method === 'POST' && path === '/chat/completions';
   if (!allowed) throw new RelayError(400, 'INVALID_OPERATION', '不支持此接口或请求方式');
   if (method === 'GET' && Object.hasOwn(envelope, 'body'))
     throw new RelayError(400, 'INVALID_BODY', '查询请求不能包含请求正文');
@@ -154,10 +155,13 @@ export function validateTarget(envelope: unknown): Target {
   if (method === 'POST' && !isObject(body))
     throw new RelayError(400, 'INVALID_BODY', '生成请求正文必须是 JSON 对象');
   const target = {
+    provider,
     url: base + path,
     method,
     body: method === 'POST' ? (body as Record<string, unknown>) : undefined,
     image,
+    path,
+    video: video ?? null,
     headers: provider === 'dashscope' && method === 'POST' ? { ...WAN_ASYNC_HEADER } : {},
   };
   return Object.defineProperty(target, 'apiKey', { value: key, enumerable: false }) as Target;
@@ -168,7 +172,7 @@ async function forward(target: Target, fetchImpl: FetchImpl, signal: AbortSignal
   const response = await fetchImpl(target.url, {
     method: target.method,
     headers: {
-      authorization: `Bearer ${target.apiKey}`,
+      authorization: authorizationFor(target.provider, target.apiKey),
       'content-type': 'application/json',
       ...target.headers,
     },

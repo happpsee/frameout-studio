@@ -10,7 +10,9 @@ import { taskRoutes } from './engine/routes.ts';
 import { agentRoutes } from './agent/routes.ts';
 import { failure, relay, send, type FetchImpl } from './relay.ts';
 import { MEDIAKIT_PROXY, mediakitRoutes } from './mediakit.ts';
-import { ACCOUNT_PATH, accountRelay, accountRoutes } from './account.ts';
+import { ACCOUNT_PATH, accountRelay, accountRoutes, backend } from './account.ts';
+import { startHoldSweeper } from './video-holds.ts';
+import { PAY_NOTIFY_PATH, payNotifyRoutes, startPaymentReconciler } from './payments.ts';
 import { VOICE_PATH, voiceRoutes } from './voice.ts';
 
 // The page is small and names the current build's files, so it is always revalidated.
@@ -61,6 +63,14 @@ export function createApp(
     );
   });
   app.use(ACCOUNT_PATH, accountRoutes(settings, fetchImpl));
+  app.use(PAY_NOTIFY_PATH, payNotifyRoutes(settings, fetchImpl));
+  // In the cloud: holds nobody came back for are settled or given back; unpaid orders checked.
+  if (settings.accountApi && settings.sweepHolds) {
+    startHoldSweeper(settings, fetchImpl, (method, route, o) =>
+      backend(settings, fetchImpl, method, route, o),
+    );
+    startPaymentReconciler(settings, fetchImpl);
+  }
   if (settings.tasksDirectory) {
     const directory = settings.tasksDirectory;
     const accountRelayUrl = settings.cloudUrl ? settings.cloudUrl + RELAY_PATH : undefined;

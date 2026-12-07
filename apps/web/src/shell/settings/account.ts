@@ -11,13 +11,14 @@ import { canRememberKeys, rememberedKey, rememberKey } from './secrets';
 export type Capability = 'image' | 'video' | 'director';
 /**
  * `wan`: videos only, on the user's 阿里云百炼 key (万相, cheaper than Seedance).
+ * `kling`, `minimax`, `vidu`: videos only, on the user's 可灵, MiniMax 海螺 or Vidu key.
  * `deepseek`: the director's text work only, on the user's DeepSeek key.
  */
-export type Source = 'own' | 'account' | 'wan' | 'deepseek';
+export type Source = 'own' | 'account' | 'wan' | 'kling' | 'minimax' | 'vidu' | 'deepseek';
 /** The sources each capability can be paid from. */
 export const SOURCES: Record<Capability, readonly Source[]> = {
   image: ['own', 'account'],
-  video: ['own', 'account', 'wan'],
+  video: ['own', 'account', 'wan', 'kling', 'minimax', 'vidu'],
   director: ['own', 'account', 'deepseek'],
 };
 /** DeepSeek's chat model: fast, and the director's work here is text. */
@@ -36,6 +37,19 @@ export interface AccountView {
 }
 
 const SOURCES_KEY = 'frameout-sources-v1';
+const ACCOUNT_VIDEO_KEY = 'frameout-account-video-v1';
+
+/** The services a video paid from the 帧外账号 can be made with. */
+export const ACCOUNT_VIDEO_SERVICES = ['ark', 'dashscope', 'kling', 'minimax', 'vidu'] as const;
+export type AccountVideoService = (typeof ACCOUNT_VIDEO_SERVICES)[number];
+export const accountVideoLabel = (service: AccountVideoService) =>
+  ({
+    ark: msg('火山方舟 Seedance', 'Seedance'),
+    dashscope: msg('阿里云万相', 'Alibaba Wan'),
+    kling: msg('可灵', 'Kling'),
+    minimax: msg('海螺', 'Hailuo'),
+    vidu: 'Vidu',
+  })[service];
 const ACCOUNT_PATH = '/api/account';
 
 let token = '';
@@ -43,17 +57,24 @@ let token = '';
 let wanKey = '';
 /** The DeepSeek key for this session, when it is not remembered in the keychain. */
 let deepseekKey = '';
+/** The 可灵 key for this session, when it is not remembered in the keychain. */
+let klingKey = '';
+/** The MiniMax key for this session, when it is not remembered in the keychain. */
+let minimaxKey = '';
+/** The Vidu key for this session, when it is not remembered in the keychain. */
+let viduKey = '';
 let view: AccountView | null = null;
 let sources: Record<Capability, Source> = { image: 'own', video: 'own', director: 'own' };
-let snapshot: { view: AccountView | null; sources: Record<Capability, Source>; signedIn: boolean } =
-  {
-    view,
-    sources,
-    signedIn: false,
-  };
+let accountVideo: AccountVideoService = 'ark';
+let snapshot: {
+  view: AccountView | null;
+  sources: Record<Capability, Source>;
+  accountVideo: AccountVideoService;
+  signedIn: boolean;
+} = { view, sources, accountVideo, signedIn: false };
 const listeners = new Set<() => void>();
 function changed() {
-  snapshot = { view, sources, signedIn: Boolean(token) };
+  snapshot = { view, sources, accountVideo, signedIn: Boolean(token) };
   listeners.forEach(listener => listener());
 }
 
@@ -75,6 +96,9 @@ export function loadAccount() {
   } catch {
     /* Defaults: everything on the user's own key. */
   }
+  const service = readStoredValue(ACCOUNT_VIDEO_KEY);
+  if ((ACCOUNT_VIDEO_SERVICES as readonly (string | null)[]).includes(service))
+    accountVideo = service as AccountVideoService;
   token ||= rememberedKey('frameout-account');
   changed();
   if (token) void refreshAccount();
@@ -170,6 +194,13 @@ export function setSource(capability: Capability, source: Source) {
   changed();
 }
 
+/** Which service a video paid from the 帧外账号 is made with. */
+export function setAccountVideo(service: AccountVideoService) {
+  accountVideo = service;
+  void writeStoredValue(ACCOUNT_VIDEO_KEY, service)?.catch(() => {});
+  changed();
+}
+
 export const usesAccount = (capability: Capability) => sources[capability] === 'account';
 export const usesDeepseek = () => sources.director === 'deepseek';
 
@@ -181,6 +212,27 @@ export async function saveWanKey(key: string, remember: boolean) {
   changed();
 }
 
+export const klingKeyValue = () => klingKey || rememberedKey('kling');
+export async function saveKlingKey(key: string, remember: boolean) {
+  klingKey = key.trim();
+  if (canRememberKeys()) await rememberKey('kling', remember && klingKey ? klingKey : null);
+  changed();
+}
+
+export const minimaxKeyValue = () => minimaxKey || rememberedKey('minimax');
+export async function saveMinimaxKey(key: string, remember: boolean) {
+  minimaxKey = key.trim();
+  if (canRememberKeys()) await rememberKey('minimax', remember && minimaxKey ? minimaxKey : null);
+  changed();
+}
+
+export const viduKeyValue = () => viduKey || rememberedKey('vidu');
+export async function saveViduKey(key: string, remember: boolean) {
+  viduKey = key.trim();
+  if (canRememberKeys()) await rememberKey('vidu', remember && viduKey ? viduKey : null);
+  changed();
+}
+
 export const deepseekKeyValue = () => deepseekKey || rememberedKey('deepseek');
 export async function saveDeepseekKey(key: string, remember: boolean) {
   deepseekKey = key.trim();
@@ -189,16 +241,20 @@ export async function saveDeepseekKey(key: string, remember: boolean) {
   changed();
 }
 
-/** Videos on 万相: 阿里云百炼's official address with the user's 百炼 key. */
-function onWan(config: AIConfig): AIConfig {
-  const wan = PROVIDERS.dashscope;
+/** Videos on a video-only service (万相, 可灵, 海螺, Vidu): its official address with the user's key for it. */
+function onVideoService(
+  config: AIConfig,
+  provider: 'dashscope' | 'kling' | 'minimax' | 'vidu',
+  key: string,
+): AIConfig {
+  const service = PROVIDERS[provider];
   return {
     ...config,
-    provider: 'dashscope',
-    baseUrl: wan.baseUrl,
+    provider,
+    baseUrl: service.baseUrl,
     transport: 'proxy',
-    key: wanKeyValue(),
-    videoModel: wan.defaultVideoModel,
+    key,
+    videoModel: service.defaultVideoModel,
   };
 }
 
@@ -208,7 +264,14 @@ function onWan(config: AIConfig): AIConfig {
  * the key is empty, so the call asks the user to connect, as with no key.
  */
 export function sourced(config: AIConfig, capability: Capability, images = false): AIConfig {
-  if (capability === 'video' && sources.video === 'wan') return onWan(config);
+  if (capability === 'video' && sources.video === 'wan')
+    return onVideoService(config, 'dashscope', wanKeyValue());
+  if (capability === 'video' && sources.video === 'kling')
+    return onVideoService(config, 'kling', klingKeyValue());
+  if (capability === 'video' && sources.video === 'minimax')
+    return onVideoService(config, 'minimax', minimaxKeyValue());
+  if (capability === 'video' && sources.video === 'vidu')
+    return onVideoService(config, 'vidu', viduKeyValue());
   // DeepSeek reads no pictures: a question about a picture goes to the provider of the rest.
   if (capability === 'director' && sources.director === 'deepseek')
     return images
@@ -221,6 +284,10 @@ export function sourced(config: AIConfig, capability: Capability, images = false
           key: deepseekKeyValue(),
         };
   if (!usesAccount(capability)) return config;
+  const signIn = token ? ACCOUNT_KEY_PREFIX + token : '';
+  // A video on another service is made there with FRAMEOUT's key for it, paid from the balance.
+  if (capability === 'video' && accountVideo !== 'ark')
+    return onVideoService(config, accountVideo, signIn);
   const ark = PROVIDERS.ark;
   const switching = config.provider !== 'ark';
   return {
@@ -228,7 +295,7 @@ export function sourced(config: AIConfig, capability: Capability, images = false
     provider: 'ark',
     baseUrl: ark.baseUrl,
     transport: 'proxy',
-    key: token ? ACCOUNT_KEY_PREFIX + token : '',
+    key: signIn,
     ...(switching && {
       imageModel: ark.defaultImageModel,
       videoModel: ark.defaultVideoModel,
@@ -242,7 +309,11 @@ export function resetAccountForTests() {
   token = '';
   wanKey = '';
   deepseekKey = '';
+  klingKey = '';
+  minimaxKey = '';
+  viduKey = '';
   view = null;
   sources = { image: 'own', video: 'own', director: 'own' };
+  accountVideo = 'ark';
   changed();
 }

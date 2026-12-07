@@ -131,6 +131,58 @@ test('阿里云百炼 is reached only for 万相 video tasks, asked to run them 
     assert.throws(() => validateTarget({ ...wan, path }), RelayError, path);
 });
 
+test('可灵 is reached only to make a video and ask about it', () => {
+  const kling: Envelope = {
+    ...BASE,
+    provider: 'kling',
+    baseUrl: 'https://api-beijing.klingai.com',
+  };
+  assert.equal(
+    validateTarget({ ...kling, path: '/image-to-video/kling-2.6' }).url,
+    'https://api-beijing.klingai.com/image-to-video/kling-2.6',
+  );
+  const query: Envelope = { ...kling, path: '/tasks?task_ids=8936', method: 'GET' };
+  delete query.body;
+  assert.equal(validateTarget(query).url, 'https://api-beijing.klingai.com/tasks?task_ids=8936');
+  for (const path of ['/tasks', '/image-to-video/other', '/chat/completions', '/v1/videos'])
+    assert.throws(() => validateTarget({ ...kling, path }), RelayError, path);
+});
+
+test('海螺 is reached only to make a video and ask about it', () => {
+  const minimax: Envelope = { ...BASE, provider: 'minimax', baseUrl: 'https://api.minimax.cn' };
+  assert.equal(
+    validateTarget({ ...minimax, path: '/v2/video_generation' }).url,
+    'https://api.minimax.cn/v2/video_generation',
+  );
+  const query: Envelope = { ...minimax, path: '/v2/query/video_generation/4240', method: 'GET' };
+  delete query.body;
+  assert.equal(validateTarget(query).url, 'https://api.minimax.cn/v2/query/video_generation/4240');
+  for (const path of ['/v1/chat/completions', '/v1/video_generation', '/v2/files'])
+    assert.throws(() => validateTarget({ ...minimax, path }), RelayError, path);
+});
+
+test('Vidu is reached only to make a video and ask about it, with its Token key', async () => {
+  const vidu: Envelope = {
+    ...BASE,
+    provider: 'vidu',
+    baseUrl: 'https://api.vidu.cn/ent/v2',
+    path: '/img2video',
+  };
+  assert.equal(validateTarget(vidu).url, 'https://api.vidu.cn/ent/v2/img2video');
+  const query: Envelope = { ...vidu, path: '/tasks/8936/creations', method: 'GET' };
+  delete query.body;
+  assert.equal(validateTarget(query).url, 'https://api.vidu.cn/ent/v2/tasks/8936/creations');
+  for (const path of ['/tasks', '/tasks/8936', '/reference2video', '/chat/completions'])
+    assert.throws(() => validateTarget({ ...vidu, path }), RelayError, path);
+  const calls: RequestInit[] = [];
+  const upstream: FetchImpl = async (_url, init) => {
+    calls.push(init);
+    return json(200, { task_id: '8936', state: 'created' });
+  };
+  await withServer({}, upstream, async base => assert.equal((await post(base, vidu)).status, 200));
+  assert.equal((calls[0].headers as Record<string, string>).authorization, `Token ${KEY}`);
+});
+
 test('DeepSeek is reached only for the director’s chat', () => {
   const deepseek: Envelope = {
     ...BASE,
@@ -279,4 +331,51 @@ test('team pictures pass through as bytes, both ways', async () => {
     { method: 'PUT', type: 'image/png', size: 40_000 },
     { method: 'GET', type: undefined, size: 0 },
   ]);
+});
+
+test('payment notices reach the backend as they came, and its answer goes back as it is', async () => {
+  const seen: { url: string; headers: Record<string, string>; body: string }[] = [];
+  const backend: FetchImpl = async (url, init) => {
+    seen.push({
+      url: String(url),
+      headers: init?.headers as Record<string, string>,
+      body: new TextDecoder().decode(init?.body as Uint8Array),
+    });
+    return new Response('success', { headers: { 'content-type': 'text/plain' } });
+  };
+  const accountApi = { url: 'http://api.internal', token: 'internal' };
+  await withServer({ accountApi }, backend, async base => {
+    const wechat = await fetch(`${base}/api/pay/notify/wechat`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'wechatpay-signature': 'c2ln', cookie: 'x' },
+      body: '{"id":"n1"}',
+    });
+    assert.equal(await wechat.text(), 'success');
+    const form = 'out_trade_no=FO1&sign=abc';
+    await fetch(`${base}/api/pay/notify/alipay`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: form,
+    });
+    assert.equal((await fetch(`${base}/api/pay/notify/paypal`, { method: 'POST' })).status, 404);
+    // The page's order routes map onto the user's orders.
+    await fetch(`${base}/api/account/orders/FO20261207abc`, {
+      headers: { authorization: 'Bearer t' },
+    });
+    assert.equal((await fetch(`${base}/api/account/orders/../holds`)).status, 404);
+  });
+  assert.deepEqual(
+    seen.map(s => [s.url, s.body]),
+    [
+      ['http://api.internal/payments/wechat/notify', '{"id":"n1"}'],
+      ['http://api.internal/payments/alipay/notify', 'out_trade_no=FO1&sign=abc'],
+      ['http://api.internal/me/orders/FO20261207abc', ''],
+    ],
+  );
+  // Only the signature headers go along, with the internal token.
+  assert.deepEqual(seen[0].headers, {
+    'x-internal-token': 'internal',
+    'content-type': 'application/json',
+    'wechatpay-signature': 'c2ln',
+  });
 });
