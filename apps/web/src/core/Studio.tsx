@@ -48,6 +48,7 @@ import { desktopBridge, isDesktop } from '../platform';
 import ProjectBackupDialog from './project/ProjectBackupDialog';
 import DirectorDialog from './director/DirectorDialog';
 import AssistantPanel from './assistant/AssistantPanel';
+import { redrawOf, refusedFrame } from './generation/privacy-redraw';
 import { projectDataKeys } from './project/projects';
 import APISettings from '../shell/settings/APISettings';
 import Icon from '../ui/Icon';
@@ -434,7 +435,7 @@ export default function Studio({
     };
   const taskNote =
     selected?.job && pending(selected)
-      ? jobNote(selected)
+      ? jobNote(selected, refusedFrame(selected, project.cards)?.reason)
       : selected?.remoteTemporary
         ? t('供应商素材链接可能过期，请及时下载保存。')
         : '';
@@ -872,6 +873,7 @@ export default function Studio({
                   onDownload={() => void generation.download(selected)}
                   onRemove={removeSelected}
                   partEdit={partEditOf(selected, generation)}
+                  redraw={redrawOf(selected, project.cards, generation)}
                 />
               )}
               <MultiSelectionBar

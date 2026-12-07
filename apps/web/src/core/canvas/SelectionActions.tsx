@@ -9,6 +9,7 @@ import { jobEnded, pending } from './CanvasCard';
 import { engineImage } from '../generation/useEngineTasks';
 import Icon from '../../ui/Icon';
 import { PartEditButton } from './PartEditDialog';
+import RedrawButton, { type Redraw } from './RedrawButton';
 import './SelectionActions.css';
 
 interface SelectionActionsProps {
@@ -46,6 +47,8 @@ interface SelectionActionsProps {
     price: (painted: boolean) => number | null;
     run: (ask: string, marked: Blob | null) => void;
   };
+  /** A video refused for a real face: redraw its first frame with Ark. */
+  redraw?: Redraw;
 }
 
 /** The action bar that floats above the selected card. */
@@ -71,6 +74,7 @@ export default function SelectionActions({
   onDownload,
   onRemove,
   partEdit,
+  redraw,
 }: SelectionActionsProps) {
   const waiting = pending(card);
   const unavailable = waiting || card.missingMedia;
@@ -98,6 +102,7 @@ export default function SelectionActions({
           <span>{t('图生视频')}</span>
         </button>
       )}
+      {redraw && <RedrawButton busy={busy} {...redraw} />}
       {regeneration && (
         <RegenerateButton regeneration={regeneration} busy={busy} onClick={onRegenerate} />
       )}
