@@ -161,6 +161,28 @@ test('海螺 is reached only to make a video and ask about it', () => {
     assert.throws(() => validateTarget({ ...minimax, path }), RelayError, path);
 });
 
+test('Vidu is reached only to make a video and ask about it, with its Token key', async () => {
+  const vidu: Envelope = {
+    ...BASE,
+    provider: 'vidu',
+    baseUrl: 'https://api.vidu.cn/ent/v2',
+    path: '/img2video',
+  };
+  assert.equal(validateTarget(vidu).url, 'https://api.vidu.cn/ent/v2/img2video');
+  const query: Envelope = { ...vidu, path: '/tasks/8936/creations', method: 'GET' };
+  delete query.body;
+  assert.equal(validateTarget(query).url, 'https://api.vidu.cn/ent/v2/tasks/8936/creations');
+  for (const path of ['/tasks', '/tasks/8936', '/reference2video', '/chat/completions'])
+    assert.throws(() => validateTarget({ ...vidu, path }), RelayError, path);
+  const calls: RequestInit[] = [];
+  const upstream: FetchImpl = async (_url, init) => {
+    calls.push(init);
+    return json(200, { task_id: '8936', state: 'created' });
+  };
+  await withServer({}, upstream, async base => assert.equal((await post(base, vidu)).status, 200));
+  assert.equal((calls[0].headers as Record<string, string>).authorization, `Token ${KEY}`);
+});
+
 test('DeepSeek is reached only for the director’s chat', () => {
   const deepseek: Envelope = {
     ...BASE,

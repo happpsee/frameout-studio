@@ -14,6 +14,7 @@ const PROVIDER_NAMES = {
   deepseek: 'DeepSeek',
   kling: 'Kling',
   minimax: 'MiniMax Hailuo',
+  vidu: 'Vidu',
 };
 export function providerLabel(provider: Provider) {
   return msg(PROVIDERS[provider].label, PROVIDER_NAMES[provider]);
@@ -91,6 +92,16 @@ const knownModels = (): Readonly<Record<Provider, Record<ModelKind, readonly Kno
       },
     ],
   },
+  vidu: {
+    image: [],
+    video: [
+      {
+        id: 'viduq3-turbo',
+        name: 'Vidu Q3 Turbo',
+        note: msg('较快，可从文字或首帧生成', 'Fast, from words or a first frame'),
+      },
+    ],
+  },
 });
 
 /** Whether the provider's models are picked from a list rather than typed in. */
@@ -135,11 +146,11 @@ export function parameterOptions(config: AIConfig) {
   // The compatible video adapter only maps 16:9 / 9:16 at 720p or 1080p.
   const compatible = config.provider === 'compatible';
   const ratios = compatible ? ['16:9', '9:16'] : ['16:9', '9:16', '1:1'];
-  // 万相 and 可灵 make 720P or 1080P; 海螺's fast model 480P or 768P.
+  // 万相, 可灵 and Vidu make 720P or 1080P; 海螺's fast model 480P or 768P.
   const resolutions =
     config.provider === 'minimax'
       ? ['480p', '768p']
-      : compatible || config.provider === 'dashscope' || config.provider === 'kling'
+      : compatible || ['dashscope', 'kling', 'vidu'].includes(config.provider)
         ? ['720p', '1080p']
         : ['480p', '720p', '1080p'];
   const durations = preset.videoDurations.length ? preset.videoDurations : ['5'];

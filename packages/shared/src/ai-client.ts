@@ -9,7 +9,13 @@ import {
   type ProviderId,
 } from './providers.ts';
 import { ACCOUNT_KEY_PREFIX, isAccountKey, RELAY_PATH, type RelayEnvelope } from './relay.ts';
-import { createCall, pollPath, readTask, VIDEO_MANIFESTS } from './manifest/manifest.ts';
+import {
+  authorizationFor,
+  createCall,
+  pollPath,
+  readTask,
+  VIDEO_MANIFESTS,
+} from './manifest/manifest.ts';
 import * as wan from './wan-video.ts';
 
 type Provider = ProviderId;
@@ -121,6 +127,18 @@ const PROVIDERS: Readonly<Record<Provider, Readonly<ProviderPreset>>> = Object.f
     canVideo: true,
     note: '海螺视频，在 MiniMax 开放平台创建 API Key。',
     keyUrl: PROVIDER_KEY_PAGES.minimax,
+  }),
+  // Videos only: Vidu's own API with the user's Vidu key.
+  vidu: Object.freeze({
+    label: 'Vidu',
+    baseUrl: OFFICIAL_BASE_URLS.vidu,
+    defaultImageModel: '',
+    defaultVideoModel: 'viduq3-turbo',
+    imageSizes: [],
+    videoDurations: ['5', '10'],
+    canVideo: true,
+    note: 'Vidu 视频，在 Vidu 开放平台创建 API Key。',
+    keyUrl: PROVIDER_KEY_PAGES.vidu,
   }),
   // The director only: chosen for AI 导演 in the settings, next to the provider of the rest.
   deepseek: Object.freeze({
@@ -348,7 +366,7 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
         url = baseUrl + path;
         init.method = method;
         init.headers = {
-          Authorization: 'Bearer ' + key,
+          Authorization: authorizationFor(provider, key),
           ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
           ...(provider === 'dashscope' && method === 'POST' ? wan.WAN_ASYNC_HEADER : {}),
         };

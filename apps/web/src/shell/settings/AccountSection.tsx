@@ -143,7 +143,9 @@ export default function AccountSection() {
                           ? msg('可灵', 'Kling')
                           : source === 'minimax'
                             ? msg('海螺', 'Hailuo')
-                            : 'DeepSeek'}
+                            : source === 'vidu'
+                              ? 'Vidu'
+                              : 'DeepSeek'}
                 </button>
               ))}
             </div>
@@ -153,6 +155,7 @@ export default function AccountSection() {
       {sources.video === 'wan' && <ServiceKey service="wan" />}
       {sources.video === 'kling' && <ServiceKey service="kling" />}
       {sources.video === 'minimax' && <ServiceKey service="minimax" />}
+      {sources.video === 'vidu' && <ServiceKey service="vidu" />}
       {sources.director === 'deepseek' && <ServiceKey service="deepseek" />}
       <small>
         {msg(

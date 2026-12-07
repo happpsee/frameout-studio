@@ -160,9 +160,11 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
     if (engineOn && config.key)
       giveKey(config.provider, config.baseUrl, config.key).catch(() => {});
   }, [engineOn, config.provider, config.baseUrl, config.key]);
-  // Videos on their own service (万相, 可灵) need that service's key too.
+  // Videos on their own service (万相, 可灵, Vidu) need that service's key too.
   const video = sourced(config, 'video');
-  const videoKey = ['dashscope', 'kling', 'minimax'].includes(video.provider) ? video.key : '';
+  const videoKey = ['dashscope', 'kling', 'minimax', 'vidu'].includes(video.provider)
+    ? video.key
+    : '';
   useEffect(() => {
     if (engineOn && videoKey) giveKey(video.provider, video.baseUrl, videoKey).catch(() => {});
   }, [engineOn, video.provider, video.baseUrl, videoKey]);

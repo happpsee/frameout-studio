@@ -39,4 +39,5 @@ export {
   type RelayEnvelope,
 } from './relay.ts';
 export { imagePrice, videoPrice } from './pricing.ts';
+export { authorizationFor } from './manifest/manifest.ts';
 export { WAN_ASYNC_HEADER, WAN_SUBMIT_PATH } from './wan-video.ts';

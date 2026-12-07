@@ -45,7 +45,7 @@ export function estimateCost(card: Card): number | null {
   const provider = card.provider;
   if (
     !provider ||
-    !['ark', 'dashscope', 'kling', 'minimax'].includes(provider) ||
+    !['ark', 'dashscope', 'kling', 'minimax', 'vidu'].includes(provider) ||
     card.missingMedia
   )
     return null;

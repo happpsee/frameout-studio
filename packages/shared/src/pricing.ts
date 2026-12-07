@@ -31,10 +31,12 @@ const VIDEO: Record<string, Record<string, number>> = {
   'kling-2.6': { '720p': 0.3, '1080p': 0.5 },
   // MiniMax 海螺 (platform.minimaxi.com/docs/guides/pricing-paygo, 2026-12-07), with sound.
   'MiniMax-H3-Highspeed': { '480p': 0.26, '768p': 0.4 },
+  // Vidu (platform.vidu.cn/docs/overview/pricing, 2026-12-07): 12 and 13 credits a second, 32 to ¥1.
+  'viduq3-turbo': { '720p': 0.375, '1080p': 0.40625 },
 };
 
 /** Providers whose videos have listed prices. */
-const VIDEO_PROVIDERS = ['ark', 'dashscope', 'kling', 'minimax'] as const;
+const VIDEO_PROVIDERS = ['ark', 'dashscope', 'kling', 'minimax', 'vidu'] as const;
 const isVideoProvider = (provider: string): provider is (typeof VIDEO_PROVIDERS)[number] =>
   (VIDEO_PROVIDERS as readonly string[]).includes(provider);
 

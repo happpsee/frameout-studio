@@ -4,6 +4,7 @@
 // No redirects, retries, cookies, incoming authorization headers, or response cache.
 import type { Response as ExpressResponse } from 'express';
 import {
+  authorizationFor,
   OFFICIAL_BASE_URLS,
   WAN_ASYNC_HEADER,
   WAN_SUBMIT_PATH,
@@ -28,6 +29,7 @@ export interface Reply {
 }
 
 export interface Target {
+  provider: OfficialProvider;
   url: string;
   method: 'GET' | 'POST';
   body: Record<string, unknown> | undefined;
@@ -95,7 +97,7 @@ export function officialProvider(envelope: Record<string, unknown>): OfficialPro
     throw new RelayError(
       400,
       'UNSUPPORTED_PROVIDER',
-      '此转发仅支持 OpenAI、火山方舟、阿里云百炼、DeepSeek、可灵和海螺官方接口',
+      '此转发仅支持 OpenAI、火山方舟、阿里云百炼、DeepSeek、可灵、海螺和 Vidu 官方接口',
     );
   const base = OFFICIAL_BASE_URLS[provider];
   if (envelope.baseUrl !== base && envelope.baseUrl !== `${base}/`) {
@@ -131,6 +133,7 @@ export function validateTarget(envelope: unknown): Target {
     provider !== 'dashscope' &&
     provider !== 'kling' &&
     provider !== 'minimax' &&
+    provider !== 'vidu' &&
     method === 'POST' &&
     (path === '/images/generations' || path === '/chat/completions');
   if (provider === 'deepseek') allowed = method === 'POST' && path === '/chat/completions';
@@ -144,6 +147,11 @@ export function validateTarget(envelope: unknown): Target {
     allowed =
       (method === 'POST' && path === '/v2/video_generation') ||
       (method === 'GET' && /^\/v2\/query\/video_generation\/[A-Za-z0-9_-]{1,160}$/.test(path));
+  else if (provider === 'vidu')
+    // Vidu videos only: create a task from words or a first frame, then ask about it.
+    allowed =
+      (method === 'POST' && (path === '/text2video' || path === '/img2video')) ||
+      (method === 'GET' && /^\/tasks\/[A-Za-z0-9_-]{1,160}\/creations$/.test(path));
   else if (provider === 'dashscope') {
     // 万相 videos only: create a task, then ask about it.
     allowed ||= method === 'POST' && path === WAN_SUBMIT_PATH;
@@ -166,6 +174,7 @@ export function validateTarget(envelope: unknown): Target {
   if (method === 'POST' && !isObject(body))
     throw new RelayError(400, 'INVALID_BODY', '生成请求正文必须是 JSON 对象');
   const target = {
+    provider,
     url: base + path,
     method,
     body: method === 'POST' ? (body as Record<string, unknown>) : undefined,
@@ -180,7 +189,7 @@ async function forward(target: Target, fetchImpl: FetchImpl, signal: AbortSignal
   const response = await fetchImpl(target.url, {
     method: target.method,
     headers: {
-      authorization: `Bearer ${target.apiKey}`,
+      authorization: authorizationFor(target.provider, target.apiKey),
       'content-type': 'application/json',
       ...target.headers,
     },
