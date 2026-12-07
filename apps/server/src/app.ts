@@ -15,6 +15,8 @@ import { startHoldSweeper } from './video-holds.ts';
 import { PAY_NOTIFY_PATH, payNotifyRoutes, startPaymentReconciler } from './payments.ts';
 import { VOICE_PATH, voiceRoutes } from './voice.ts';
 import { providerRoutes } from './manifests.ts';
+import { PUBLIC_API_PATH, publicApiRoutes } from './public-api.ts';
+import { objectStoreFromEnv, type ObjectStore } from './object-store.ts';
 
 // The page is small and names the current build's files, so it is always revalidated.
 const HTML_HEADERS = { 'cache-control': 'no-cache' };
@@ -39,11 +41,13 @@ const sameOrigin: RequestHandler = (req, res, next) => {
 
 export interface AppOptions {
   fetch?: FetchImpl;
+  /** Where the engine API keeps results; by default from FRAMEOUT_S3_* in the environment. */
+  objectStore?: ObjectStore | null;
 }
 
 export function createApp(
   settings: Settings,
-  { fetch: fetchImpl = globalThis.fetch }: AppOptions = {},
+  { fetch: fetchImpl = globalThis.fetch, objectStore = objectStoreFromEnv() }: AppOptions = {},
 ): express.Express {
   const app = express();
   app.disable('x-powered-by');
@@ -94,10 +98,26 @@ export function createApp(
       store: createFileStore(directory),
       execute: (task, execution) => (task.kind === 'video' ? video : image)(task, execution),
     });
-    const router = taskRoutes(engine, directory, engine.start(), settings.catalog);
+    const started = engine.start();
     // A video with reference images and audio may send up to Ark's 64 MB.
     const limit = Math.max(settings.requestLimit, 64 * 1024 * 1024);
-    app.use('/api/tasks', express.json({ limit }), router);
+    // The page's own task routes take keys and have no sign-in: only on the user's computer.
+    if (settings.allowedHosts)
+      app.use(
+        '/api/tasks',
+        express.json({ limit }),
+        taskRoutes(engine, directory, started, settings.catalog),
+      );
+    if (Object.keys(settings.apiTokens).length)
+      app.use(
+        PUBLIC_API_PATH,
+        express.json({ limit }),
+        async (_req, _res, next) => {
+          await started;
+          next();
+        },
+        publicApiRoutes(engine, directory, settings, objectStore),
+      );
   }
   if (settings.agentToken) app.use('/api/agent', agentRoutes(settings.agentToken));
   // 精剪: clips and edits go to AI MediaKit with the user's own key.
