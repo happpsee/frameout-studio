@@ -9,6 +9,11 @@ services:
     init: true
     environment:
       FRAMEOUT_FRONTEND_DIST: /app/frontend/dist
+      FRAMEOUT_ACCOUNT_API_URL: http://api:8001
+      FRAMEOUT_INTERNAL_TOKEN: "${FRAMEOUT_INTERNAL_TOKEN:?Set FRAMEOUT_INTERNAL_TOKEN in deploy/.env}"
+    depends_on:
+      api:
+        condition: service_healthy
     expose:
       - "8000"
     read_only: true
@@ -16,6 +21,55 @@ services:
       - /tmp:size=64m
     cap_drop:
       - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  # Accounts, teams and sign-in. Reached only by app over the compose network.
+  api:
+    image: frameout-api:${FRAMEOUT_IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    init: true
+    environment:
+      FRAMEOUT_DATABASE_URL: "postgresql+psycopg://frameout:${FRAMEOUT_DB_PASSWORD:?Set FRAMEOUT_DB_PASSWORD in deploy/.env}@db:5432/frameout"
+      FRAMEOUT_INTERNAL_TOKEN: "${FRAMEOUT_INTERNAL_TOKEN:?Set FRAMEOUT_INTERNAL_TOKEN in deploy/.env}"
+      FRAMEOUT_PUBLIC_URL: "https://${FRAMEOUT_DOMAIN:?Set FRAMEOUT_DOMAIN in deploy/.env}"
+      FRAMEOUT_OIDC_ISSUER: "${FRAMEOUT_OIDC_ISSUER:-}"
+      FRAMEOUT_OIDC_CLIENT_ID: "${FRAMEOUT_OIDC_CLIENT_ID:-}"
+      FRAMEOUT_OIDC_CLIENT_SECRET: "${FRAMEOUT_OIDC_CLIENT_SECRET:-}"
+      FRAMEOUT_OIDC_NAME: "${FRAMEOUT_OIDC_NAME:-}"
+      FRAMEOUT_OIDC_ONLY: "${FRAMEOUT_OIDC_ONLY:-}"
+    depends_on:
+      db:
+        condition: service_healthy
+    expose:
+      - "8001"
+    volumes:
+      - media:/data/media
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: frameout
+      POSTGRES_DB: frameout
+      POSTGRES_PASSWORD: "${FRAMEOUT_DB_PASSWORD:?Set FRAMEOUT_DB_PASSWORD in deploy/.env}"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U frameout -d frameout"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    volumes:
+      - db_data:/var/lib/postgresql/data
     security_opt:
       - no-new-privileges:true
 
@@ -36,5 +90,7 @@ services:
       - caddy_config:/config
 
 volumes:
+  db_data:
+  media:
   caddy_data:
   caddy_config:

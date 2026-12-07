@@ -1,8 +1,8 @@
 # 帧外公网部署
 
-这个部署包把 Vite 构建产物和 Express 后端（esbuild 打成的单文件）放入同一个应用镜像。Caddy 提供域名、HTTPS 和反向代理；浏览器通过同一个域名访问页面与 `/api/ai`。它可以部署在国内云厂商的香港节点，也可以部署在已满足备案要求的大陆节点。
+这个部署包一条命令拉起整套服务：`app`（Vite 构建产物 + Express）、`api`（FastAPI 账号后端，只在内网被 `app` 调用，不对外暴露端口）、`db`（Postgres，数据在 `db_data` 卷）和 Caddy。Caddy 提供域名、HTTPS 和反向代理；浏览器通过同一个域名访问页面与 `/api/ai`。它可以部署在国内云厂商的香港节点，也可以部署在已满足备案要求的大陆节点。
 
-目前没有配置真实服务器或域名，没有发起云资源购买或公网部署。本机 Docker 服务尚未启动，镜像构建和证书签发还未验证。
+目前没有配置真实服务器或域名，也没有公网部署。本机已验证镜像构建和 app、api、db 的启动；证书签发和真实身份提供方登录还未验证。
 
 ## 部署前
 
@@ -21,18 +21,24 @@
 cp deploy/.env.example deploy/.env
 ```
 
-编辑 `deploy/.env`，只填写自己的主机名，例如 `FRAMEOUT_DOMAIN=studio.your-domain.com`。不要填写 `https://`、端口或路径，也不要放 API Key。然后运行：
+编辑 `deploy/.env`：
+
+- `FRAMEOUT_DOMAIN`：只填主机名，例如 `studio.your-domain.com`，不要带 `https://`、端口或路径。
+- `FRAMEOUT_INTERNAL_TOKEN`、`FRAMEOUT_DB_PASSWORD`：各用 `openssl rand -hex 32` 生成一个。
+- 不要放 API Key。
+
+然后运行：
 
 ```bash
 docker compose --env-file deploy/.env config --quiet
 docker compose --env-file deploy/.env up -d --build
 docker compose --env-file deploy/.env ps
-docker compose --env-file deploy/.env logs --tail=100 caddy app
+docker compose --env-file deploy/.env logs --tail=100 caddy app api
 ```
 
-域名解析和 80/443 入站正确后，Caddy 会申请证书并自动续期。证书保存在 `caddy_data` 卷中；日常停止或更新不要使用 `down -v` 删除该卷。
+域名解析和 80/443 入站正确后，Caddy 会申请证书并自动续期。证书保存在 `caddy_data` 卷，账号数据在 `db_data` 卷，团队图片在 `media` 卷；日常停止或更新不要使用 `down -v` 删除这些卷。
 
-镜像构建需要访问 Node 基础镜像仓库与 npm 包索引。如果服务器无法访问这些源，可以在能联网的机器构建同架构镜像，再传到服务器；不要直接使用来源不明的镜像代理。
+镜像构建需要访问 Node、Python 基础镜像仓库与 npm、PyPI 包索引。如果服务器无法访问这些源，可以在能联网的机器构建同架构镜像，再传到服务器；不要直接使用来源不明的镜像代理。
 
 ## 在其他机器构建后传入
 
@@ -40,7 +46,8 @@ docker compose --env-file deploy/.env logs --tail=100 caddy app
 
 ```bash
 docker buildx build --platform linux/amd64 --load -t frameout:local .
-docker save -o frameout-image.tar frameout:local
+docker buildx build --platform linux/amd64 --load -t frameout-api:local -f apps/api/Dockerfile .
+docker save -o frameout-image.tar frameout:local frameout-api:local
 ```
 
 将 `frameout-image.tar`、`compose.yaml`、`deploy/Caddyfile` 和已填写的 `deploy/.env` 传入服务器相同的项目目录结构，再运行：
@@ -50,7 +57,17 @@ docker load -i frameout-image.tar
 docker compose --env-file deploy/.env up -d --no-build
 ```
 
-Caddy 镜像也需要服务器能够拉取；无法拉取时，可在同架构构建机上拉取 `caddy:2-alpine` 并用 `docker save` / `docker load` 一并传入。
+Caddy 镜像也需要服务器能够拉取；无法拉取时，可在同架构构建机上拉取 `caddy:2-alpine`、`postgres:17-alpine` 并用 `docker save` / `docker load` 一并传入。
+
+## 企业账号登录（可选）
+
+支持任何符合 OpenID Connect 的身份提供方（授权码 + PKCE）。
+
+1. 在身份提供方新建一个 Web 应用，回调地址填 `https://你的域名/api/account/oidc/callback`，授权范围要包含 `openid email profile`。
+2. 在 `deploy/.env` 填 `FRAMEOUT_OIDC_ISSUER`（签发方地址，帧外会读它的 `/.well-known/openid-configuration`）、`FRAMEOUT_OIDC_CLIENT_ID`、`FRAMEOUT_OIDC_CLIENT_SECRET`；可选 `FRAMEOUT_OIDC_NAME`（按钮上的名字）和 `FRAMEOUT_OIDC_ONLY=1`（关掉邮箱密码注册）。
+3. 重新执行 `up -d`。登录框会出现「用企业账号登录」。
+
+第一次登录时按邮箱建账号；身份提供方标明邮箱已验证时，会关联到同邮箱的已有账号。
 
 ## 发布后验收
 
@@ -61,11 +78,11 @@ Caddy 镜像也需要服务器能够拉取；无法拉取时，可在同架构�
 
 API Key 仍只保留在访问者页面内存，并由后端用于当次转发。该部署不需要站点运营者提供公共 Key。不要把真实 Key 写入镜像、部署环境文件或分享出来。
 
-项目结构和素材仍保存在各访问者的浏览器本地。不同设备不会自动同步，迁移到新域名也不会自动继承旧域名的本地数据。当前没有账号系统、云端项目库或多人协作。
+项目结构和素材仍保存在各访问者的浏览器本地。不同设备不会自动同步，迁移到新域名也不会自动继承旧域名的本地数据。当前没有云端项目库或实时多人协作。
 
 ## 更新和停止
 
-在服务器更新源码后，运行同一条 `docker compose --env-file deploy/.env up -d --build`。如果使用预构建镜像，先加载新镜像，再运行 `up -d --no-build --force-recreate app`。停止服务使用：
+在服务器更新源码后，运行同一条 `docker compose --env-file deploy/.env up -d --build`。如果使用预构建镜像，先加载新镜像，再运行 `up -d --no-build --force-recreate app api`。停止服务使用：
 
 ```bash
 docker compose --env-file deploy/.env down

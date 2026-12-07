@@ -16,6 +16,7 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     String,
+    UniqueConstraint,
     create_engine,
     func,
     inspect,
@@ -48,6 +49,27 @@ class Login(Base):
     __tablename__ = "logins"
     token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    expires_at: Mapped[datetime] = mapped_column()
+
+
+class Identity(Base):
+    """企业单点登录的身份（签发方 + sub）对应到哪个用户。"""
+
+    __tablename__ = "identities"
+    __table_args__ = (UniqueConstraint("issuer", "subject"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    issuer: Mapped[str] = mapped_column(String(500))
+    subject: Mapped[str] = mapped_column(String(255))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+
+
+class PendingSignIn(Base):
+    """一次还没回来的企业账号登录：state 对应的 PKCE 校验码和 nonce，只能用一次。"""
+
+    __tablename__ = "pending_sign_ins"
+    state: Mapped[str] = mapped_column(String(64), primary_key=True)
+    verifier: Mapped[str] = mapped_column(String(128))
+    nonce: Mapped[str] = mapped_column(String(64))
     expires_at: Mapped[datetime] = mapped_column()
 
 
@@ -91,7 +113,13 @@ def _hash_password(password: str, salt: bytes | None = None) -> str:
     return f"scrypt${salt.hex()}${digest.hex()}"
 
 
+# 只用企业账号登录的用户没有密码，邮箱密码登录对他永远不成立。
+NO_PASSWORD = "!"
+
+
 def _check_password(password: str, stored: str) -> bool:
+    if not stored.startswith("scrypt$"):
+        return False
     _, salt, _digest = stored.split("$")
     return hmac.compare_digest(_hash_password(password, bytes.fromhex(salt)), stored)
 
@@ -137,6 +165,33 @@ class Store:
             if not user or not _check_password(password, user.password):
                 raise StoreError(401, "BAD_LOGIN", "邮箱或密码不对")
             return user, self._login(db, user)
+
+    def sign_in_identity(
+        self, issuer: str, subject: str, email: str, verified: bool
+    ) -> tuple[User, str, bool]:
+        """企业账号登录：同一身份总是同一用户；第一次来时按邮箱认人或新建，返回是否新建。
+
+        邮箱经身份提供方验证过，才认作已有的同邮箱账号；没验证过的邮箱若已被占用就拒绝。
+        """
+        email = email.strip().lower()
+        with self.session.begin() as db:
+            linked = db.scalar(
+                select(Identity).where(Identity.issuer == issuer, Identity.subject == subject)
+            )
+            if linked:
+                user = db.get(User, linked.user_id)
+                if user:
+                    return user, self._login(db, user), False
+            user = db.scalar(select(User).where(User.email == email))
+            created = user is None
+            if user is not None and not verified:
+                raise StoreError(409, "EMAIL_TAKEN", "这个邮箱已有帧外账号，请用邮箱密码登录")
+            if user is None:
+                user = User(email=email, password=NO_PASSWORD)
+                db.add(user)
+                db.flush()
+            db.add(Identity(issuer=issuer, subject=subject, user_id=user.id))
+            return user, self._login(db, user), created
 
     def _login(self, db: Session, user: User) -> str:
         token = secrets.token_urlsafe(32)

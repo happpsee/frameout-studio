@@ -8,6 +8,8 @@ COPY packages/shared/package.json packages/shared/
 # Only the web UI, the server and what they depend on; the desktop app (Electron) is skipped.
 RUN pnpm install --frozen-lockfile --filter '@frameout/web...' --filter '@frameout/server...'
 COPY packages/shared packages/shared
+# The web UI bundles the prompt rules the agent plugin also uses.
+COPY plugins/frameout/skills plugins/frameout/skills
 COPY apps/web apps/web
 COPY apps/server apps/server
 RUN pnpm --filter @frameout/web build && pnpm --filter @frameout/server build
