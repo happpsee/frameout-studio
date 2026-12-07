@@ -19,6 +19,8 @@ export interface Settings {
   agentToken: string | null;
   /** Cloud only: the 帧外账号 backend (FastAPI) and the secret it shares with this server. */
   accountApi: { url: string; token: string } | null;
+  /** The engine API (/api/v1): each token, and the caller it names. Empty, the API is off. */
+  apiTokens: Record<string, string>;
   /** Cloud only: FRAMEOUT's own provider keys, for calls paid from a 帧外账号. */
   platformKeys: Partial<Record<OfficialProvider, string>>;
   /** On the user's computer: the FRAMEOUT cloud that 帧外账号 requests are forwarded to. */
@@ -42,6 +44,7 @@ export function createSettings(overrides: Partial<Settings> = {}): Settings {
     tasksDirectory: null,
     agentToken: null,
     accountApi: null,
+    apiTokens: {},
     platformKeys: {},
     cloudUrl: null,
     markup: 1,
@@ -59,6 +62,7 @@ export function settingsFromEnv(env: NodeJS.ProcessEnv = process.env): Settings 
       env.FRAMEOUT_INTERNAL_TOKEN && {
         accountApi: { url: env.FRAMEOUT_ACCOUNT_API_URL, token: env.FRAMEOUT_INTERNAL_TOKEN },
       }),
+    apiTokens: readApiTokens(env.FRAMEOUT_API_TOKENS),
     // FRAMEOUT_PLATFORM_ARK_KEY, FRAMEOUT_PLATFORM_KLING_KEY and so on, one per official provider.
     platformKeys: Object.fromEntries(
       Object.keys(OFFICIAL_BASE_URLS).flatMap(provider => {
@@ -70,4 +74,16 @@ export function settingsFromEnv(env: NodeJS.ProcessEnv = process.env): Settings 
     sweepHolds: true,
     ...(Number(env.FRAMEOUT_MARKUP) >= 1 && { markup: Number(env.FRAMEOUT_MARKUP) }),
   });
+}
+
+/** `name:token,name:token`. A token shorter than 24 characters is too easy to guess and is refused. */
+export function readApiTokens(value = ''): Record<string, string> {
+  const tokens: Record<string, string> = {};
+  for (const pair of value.split(',').filter(Boolean)) {
+    const [name, token] = pair.split(':').map(part => part.trim());
+    if (!name || !token || token.length < 24)
+      throw new Error(`FRAMEOUT_API_TOKENS: "${name}" 需要写成 名字:令牌，令牌至少 24 位`);
+    tokens[token] = name;
+  }
+  return tokens;
 }

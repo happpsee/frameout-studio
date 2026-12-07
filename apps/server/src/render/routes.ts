@@ -1,0 +1,85 @@
+// The engine API's render and file routes: upload clips, pictures and music, ask for a film made
+// of them and of finished tasks, wait for it, take the MP4.
+import express, { type Request, type RequestHandler, type Response, type Router } from 'express';
+import { failure, RelayError, send } from '../relay.ts';
+import { EngineError } from '../engine/task.ts';
+import { sendResult } from '../object-store.ts';
+import type { Render, Renders } from './renders.ts';
+import { readSpec } from './spec.ts';
+
+const STATUS: Record<string, number> = { NOT_FOUND: 404, NOT_FINISHED: 409, INVALID_TASK: 400 };
+const MEDIA = /^(image|video|audio)\/[\w.+-]+$/;
+
+const handle =
+  (route: (req: Request, res: Response) => unknown): RequestHandler =>
+  async (req, res) => {
+    try {
+      await route(req, res);
+    } catch (error) {
+      if (error instanceof RelayError) send(res, failure(error.status, error.code, error.message));
+      else if (error instanceof EngineError)
+        send(res, failure(STATUS[error.code] ?? 500, error.code, error.message));
+      else throw error;
+    }
+  };
+const reply = (res: Response, status: number, value: unknown) =>
+  send(res, { status, body: JSON.stringify(value) });
+const shown = ({ spec: _spec, caller: _caller, ...render }: Render) => render;
+const caller = (res: Response) => res.locals.caller as string;
+
+/** Adds the routes to the API's router, after its sign-in check. */
+export function renderRoutes(router: Router, renders: Renders) {
+  router.post(
+    '/files',
+    express.raw({ type: () => true, limit: '500mb' }),
+    handle(async (req, res) => {
+      const mime = String(req.headers['content-type'] ?? '')
+        .split(';')[0]
+        .trim();
+      if (!MEDIA.test(mime) || !Buffer.isBuffer(req.body) || !req.body.length)
+        throw new RelayError(400, 'INVALID_REQUEST', '请上传图片、视频或音频，并写明 Content-Type');
+      reply(res, 201, await renders.saveFile(caller(res), mime, req.body));
+    }),
+  );
+  router.delete(
+    '/files/:id',
+    handle(async (req, res) => {
+      await renders.removeFile(caller(res), String(req.params.id));
+      res.status(204).end();
+    }),
+  );
+  router.post(
+    '/renders',
+    handle(async (req, res) => {
+      const body = req.body as { metadata?: unknown } | undefined;
+      const render = await renders.add(caller(res), readSpec(body), body?.metadata);
+      reply(res, 202, shown(render));
+    }),
+  );
+  router.get('/renders', (_req, res) =>
+    reply(res, 200, { renders: renders.list(caller(res)).map(shown) }),
+  );
+  router.get(
+    '/renders/:id',
+    handle((req, res) => reply(res, 200, shown(renders.get(caller(res), String(req.params.id))))),
+  );
+  router.get(
+    '/renders/:id/result',
+    handle(async (req, res) => {
+      const render = renders.get(caller(res), String(req.params.id));
+      if (render.status !== 'succeeded') throw new EngineError('NOT_FINISHED', '渲染还没有结果');
+      await sendResult(res, renders.store, {
+        key: `renders/${render.id}.mp4`,
+        file: renders.output(render),
+        mime: 'video/mp4',
+      });
+    }),
+  );
+  router.delete(
+    '/renders/:id',
+    handle(async (req, res) => {
+      await renders.remove(caller(res), String(req.params.id));
+      res.status(204).end();
+    }),
+  );
+}

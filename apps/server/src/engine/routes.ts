@@ -26,7 +26,7 @@ const ok = (res: Response, value: unknown) =>
   send(res, { status: 200, body: JSON.stringify(value) });
 const invalid = (message: string) => new RelayError(400, 'INVALID_REQUEST', message);
 
-function readImageRequest(value: unknown): ImageRequest {
+export function readImageRequest(value: unknown): ImageRequest {
   if (!isObject(value) || typeof value.prompt !== 'string' || typeof value.size !== 'string')
     throw invalid('生成参数不正确');
   const { prompt, size, references } = value;
@@ -36,7 +36,7 @@ function readImageRequest(value: unknown): ImageRequest {
   return { prompt, size, references };
 }
 
-function readVideoRequest(value: unknown): VideoRequest {
+export function readVideoRequest(value: unknown): VideoRequest {
   if (
     !isObject(value) ||
     typeof value.prompt !== 'string' ||
