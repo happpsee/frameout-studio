@@ -1,4 +1,4 @@
-// A key for one capability's own service: 阿里云百炼 or 可灵 when videos are made there, DeepSeek
+// A key for one capability's own service: 阿里云百炼, 可灵 or Vidu when videos are made there, DeepSeek
 // when the director's text work goes there.
 import { useState } from 'react';
 import { PROVIDER_KEY_PAGES } from '@frameout/shared';
@@ -8,7 +8,9 @@ import {
   klingKeyValue,
   saveDeepseekKey,
   saveKlingKey,
+  saveViduKey,
   saveWanKey,
+  viduKeyValue,
   wanKeyValue,
 } from './account';
 import { canRememberKeys } from './secrets';
@@ -37,6 +39,18 @@ const SERVICES = {
       ),
     console: () => msg('去可灵开发者平台', 'Open the console'),
     label: () => msg('可灵 API Key', 'Kling API key'),
+  },
+  vidu: {
+    value: viduKeyValue,
+    save: saveViduKey,
+    page: PROVIDER_KEY_PAGES.vidu,
+    about: () =>
+      msg(
+        'Vidu Q3 Turbo 无声 720P 约 0.38 元/秒，可从文字或首帧生成。在 Vidu 开放平台创建 API Key 填在这里。',
+        'Vidu Q3 Turbo without sound is about ¥0.38 a second at 720P, from words or a first frame. Create an API key on the Vidu platform.',
+      ),
+    console: () => msg('去 Vidu 开放平台', 'Open the console'),
+    label: () => msg('Vidu API Key', 'Vidu API key'),
   },
   deepseek: {
     value: deepseekKeyValue,

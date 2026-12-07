@@ -29,6 +29,8 @@ const VIDEO: Record<string, Record<string, number>> = {
   'wan2.6-t2v': { '720p': 0.6, '1080p': 1 },
   // 可灵 (klingai.com/document-api/pricing/base/video, 2026-12-07): 2.6 without sound.
   'kling-2.6': { '720p': 0.3, '1080p': 0.5 },
+  // Vidu (platform.vidu.cn/docs/overview/pricing, 2026-12-07): 12 and 13 credits a second, 32 to ¥1.
+  'viduq3-turbo': { '720p': 0.375, '1080p': 0.40625 },
 };
 
 /** Model ids carry a date suffix (…-260628); prices are listed by the name before it. */
@@ -58,7 +60,13 @@ export function videoPrice(o: {
   resolution?: string;
   seconds: number;
 }) {
-  if ((o.provider !== 'ark' && o.provider !== 'dashscope' && o.provider !== 'kling') || !o.seconds)
+  if (
+    (o.provider !== 'ark' &&
+      o.provider !== 'dashscope' &&
+      o.provider !== 'kling' &&
+      o.provider !== 'vidu') ||
+    !o.seconds
+  )
     return null;
   const rates = VIDEO[family(o.model || PROVIDERS[o.provider].defaultVideoModel)];
   const perSecond = rates?.[String(o.resolution ?? '720p').toLowerCase()];

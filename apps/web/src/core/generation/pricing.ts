@@ -43,7 +43,13 @@ export function quote(
  */
 export function estimateCost(card: Card): number | null {
   const provider = card.provider;
-  if ((provider !== 'ark' && provider !== 'dashscope' && provider !== 'kling') || card.missingMedia)
+  if (
+    (provider !== 'ark' &&
+      provider !== 'dashscope' &&
+      provider !== 'kling' &&
+      provider !== 'vidu') ||
+    card.missingMedia
+  )
     return null;
   if (card.kind === 'video') {
     if (card.job?.status !== 'succeeded' || !card.duration) return null;

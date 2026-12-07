@@ -4,6 +4,7 @@
 import { evaluate, type Json } from './expression.ts';
 import arkVideo from './ark-video.json' with { type: 'json' };
 import klingVideo from './kling-video.json' with { type: 'json' };
+import viduVideo from './vidu-video.json' with { type: 'json' };
 import wanVideo from './wan-video.json' with { type: 'json' };
 
 export type TaskStatus = 'queued' | 'running' | 'succeeded' | 'failed';
@@ -11,6 +12,8 @@ export type TaskStatus = 'queued' | 'running' | 'succeeded' | 'failed';
 export interface VideoManifest {
   id: string;
   label: string;
+  /** The word before the key in the Authorization header; `Bearer` when left out. */
+  authScheme?: string;
   /** Paths are relative to the provider's base URL; the create path may be worked out from `{request}`. */
   create: { path: Json; body: Json };
   /** `{{taskId}}` is replaced by the task's id. */
@@ -47,7 +50,12 @@ export const VIDEO_MANIFESTS: Readonly<Record<string, VideoManifest>> = Object.f
   ark: arkVideo as unknown as VideoManifest,
   dashscope: wanVideo as unknown as VideoManifest,
   kling: klingVideo as unknown as VideoManifest,
+  vidu: viduVideo as unknown as VideoManifest,
 });
+
+/** The Authorization header for a provider's key, in the provider's own scheme. */
+export const authorizationFor = (provider: string, key: string) =>
+  `${(Object.hasOwn(VIDEO_MANIFESTS, provider) && VIDEO_MANIFESTS[provider].authScheme) || 'Bearer'} ${key}`;
 
 const text = (value: unknown) =>
   typeof value === 'string' || typeof value === 'number' ? String(value) : '';

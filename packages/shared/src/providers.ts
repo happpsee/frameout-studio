@@ -6,6 +6,7 @@ export const PROVIDER_IDS = [
   'dashscope',
   'deepseek',
   'kling',
+  'vidu',
 ] as const;
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 
@@ -42,6 +43,8 @@ export const OFFICIAL_BASE_URLS = {
   deepseek: 'https://api.deepseek.com/v1',
   // 可灵, for videos; its address for users in China.
   kling: 'https://api-beijing.klingai.com',
+  // Vidu (生数科技), for videos; its address for users in China.
+  vidu: 'https://api.vidu.cn/ent/v2',
 } as const;
 
 export type OfficialProvider = keyof typeof OFFICIAL_BASE_URLS;
@@ -56,6 +59,7 @@ export const PROVIDER_CAPABILITIES: Readonly<
   dashscope: { video: true, references: false },
   deepseek: { video: false, references: false },
   kling: { video: true, references: false },
+  vidu: { video: true, references: false },
 };
 
 /** Pages where a user creates an API key. The desktop app opens only these hosts. */
@@ -65,4 +69,5 @@ export const PROVIDER_KEY_PAGES = {
   dashscope: 'https://bailian.console.aliyun.com/',
   deepseek: 'https://platform.deepseek.com/api_keys',
   kling: 'https://klingai.com/dev/api-key',
+  vidu: 'https://platform.vidu.cn/api-keys',
 } as const;

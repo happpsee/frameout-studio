@@ -12,13 +12,14 @@ export type Capability = 'image' | 'video' | 'director';
 /**
  * `wan`: videos only, on the user's 阿里云百炼 key (万相, cheaper than Seedance).
  * `kling`: videos only, on the user's 可灵 key.
+ * `vidu`: videos only, on the user's Vidu key.
  * `deepseek`: the director's text work only, on the user's DeepSeek key.
  */
-export type Source = 'own' | 'account' | 'wan' | 'kling' | 'deepseek';
+export type Source = 'own' | 'account' | 'wan' | 'kling' | 'vidu' | 'deepseek';
 /** The sources each capability can be paid from. */
 export const SOURCES: Record<Capability, readonly Source[]> = {
   image: ['own', 'account'],
-  video: ['own', 'account', 'wan', 'kling'],
+  video: ['own', 'account', 'wan', 'kling', 'vidu'],
   director: ['own', 'account', 'deepseek'],
 };
 /** DeepSeek's chat model: fast, and the director's work here is text. */
@@ -46,6 +47,8 @@ let wanKey = '';
 let deepseekKey = '';
 /** The 可灵 key for this session, when it is not remembered in the keychain. */
 let klingKey = '';
+/** The Vidu key for this session, when it is not remembered in the keychain. */
+let viduKey = '';
 let view: AccountView | null = null;
 let sources: Record<Capability, Source> = { image: 'own', video: 'own', director: 'own' };
 let snapshot: { view: AccountView | null; sources: Record<Capability, Source>; signedIn: boolean } =
@@ -191,6 +194,13 @@ export async function saveKlingKey(key: string, remember: boolean) {
   changed();
 }
 
+export const viduKeyValue = () => viduKey || rememberedKey('vidu');
+export async function saveViduKey(key: string, remember: boolean) {
+  viduKey = key.trim();
+  if (canRememberKeys()) await rememberKey('vidu', remember && viduKey ? viduKey : null);
+  changed();
+}
+
 export const deepseekKeyValue = () => deepseekKey || rememberedKey('deepseek');
 export async function saveDeepseekKey(key: string, remember: boolean) {
   deepseekKey = key.trim();
@@ -199,8 +209,12 @@ export async function saveDeepseekKey(key: string, remember: boolean) {
   changed();
 }
 
-/** Videos on a video-only service (万相, 可灵): its official address with the user's key for it. */
-function onVideoService(config: AIConfig, provider: 'dashscope' | 'kling', key: string): AIConfig {
+/** Videos on a video-only service (万相, 可灵, Vidu): its official address with the user's key for it. */
+function onVideoService(
+  config: AIConfig,
+  provider: 'dashscope' | 'kling' | 'vidu',
+  key: string,
+): AIConfig {
   const service = PROVIDERS[provider];
   return {
     ...config,
@@ -222,6 +236,8 @@ export function sourced(config: AIConfig, capability: Capability, images = false
     return onVideoService(config, 'dashscope', wanKeyValue());
   if (capability === 'video' && sources.video === 'kling')
     return onVideoService(config, 'kling', klingKeyValue());
+  if (capability === 'video' && sources.video === 'vidu')
+    return onVideoService(config, 'vidu', viduKeyValue());
   // DeepSeek reads no pictures: a question about a picture goes to the provider of the rest.
   if (capability === 'director' && sources.director === 'deepseek')
     return images
@@ -256,6 +272,7 @@ export function resetAccountForTests() {
   wanKey = '';
   deepseekKey = '';
   klingKey = '';
+  viduKey = '';
   view = null;
   sources = { image: 'own', video: 'own', director: 'own' };
   changed();
