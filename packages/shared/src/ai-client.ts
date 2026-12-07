@@ -97,6 +97,18 @@ const PROVIDERS: Readonly<Record<Provider, Readonly<ProviderPreset>>> = Object.f
     note: '万相视频，在阿里云百炼开通后用百炼的 API Key。',
     keyUrl: PROVIDER_KEY_PAGES.dashscope,
   }),
+  // The director only: chosen for AI 导演 in the settings, next to the provider of the rest.
+  deepseek: Object.freeze({
+    label: 'DeepSeek',
+    baseUrl: OFFICIAL_BASE_URLS.deepseek,
+    defaultImageModel: '',
+    defaultVideoModel: '',
+    imageSizes: [],
+    videoDurations: [],
+    canVideo: false,
+    note: 'AI 导演的文字工作（拆分镜、改写、剪辑助手），不看图。',
+    keyUrl: PROVIDER_KEY_PAGES.deepseek,
+  }),
 });
 
 class AIError extends Error {

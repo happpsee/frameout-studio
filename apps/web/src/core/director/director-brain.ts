@@ -2,7 +2,12 @@
 // a prompt, writing the videos of a storyboard and the 导演 chat. One chat model, one way to ask
 // it, and one account of the world and its cast, so they all say the same thing.
 import { createClient, isAccountKey } from '@frameout/shared';
-import { refreshAccount, sourced } from '../../shell/settings/account';
+import {
+  DEEPSEEK_MODEL,
+  refreshAccount,
+  sourced,
+  usesDeepseek,
+} from '../../shell/settings/account';
 import { msg } from '../../i18n';
 import type { AIConfig, ProjectState } from '../../types';
 import { castInText, castMembers, type CastHit, type ProjectWorld } from '../world/cast';
@@ -16,6 +21,7 @@ export const DIRECTOR_MODEL = 'doubao-seed-2-1-lite-260915';
  * its own fast model. Other providers have no default, so it stays empty until one is set.
  */
 export function directorModel(config: AIConfig, project: Pick<ProjectState, 'director'>) {
+  if (usesDeepseek()) return DEEPSEEK_MODEL;
   const saved = project.director?.provider === config.provider ? project.director.model : '';
   return saved.trim() || (config.provider === 'ark' ? DIRECTOR_MODEL : '');
 }
@@ -31,7 +37,11 @@ export async function askDirector(o: {
 }): Promise<string> {
   // Paid from the 帧外账号 when the director is set to it: then always Ark's director model.
   const config = sourced(o.config, 'director');
-  const model = isAccountKey(config.key) ? DIRECTOR_MODEL : o.model;
+  const model = isAccountKey(config.key)
+    ? DIRECTOR_MODEL
+    : config.provider === 'deepseek'
+      ? DEEPSEEK_MODEL
+      : o.model;
   if (!config.key)
     throw new Error(msg('先连接一个生成服务，导演要用它', 'Connect a provider first.'));
   if (!model)

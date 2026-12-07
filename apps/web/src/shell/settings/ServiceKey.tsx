@@ -1,0 +1,82 @@
+// A key for one capability's own service: 阿里云百炼 when videos are made with 万相, DeepSeek when
+// the director's text work goes there.
+import { useState } from 'react';
+import { PROVIDER_KEY_PAGES } from '@frameout/shared';
+import { msg } from '../../i18n';
+import { deepseekKeyValue, saveDeepseekKey, saveWanKey, wanKeyValue } from './account';
+import { canRememberKeys } from './secrets';
+
+const SERVICES = {
+  wan: {
+    value: wanKeyValue,
+    save: saveWanKey,
+    page: PROVIDER_KEY_PAGES.dashscope,
+    about: () =>
+      msg(
+        '万相图生视频 720P 有声约 0.3 元/秒，比 Seedance 便宜。在阿里云百炼开通万相，再创建 API Key 填在这里。',
+        'Wan image-to-video with sound is about ¥0.3 a second at 720P. Turn on Wan in Alibaba Cloud Model Studio, then create an API key.',
+      ),
+    console: () => msg('去百炼控制台', 'Open the console'),
+    label: () => msg('百炼 API Key', 'Model Studio API key'),
+  },
+  deepseek: {
+    value: deepseekKeyValue,
+    save: saveDeepseekKey,
+    page: PROVIDER_KEY_PAGES.deepseek,
+    about: () =>
+      msg(
+        '拆分镜、按集规划、改写提示词、剪辑助手这些文字工作交给 DeepSeek，很便宜。DeepSeek 不看图，要看画面的对话仍用上面的服务。',
+        'Breakdowns, episode plans, prompt rewrites and the edit assistant go to DeepSeek. It reads no pictures, so questions about a picture use the service above.',
+      ),
+    console: () => msg('去 DeepSeek 控制台', 'Open the console'),
+    label: () => msg('DeepSeek API Key', 'DeepSeek API key'),
+  },
+};
+
+export default function ServiceKey({ service }: { service: keyof typeof SERVICES }) {
+  const own = SERVICES[service];
+  const [key, setKey] = useState(own.value);
+  const [remember, setRemember] = useState(true);
+  const [saved, setSaved] = useState(false);
+  const save = () => void own.save(key, remember).then(() => setSaved(true));
+  return (
+    <div
+      className="fo-account-wan"
+      onKeyDown={event => {
+        // Inside the settings form, Enter saves this key rather than the whole form.
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          save();
+        }
+      }}
+    >
+      <span>
+        {own.about()}{' '}
+        <a href={own.page} target="_blank" rel="noreferrer">
+          {own.console()}
+        </a>
+      </span>
+      <label>
+        <span>{own.label()}</span>
+        <input
+          type="password"
+          autoComplete="off"
+          value={key}
+          onChange={event => {
+            setKey(event.target.value);
+            setSaved(false);
+          }}
+        />
+      </label>
+      {canRememberKeys() && (
+        <label className="fo-account-remember">
+          <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />
+          {msg('在这台电脑上记住', 'Remember on this computer')}
+        </label>
+      )}
+      <button type="button" disabled={!key.trim() && !own.value()} onClick={save}>
+        {saved ? msg('已保存', 'Saved') : msg('保存', 'Save')}
+      </button>
+    </div>
+  );
+}

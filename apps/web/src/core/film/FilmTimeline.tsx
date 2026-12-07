@@ -2,7 +2,7 @@ import { msg } from '../../i18n';
 import { shotCount } from '../editor-text';
 import { memo, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { produce } from 'immer';
-import type { Card, ProjectState, UpdateProject } from '../../types';
+import type { AIConfig, Card, ProjectState, UpdateProject } from '../../types';
 import Icon from '../../ui/Icon';
 import { removeShots, splitShot } from './film-commands';
 import { filmLength, shotStarts } from './sound-clips';
@@ -13,11 +13,14 @@ import { OwnSoundLane, PictureLane, SoundClipsLane, type TimelinePick } from './
 import { Inspector, TimelineTools } from './TimelinePanels';
 import { useTimelineGestures, type Recipe } from './useTimelineGestures';
 import FilmDeliveryDialog from './FilmDeliveryDialog';
+import EditAssistant from './EditAssistant';
 import './FilmTimeline.css';
 
 type Props = {
   project: ProjectState;
   update: UpdateProject;
+  /** For the 剪辑助手, which asks the director. */
+  config: AIConfig;
   toast: (message: string) => void;
   /** Plays one card on its own. */
   onPreview: (card: Card) => void;
@@ -90,6 +93,7 @@ function TimelineEditor({
   onPlay,
   onToCanvas,
   onImportFiles,
+  config,
 }: Props) {
   const [deliveryOpen, setDeliveryOpen] = useState(false);
   const [pick, setPick] = useState<TimelinePick>(null);
@@ -184,6 +188,7 @@ function TimelineEditor({
         onOpenDelivery={() => setDeliveryOpen(true)}
         onToCanvas={onToCanvas}
       />
+      <EditAssistant project={saved} update={update} config={config} toast={toast} />
       {deliveryOpen && (
         <FilmDeliveryDialog
           project={saved}

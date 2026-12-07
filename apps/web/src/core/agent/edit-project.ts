@@ -9,6 +9,7 @@ import {
   cutFromShot,
   MIN_SHOT,
   moveShot,
+  removeShots,
   setShotFades,
   setShotVolume,
   splitShot,
@@ -173,6 +174,13 @@ const OPERATIONS: Record<string, (draft: ProjectState, args: Args) => object | v
       start: num(args, 'start'),
       end: num(args, 'end'),
     });
+  },
+  remove_shots(draft, args) {
+    const ids = Array.isArray(args.shotIds) ? args.shotIds.map(String) : [];
+    if (!ids.length) throw new Error(msg('缺少 shotIds', 'Missing shotIds'));
+    if (ids.length >= draft.sequence.length)
+      throw new Error(msg('不能把镜头全部移出成片', 'Keep at least one shot in the film'));
+    removeShots(draft, ids);
   },
   move_shot(draft, args) {
     moveShot(draft, { id: str(args, 'shotId'), index: num(args, 'index') - 1 });

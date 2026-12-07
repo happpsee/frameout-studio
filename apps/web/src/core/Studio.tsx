@@ -876,6 +876,7 @@ export default function Studio({
               onToggle={desktop ? toggleTimeline : undefined}
               project={project}
               update={update}
+              config={generation.config}
               toast={toast}
               onPreview={previewShot}
               onPlay={from => openPreview(undefined, from)}

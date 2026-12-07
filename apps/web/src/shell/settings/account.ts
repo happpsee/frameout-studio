@@ -9,8 +9,19 @@ import { readStoredValue, writeStoredValue } from '../../core/project/desktop-st
 import { canRememberKeys, rememberedKey, rememberKey } from './secrets';
 
 export type Capability = 'image' | 'video' | 'director';
-/** `wan`: videos only, on the user's 阿里云百炼 key (万相, cheaper than Seedance). */
-export type Source = 'own' | 'account' | 'wan';
+/**
+ * `wan`: videos only, on the user's 阿里云百炼 key (万相, cheaper than Seedance).
+ * `deepseek`: the director's text work only, on the user's DeepSeek key.
+ */
+export type Source = 'own' | 'account' | 'wan' | 'deepseek';
+/** The sources each capability can be paid from. */
+export const SOURCES: Record<Capability, readonly Source[]> = {
+  image: ['own', 'account'],
+  video: ['own', 'account', 'wan'],
+  director: ['own', 'account', 'deepseek'],
+};
+/** DeepSeek's chat model: fast, and the director's work here is text. */
+export const DEEPSEEK_MODEL = 'deepseek-chat';
 export const CAPABILITIES: Capability[] = ['image', 'video', 'director'];
 export const capabilityLabel = (capability: Capability) =>
   ({
@@ -30,6 +41,8 @@ const ACCOUNT_PATH = '/api/account';
 let token = '';
 /** The 百炼 key for this session, when it is not remembered in the keychain. */
 let wanKey = '';
+/** The DeepSeek key for this session, when it is not remembered in the keychain. */
+let deepseekKey = '';
 let view: AccountView | null = null;
 let sources: Record<Capability, Source> = { image: 'own', video: 'own', director: 'own' };
 let snapshot: { view: AccountView | null; sources: Record<Capability, Source>; signedIn: boolean } =
@@ -57,8 +70,7 @@ export function loadAccount() {
     if (saved && typeof saved === 'object')
       for (const capability of CAPABILITIES) {
         const value = (saved as Record<string, unknown>)[capability];
-        if (value === 'own' || value === 'account' || (value === 'wan' && capability === 'video'))
-          sources[capability] = value;
+        if (SOURCES[capability].includes(value as Source)) sources[capability] = value as Source;
       }
   } catch {
     /* Defaults: everything on the user's own key. */
@@ -159,12 +171,21 @@ export function setSource(capability: Capability, source: Source) {
 }
 
 export const usesAccount = (capability: Capability) => sources[capability] === 'account';
+export const usesDeepseek = () => sources.director === 'deepseek';
 
 export const wanKeyValue = () => wanKey || rememberedKey('dashscope');
 /** Saves the 百炼 key; remembered in the keychain when the user asks, else kept for this session. */
 export async function saveWanKey(key: string, remember: boolean) {
   wanKey = key.trim();
   if (canRememberKeys()) await rememberKey('dashscope', remember && wanKey ? wanKey : null);
+  changed();
+}
+
+export const deepseekKeyValue = () => deepseekKey || rememberedKey('deepseek');
+export async function saveDeepseekKey(key: string, remember: boolean) {
+  deepseekKey = key.trim();
+  if (canRememberKeys())
+    await rememberKey('deepseek', remember && deepseekKey ? deepseekKey : null);
   changed();
 }
 
@@ -186,8 +207,19 @@ function onWan(config: AIConfig): AIConfig {
  * the 帧外账号, Volcano Ark's official address with the sign-in in place of the key. Signed out,
  * the key is empty, so the call asks the user to connect, as with no key.
  */
-export function sourced(config: AIConfig, capability: Capability): AIConfig {
+export function sourced(config: AIConfig, capability: Capability, images = false): AIConfig {
   if (capability === 'video' && sources.video === 'wan') return onWan(config);
+  // DeepSeek reads no pictures: a question about a picture goes to the provider of the rest.
+  if (capability === 'director' && sources.director === 'deepseek')
+    return images
+      ? config
+      : {
+          ...config,
+          provider: 'deepseek',
+          baseUrl: PROVIDERS.deepseek.baseUrl,
+          transport: 'proxy',
+          key: deepseekKeyValue(),
+        };
   if (!usesAccount(capability)) return config;
   const ark = PROVIDERS.ark;
   const switching = config.provider !== 'ark';
@@ -209,6 +241,7 @@ export function sourced(config: AIConfig, capability: Capability): AIConfig {
 export function resetAccountForTests() {
   token = '';
   wanKey = '';
+  deepseekKey = '';
   view = null;
   sources = { image: 'own', video: 'own', director: 'own' };
   changed();

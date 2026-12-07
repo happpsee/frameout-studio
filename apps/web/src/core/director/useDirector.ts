@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createClient, isAccountKey, PROVIDERS } from '@frameout/shared';
-import { sourced } from '../../shell/settings/account';
+import { DEEPSEEK_MODEL, sourced } from '../../shell/settings/account';
 import type { AIConfig, Card, Note, ProjectState, UpdateProject } from '../../types';
 import { encodeReference } from '../generation/consistency';
 import { CRITIQUE_QUESTION, critiqueRequest, critiqueText, parseCritique } from './critique';
@@ -70,8 +70,12 @@ export function useDirector({ project, update, cards, note, config }: DirectorPr
   }
   async function send() {
     // The user's own key, or the 帧外账号 (then Ark's director model), as chosen for the director.
-    const callConfig = sourced(config, 'director');
-    const callModel = isAccountKey(callConfig.key) ? DIRECTOR_MODEL : model.trim();
+    const callConfig = sourced(config, 'director', images.length > 0);
+    const callModel = isAccountKey(callConfig.key)
+      ? DIRECTOR_MODEL
+      : callConfig.provider === 'deepseek'
+        ? DEEPSEEK_MODEL
+        : model.trim();
     if (job.current || !question.trim() || !callModel || !callConfig.key.trim()) return;
     const controller = new AbortController();
     job.current = controller;

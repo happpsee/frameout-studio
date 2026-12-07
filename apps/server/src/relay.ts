@@ -131,7 +131,8 @@ export function validateTarget(envelope: unknown): Target {
     provider !== 'dashscope' &&
     method === 'POST' &&
     (path === '/images/generations' || path === '/chat/completions');
-  if (provider === 'dashscope') {
+  if (provider === 'deepseek') allowed = method === 'POST' && path === '/chat/completions';
+  else if (provider === 'dashscope') {
     // 万相 videos only: create a task, then ask about it.
     allowed ||= method === 'POST' && path === WAN_SUBMIT_PATH;
     allowed ||= method === 'GET' && /^\/tasks\/[A-Za-z0-9_-]{1,160}$/.test(path);
