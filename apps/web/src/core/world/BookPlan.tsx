@@ -2,12 +2,10 @@
 // this world that starts with its part of the text as a script, ready for AI 拆成镜头.
 import { useRef, useState } from 'react';
 import { msg } from '../../i18n';
-import type { Note } from '../../types';
 import { initialConfig } from '../../shell/settings/preferences';
 import ArchiveDialog from '../project/ArchiveDialog';
 import { createProject } from '../project/projects';
-import { NOTE_TEXT_MAX, NOTE_WIDTH } from '../canvas/notes';
-import { uid } from '../project/project';
+import { scriptNotes } from '../canvas/notes';
 import type { ProjectWorld } from './cast';
 import { paragraphsOf, planByLength, planWithDirector, type PlannedEpisode } from './book-plan';
 
@@ -18,25 +16,6 @@ const opening = (episode: PlannedEpisode) => {
   const [first, second] = episode.text.split('\n');
   return (episode.title && first === episode.title && second ? second : first).slice(0, 60);
 };
-
-/** An episode's text as script notes, side by side; long ones in several, cut between paragraphs. */
-function scriptNotes(episode: PlannedEpisode): Note[] {
-  const parts: string[] = [];
-  for (const line of episode.text.split('\n')) {
-    const last = parts.length - 1;
-    if (last >= 0 && parts[last].length + line.length + 1 <= NOTE_TEXT_MAX)
-      parts[last] += '\n' + line;
-    else parts.push(line.slice(0, NOTE_TEXT_MAX));
-  }
-  return parts.map((text, index) => ({
-    id: uid(),
-    x: index * (NOTE_WIDTH + 40),
-    y: 0,
-    kind: 'script',
-    title: (parts.length > 1 ? `${episode.title} ${index + 1}` : episode.title).slice(0, 40),
-    text,
-  }));
-}
 
 export default function BookPlan(props: {
   worldName: string;
@@ -71,7 +50,12 @@ export default function BookPlan(props: {
   // The episodes are made, and the first opens: its script is waiting for AI 拆成镜头.
   const make = () => {
     const made = plan!.map((episode, index) =>
-      createProject(name(episode, index), props.world, undefined, scriptNotes(episode)),
+      createProject(
+        name(episode, index),
+        props.world,
+        undefined,
+        scriptNotes(episode.title, episode.text),
+      ),
     );
     props.onClose();
     props.onDone(made[0].id);

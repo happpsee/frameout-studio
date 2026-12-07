@@ -34,12 +34,15 @@ export const videoStatus = (card: Card) => t(statuses[card.job?.status ?? ''] ??
 /** The task has ended without a video; querying it again cannot change that. */
 export const jobEnded = (card: Card) =>
   ['failed', 'rejected', 'cancelled'].includes(card.job?.status ?? '');
-/** One line about a video task for the selected card: status, task id when one exists, reason. */
-export function jobNote(card: Card): string {
+/**
+ * One line about a video task for the selected card: status, task id when one exists, reason.
+ * `reason` says why in place of the provider's words when the studio knows better.
+ */
+export function jobNote(card: Card, reason?: string): string {
   const job = card.job;
   if (!job) return '';
   const id = job.id || (jobEnded(card) ? '' : t('尚未取得任务号'));
-  return [videoStatus(card), id, job.error && displayProviderError(job.error)]
+  return [videoStatus(card), id, reason ?? (job.error && displayProviderError(job.error))]
     .filter(Boolean)
     .join(' · ');
 }

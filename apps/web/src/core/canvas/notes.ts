@@ -12,6 +12,28 @@ export const NOTE_TITLE_MAX = 40;
 /** A shot plan runs at most this many shots; see createWorkflow. */
 export const SCRIPT_SHOT_MAX = 8;
 
+/**
+ * A script as script notes side by side from `at`; a long one in several, cut between lines.
+ * `title` names them, numbered when there are more than one.
+ */
+export function scriptNotes(title: string, text: string, at = { x: 0, y: 0 }): Note[] {
+  const parts: string[] = [];
+  for (const line of text.split('\n')) {
+    const last = parts.length - 1;
+    if (last >= 0 && parts[last].length + line.length + 1 <= NOTE_TEXT_MAX)
+      parts[last] += '\n' + line;
+    else parts.push(line.slice(0, NOTE_TEXT_MAX));
+  }
+  return parts.map((part, index) => ({
+    id: uid(),
+    x: at.x + index * (NOTE_WIDTH + 40),
+    y: at.y,
+    kind: 'script',
+    title: (parts.length > 1 ? `${title} ${index + 1}` : title).slice(0, NOTE_TITLE_MAX),
+    text: part,
+  }));
+}
+
 /** One shot per non-empty line. */
 export const scriptShots = (text: string) =>
   text

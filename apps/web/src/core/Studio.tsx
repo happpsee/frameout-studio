@@ -47,6 +47,8 @@ import { readStoredValue } from './project/desktop-storage';
 import { desktopBridge, isDesktop } from '../platform';
 import ProjectBackupDialog from './project/ProjectBackupDialog';
 import DirectorDialog from './director/DirectorDialog';
+import AssistantPanel from './assistant/AssistantPanel';
+import { redrawOf, refusedFrame } from './generation/privacy-redraw';
 import { projectDataKeys } from './project/projects';
 import APISettings from '../shell/settings/APISettings';
 import Icon from '../ui/Icon';
@@ -146,6 +148,7 @@ export default function Studio({
   const [assetsOpen, setAssetsOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
   const [directorOpen, setDirectorOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const [view, setView] = useState<StudioView>('canvas');
   const [toastText, setToastText] = useState('');
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -432,7 +435,7 @@ export default function Studio({
     };
   const taskNote =
     selected?.job && pending(selected)
-      ? jobNote(selected)
+      ? jobNote(selected, refusedFrame(selected, project.cards)?.reason)
       : selected?.remoteTemporary
         ? t('供应商素材链接可能过期，请及时下载保存。')
         : '';
@@ -478,6 +481,8 @@ export default function Studio({
       onUpload={() => fileInput.current?.click()}
       onAddNote={notes.add}
       onDirector={() => setDirectorOpen(true)}
+      assistantOpen={assistantOpen}
+      onAssistant={() => setAssistantOpen(value => !value)}
       onTidy={tidyCanvas}
       listView={view === 'list'}
       onToggleList={() => setView(value => (value === 'list' ? 'canvas' : 'list'))}
@@ -779,11 +784,42 @@ export default function Studio({
                   >
                     {t('先写脚本')}
                   </button>
+                  <button
+                    type="button"
+                    className="fo-inline-button"
+                    onClick={() => setAssistantOpen(true)}
+                  >
+                    {msg('交给助手：导入剧本或小说', 'Hand a script to the assistant')}
+                  </button>
                 </div>
               )}
 
               {!desktop && canvasTools}
-              {storyboard.bar}
+              {assistantOpen ? (
+                <AssistantPanel
+                  project={project}
+                  update={update}
+                  config={generation.config}
+                  model={directorModel(generation.config, project)}
+                  storyboard={storyboard}
+                  bar={storyboard.bar}
+                  importFiles={files => importFiles(files)}
+                  place={() => {
+                    const rect = viewportRef.current?.getBoundingClientRect();
+                    const { x, y, zoom } = canvas.camera;
+                    return {
+                      // Left of the view: the shots go to its right, clear of the panel.
+                      x: (80 - x) / zoom,
+                      y: ((rect?.height ?? 600) / 4 - y) / zoom,
+                    };
+                  }}
+                  toast={toast}
+                  onExport={openExport}
+                  onClose={() => setAssistantOpen(false)}
+                />
+              ) : (
+                storyboard.bar
+              )}
               {selected && (
                 <SelectionActions
                   card={selected}
@@ -837,6 +873,7 @@ export default function Studio({
                   onDownload={() => void generation.download(selected)}
                   onRemove={removeSelected}
                   partEdit={partEditOf(selected, generation)}
+                  redraw={redrawOf(selected, project.cards, generation)}
                 />
               )}
               <MultiSelectionBar
