@@ -110,6 +110,26 @@ export async function speak(text: string, voice: string, signal?: AbortSignal): 
   return new Blob([await response.arrayBuffer()], { type: 'audio/mpeg' });
 }
 
+/** The lines said in a 16 kHz mono WAV, each with when it starts and how long it runs, in seconds. */
+export async function heardLines(wav: ArrayBuffer, signal?: AbortSignal) {
+  const key = voiceKey();
+  if (!key) throw new Error(msg('先填豆包语音的 API Key', 'Add your Doubao Voice API key first'));
+  const response = await fetch('/api/voice/transcribe', {
+    method: 'POST',
+    headers: { 'Content-Type': 'audio/wav', 'X-Frameout-Voice-Key': key },
+    body: wav,
+    credentials: 'omit',
+    signal,
+  });
+  const reply = (await response.json().catch(() => null)) as {
+    lines?: { text: string; at: number; length: number }[];
+    error?: { message?: string };
+  } | null;
+  if (!response.ok || !reply?.lines)
+    throw new Error(reply?.error?.message || msg('识别没有成功', 'Could not recognize speech'));
+  return reply.lines;
+}
+
 /** How long a clip of sound runs, in seconds. */
 export async function audioSeconds(blob: Blob) {
   const context = new OfflineAudioContext(1, 1, 24000);

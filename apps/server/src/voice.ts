@@ -3,6 +3,7 @@
 // service, gathers the audio it streams back and answers with one MP3.
 import express, { type Router } from 'express';
 import { failure, send, type FetchImpl } from './relay.ts';
+import { MAX_RECORDING, transcribe } from './transcribe.ts';
 
 export const VOICE_PATH = '/api/voice';
 export const VOICE_KEY_HEADER = 'x-frameout-voice-key';
@@ -58,6 +59,11 @@ export function gatherAudio(chunks: Chunk[]): Buffer | string {
 
 export function voiceRoutes(fetchImpl: FetchImpl): Router {
   const router = express.Router();
+  router.post(
+    '/transcribe',
+    express.raw({ type: 'audio/wav', limit: MAX_RECORDING }),
+    transcribe(fetchImpl, validKey),
+  );
   router.post('/', express.json({ limit: '16kb' }), async (req, res) => {
     const key = req.headers[VOICE_KEY_HEADER];
     if (!validKey(key))

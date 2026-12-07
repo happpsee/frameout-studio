@@ -1,9 +1,10 @@
 import { msg } from '../../i18n';
-import type { PointerEvent } from 'react';
+import { useState, type PointerEvent } from 'react';
 import type { ProjectState, Subtitle } from '../../types';
 import Icon from '../../ui/Icon';
 import { followShot, placeSound, soundAt } from './sound-clips';
 import { cleanSubtitle, draftSubtitles, newSubtitle } from './subtitles';
+import { addHeard, recognizeFilm } from './recognize-lines';
 import type { OnPick, TimelinePick } from './TimelineLanes';
 import type { Recipe } from './useTimelineGestures';
 
@@ -32,6 +33,24 @@ export function SubtitleHeader({
     });
     toast(`从台词生成了 ${drafts.length} 条字幕 · 时间是按提示词估的，听一遍再拖准`);
   };
+  const [hearing, setHearing] = useState('');
+  const hear = async () => {
+    setHearing('识别中…');
+    try {
+      const heard = await recognizeFilm(project, (done, of) =>
+        setHearing(`识别中 ${done + 1}/${of}`),
+      );
+      let added = 0;
+      commit(draft => {
+        added = addHeard(draft, heard);
+      });
+      toast(added ? `听出 ${added} 句台词，已按说话的时间放上字幕` : '成片里没听到有人说话');
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '识别没有成功');
+    } finally {
+      setHearing('');
+    }
+  };
   const add = () => {
     const subtitle = newSubtitle('新字幕', playhead, 2, project.sequence);
     commit(draft => {
@@ -44,6 +63,15 @@ export function SubtitleHeader({
       {msg('字幕', 'Subtitles')}
       <button type="button" onPointerDown={event => event.stopPropagation()} onClick={fromLines}>
         从台词生成
+      </button>
+      <button
+        type="button"
+        title="把成片里说的话识别出来，按说话的时间生成字幕（用配音那把豆包语音 Key）"
+        disabled={Boolean(hearing)}
+        onPointerDown={event => event.stopPropagation()}
+        onClick={() => void hear()}
+      >
+        {hearing || '识别台词'}
       </button>
       <button type="button" onPointerDown={event => event.stopPropagation()} onClick={add}>
         在播放头加一条
