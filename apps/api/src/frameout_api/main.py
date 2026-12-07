@@ -66,6 +66,19 @@ class Balance(BaseModel):
     balance_fen: int
 
 
+class TaskIn(BaseModel):
+    task: str = Field(min_length=1, max_length=200)
+
+
+class FinishIn(BaseModel):
+    ok: bool
+
+
+class StaleHold(BaseModel):
+    hold_id: int
+    task: str | None
+
+
 def create_app(
     database_url: str | None = None,
     internal_token: str | None = None,
@@ -149,6 +162,25 @@ def create_app(
     @app.post("/holds/{hold_id}/void", status_code=204, dependencies=[Internal])
     def void(hold_id: int) -> Response:
         store.void(hold_id)
+        return Response(status_code=204)
+
+    @app.post("/holds/{hold_id}/task", status_code=204, dependencies=[Internal])
+    def wait_for_task(hold_id: int, body: TaskIn) -> Response:
+        store.wait_for_task(hold_id, body.task)
+        return Response(status_code=204)
+
+    @app.post("/tasks/finish", dependencies=[Internal])
+    def finish_task(body: FinishIn, task: str) -> dict[str, bool]:
+        return {"closed": store.finish_task(task, body.ok)}
+
+    @app.get("/holds/stale", dependencies=[Internal])
+    def stale_holds(minutes: int = 30, after: int = 0) -> list[StaleHold]:
+        return [StaleHold(hold_id=h.id, task=h.task) for h in store.stale_holds(minutes, after)]
+
+    @app.get("/me/tasks", status_code=204, dependencies=[Internal])
+    def own_task(task: str, me: Me) -> Response:
+        if not store.owns_task(me[0].id, task):
+            raise StoreError(404, "NO_TASK", "没有这个任务")
         return Response(status_code=204)
 
     return app

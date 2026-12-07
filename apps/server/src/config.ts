@@ -23,6 +23,8 @@ export interface Settings {
   platformKeys: Partial<Record<OfficialProvider, string>>;
   /** On the user's computer: the FRAMEOUT cloud that 帧外账号 requests are forwarded to. */
   cloudUrl: string | null;
+  /** Cloud only: every few minutes, settle or give back holds left open. Off in tests. */
+  sweepHolds: boolean;
   /** What a 帧外账号 call costs over the provider's price: 1.2 is 20% more. */
   markup: number;
 }
@@ -43,6 +45,7 @@ export function createSettings(overrides: Partial<Settings> = {}): Settings {
     platformKeys: {},
     cloudUrl: null,
     markup: 1,
+    sweepHolds: false,
     ...overrides,
   };
 }
@@ -59,8 +62,13 @@ export function settingsFromEnv(env: NodeJS.ProcessEnv = process.env): Settings 
     platformKeys: {
       ...(env.FRAMEOUT_PLATFORM_ARK_KEY && { ark: env.FRAMEOUT_PLATFORM_ARK_KEY }),
       ...(env.FRAMEOUT_PLATFORM_OPENAI_KEY && { openai: env.FRAMEOUT_PLATFORM_OPENAI_KEY }),
+      ...(env.FRAMEOUT_PLATFORM_DASHSCOPE_KEY && {
+        dashscope: env.FRAMEOUT_PLATFORM_DASHSCOPE_KEY,
+      }),
+      ...(env.FRAMEOUT_PLATFORM_DEEPSEEK_KEY && { deepseek: env.FRAMEOUT_PLATFORM_DEEPSEEK_KEY }),
     },
     ...(env.FRAMEOUT_CLOUD_URL && { cloudUrl: env.FRAMEOUT_CLOUD_URL.replace(/\/+$/, '') }),
+    sweepHolds: true,
     ...(Number(env.FRAMEOUT_MARKUP) >= 1 && { markup: Number(env.FRAMEOUT_MARKUP) }),
   });
 }
