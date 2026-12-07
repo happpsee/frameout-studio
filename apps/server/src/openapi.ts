@@ -75,6 +75,71 @@ export const OPENAPI = {
         },
       },
     },
+    '/files': {
+      post: {
+        summary: '上传素材（图片、视频、音频），供渲染使用',
+        requestBody: { required: true, content: { 'image/*': {}, 'video/*': {}, 'audio/*': {} } },
+        responses: {
+          201: {
+            description: '已保存',
+            ...json({
+              type: 'object',
+              properties: {
+                id: { type: 'string' },
+                mime: { type: 'string' },
+                size: { type: 'number' },
+              },
+            }),
+          },
+          400: error,
+        },
+      },
+    },
+    '/files/{id}': {
+      parameters: [taskId],
+      delete: { summary: '删除素材', responses: { 204: { description: '已删除' }, 404: error } },
+    },
+    '/renders': {
+      post: {
+        summary: '把片段、音乐、字幕渲染成 MP4',
+        requestBody: { required: true, ...json(ref('RenderRequest')) },
+        responses: {
+          202: { description: '已排队', ...json(ref('Render')) },
+          400: error,
+          404: error,
+        },
+      },
+      get: {
+        summary: '自己的渲染',
+        responses: {
+          200: {
+            description: '列表',
+            ...json({
+              type: 'object',
+              properties: { renders: { type: 'array', items: ref('Render') } },
+            }),
+          },
+        },
+      },
+    },
+    '/renders/{id}': {
+      parameters: [taskId],
+      get: {
+        summary: '查渲染',
+        responses: { 200: { description: '渲染', ...json(ref('Render')) }, 404: error },
+      },
+      delete: {
+        summary: '删除渲染和成片',
+        responses: { 204: { description: '已删除' }, 409: error },
+      },
+    },
+    '/renders/{id}/result': {
+      parameters: [taskId],
+      get: {
+        summary: '取成片 MP4',
+        responses: { 200: { description: '成片', content: { 'video/mp4': {} } }, 409: error },
+      },
+    },
   },
   components: {
     securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } },
@@ -140,6 +205,81 @@ export const OPENAPI = {
           error: ref('ErrorBody'),
           metadata: {},
           createdAt: { type: 'number', description: '毫秒时间戳' },
+          finishedAt: { type: 'number' },
+        },
+      },
+      Source: {
+        oneOf: [
+          {
+            type: 'object',
+            required: ['task'],
+            properties: { task: { type: 'string', description: '已完成的生成任务' } },
+          },
+          {
+            type: 'object',
+            required: ['file'],
+            properties: { file: { type: 'string', description: '上传的素材' } },
+          },
+        ],
+      },
+      RenderRequest: {
+        type: 'object',
+        required: ['clips'],
+        properties: {
+          width: { type: 'number', default: 1280 },
+          height: { type: 'number', default: 720 },
+          fps: { type: 'number', default: 30 },
+          clips: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['source'],
+              properties: {
+                source: ref('Source'),
+                start: { type: 'number', description: '从素材第几秒开始' },
+                end: { type: 'number' },
+                duration: { type: 'number', description: '图片停留几秒，默认 3' },
+                fadeIn: { type: 'number' },
+                fadeOut: { type: 'number' },
+                volume: { type: 'number', default: 1 },
+              },
+            },
+          },
+          music: {
+            type: 'object',
+            required: ['source'],
+            description: '背景音乐，循环铺满整片',
+            properties: {
+              source: ref('Source'),
+              volume: { type: 'number', default: 0.3 },
+              fadeIn: { type: 'number' },
+              fadeOut: { type: 'number' },
+            },
+          },
+          subtitles: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['start', 'end', 'text'],
+              properties: {
+                start: { type: 'number' },
+                end: { type: 'number' },
+                text: { type: 'string' },
+              },
+            },
+          },
+          burnSubtitles: { type: 'boolean', description: '把字幕画进画面；默认是可开关的字幕轨' },
+          metadata: {},
+        },
+      },
+      Render: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          status: { enum: ['queued', 'running', 'succeeded', 'failed'] },
+          error: ref('ErrorBody'),
+          metadata: {},
+          createdAt: { type: 'number' },
           finishedAt: { type: 'number' },
         },
       },

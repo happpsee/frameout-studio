@@ -12,6 +12,8 @@ import { resultPath } from './engine/execute-image.ts';
 import { readImageRequest, readVideoRequest } from './engine/routes.ts';
 import { EngineError, type TaskView } from './engine/task.ts';
 import { OPENAPI } from './openapi.ts';
+import { Renders } from './render/renders.ts';
+import { renderRoutes } from './render/routes.ts';
 import { failure, RelayError, send } from './relay.ts';
 
 export const PUBLIC_API_PATH = '/api/v1';
@@ -85,12 +87,20 @@ export function publicApiRoutes(engine: Engine, directory: string, settings: Set
   const reply = (res: Response, status: number, value: unknown) =>
     send(res, { status, body: JSON.stringify(value) });
 
+  const renders = new Renders(directory, (caller, id) => {
+    const task = engine.list().find(item => item.id === id);
+    if (!task || callerOfTask(task) !== caller || task.status !== 'succeeded') return null;
+    return { path: resultPath(directory, id), mime: (task.result as ImageFile).mime };
+  });
+  const ready = renders.start();
+  ready.catch(() => {});
+
   router.get('/openapi.json', (_req, res) => void res.json(OPENAPI));
   router.use((req, res, next) => {
     const name = callerOf(settings.apiTokens, req.headers.authorization);
     if (!name) return send(res, failure(401, 'UNAUTHORIZED', '缺少或无效的 API 令牌'));
     res.locals.caller = name;
-    next();
+    ready.then(() => next(), next);
   });
 
   /** The caller's own task, or 404 as if it did not exist. */
@@ -165,5 +175,6 @@ export function publicApiRoutes(engine: Engine, directory: string, settings: Set
       res.status(204).end();
     }),
   );
+  renderRoutes(router, renders);
   return router;
 }
