@@ -17,6 +17,8 @@ export interface Render {
   status: RenderStatus;
   spec?: RenderSpec;
   metadata?: unknown;
+  /** Where to post the render once it is done. */
+  callback?: string;
   error?: { code: string; message: string };
   createdAt: number;
   finishedAt?: number;
@@ -38,10 +40,17 @@ export class Renders {
   readonly #renders = new Map<string, Render>();
   readonly #taskFile: TaskFile;
   readonly #store: ObjectStore | null;
+  readonly #finished: (render: Render) => void;
   #queue: Promise<void> = Promise.resolve();
 
-  constructor(directory: string, store: ObjectStore | null, taskFile: TaskFile) {
+  constructor(
+    directory: string,
+    store: ObjectStore | null,
+    taskFile: TaskFile,
+    finished: (render: Render) => void = () => {},
+  ) {
     this.#store = store;
+    this.#finished = finished;
     this.#dir = path.join(directory, 'renders');
     this.#files = path.join(directory, 'files');
     this.#taskFile = taskFile;
@@ -93,7 +102,7 @@ export class Renders {
     return found;
   }
 
-  async add(caller: string, spec: RenderSpec, metadata?: unknown) {
+  async add(caller: string, spec: RenderSpec, metadata?: unknown, callback?: string) {
     // Every source must be the caller's, checked now so a mistake is told at once.
     for (const clip of spec.clips) await this.#source(caller, clip.source);
     if (spec.music) await this.#source(caller, spec.music.source);
@@ -103,6 +112,7 @@ export class Renders {
       status: 'queued',
       spec,
       metadata,
+      ...(callback ? { callback } : {}),
       createdAt: Date.now(),
     };
     await this.#save(render);
@@ -196,6 +206,7 @@ export class Renders {
     render.finishedAt = Date.now();
     delete render.spec;
     await this.#save(render);
+    this.#finished(render);
   }
 
   async #save(render: Render) {

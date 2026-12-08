@@ -14,6 +14,7 @@ from fastapi import Depends, FastAPI, Header, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
+from .api_tokens import ApiTokens, api_token_routes, is_api_token
 from .library_routes import library_routes
 from .oidc import Oidc, oidc_from_env, oidc_routes
 from .orders import Orders
@@ -93,6 +94,7 @@ def create_app(
     store = Store(
         database_url or os.environ.get("FRAMEOUT_DATABASE_URL", "sqlite:///./frameout.db")
     )
+    api_tokens = ApiTokens(store.session)
     secret = internal_token or os.environ.get("FRAMEOUT_INTERNAL_TOKEN", "")
     app = FastAPI(title="FRAMEOUT API", version="2.1.0")
     app.state.store = store
@@ -111,9 +113,12 @@ def create_app(
         token = authorization.removeprefix("Bearer ").strip()
         if not token:
             raise StoreError(401, "SIGNED_OUT", "先登录帧外账号")
+        if is_api_token(token):
+            return store.user(api_tokens.user_id_of(token)), token
         return store.user_of(token), token
 
     Internal = Depends(internal)
+    app.include_router(api_token_routes(api_tokens, signed_in), dependencies=[Internal])
     teams = Teams(store.session)
     app.include_router(team_routes(teams, signed_in), dependencies=[Internal])
     media = media_dir or Path(os.environ.get("FRAMEOUT_MEDIA_DIR", "./team-media"))

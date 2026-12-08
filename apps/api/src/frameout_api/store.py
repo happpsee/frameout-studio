@@ -205,6 +205,13 @@ class Store:
             if login:
                 db.delete(login)
 
+    def user(self, user_id: int) -> User:
+        with self.session() as db:
+            user = db.get(User, user_id)
+        if not user:
+            raise StoreError(401, "SIGNED_OUT", "账号不存在")
+        return user
+
     def user_of(self, token: str) -> User:
         with self.session() as db:
             login = db.get(Login, _token_hash(token))

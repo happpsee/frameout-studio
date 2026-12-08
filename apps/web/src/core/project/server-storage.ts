@@ -1,0 +1,73 @@
+// On a self-hosted FRAMEOUT that keeps people's work (GET /api/storage says so), a signed-in
+// person's projects, settings and media are stored on the server, not in this browser. The
+// sign-in is kept in this browser so a reload stays signed in; signing in or out reloads the
+// page, because what it shows changes with it.
+import { setServerStorage } from '../../platform';
+import { isDesktop } from '../../platform';
+import { hasPendingWrites } from './desktop-storage';
+
+const STORAGE_PATH = '/api/storage';
+const SESSION_KEY = 'frameout-account-session';
+let available = false;
+
+/** The remembered sign-in on a server that keeps people's work, else ''. */
+export const serverSession = () => (available && localStorage.getItem(SESSION_KEY)) || '';
+/** True when the open projects are the ones on the server. */
+export const usesServerStorage = () => available && Boolean(serverSession());
+/** Whether this server would keep a signed-in person's work. */
+export const serverKeepsWork = () => available;
+
+function storageFor(token: string) {
+  const headers = { authorization: `Bearer ${token}` };
+  const signedOut = () => {
+    localStorage.removeItem(SESSION_KEY);
+    location.reload();
+  };
+  return {
+    async read(key: string) {
+      const answer = await fetch(`${STORAGE_PATH}/${encodeURIComponent(key)}`, {
+        headers,
+        cache: 'no-store',
+      });
+      if (answer.status === 404) return null;
+      if (answer.status === 401) signedOut();
+      if (!answer.ok) throw new Error(`storage ${answer.status}`);
+      return answer.arrayBuffer();
+    },
+    async write(key: string, data: ArrayBuffer) {
+      const answer = await fetch(`${STORAGE_PATH}/${encodeURIComponent(key)}`, {
+        method: 'PUT',
+        headers: { ...headers, 'content-type': 'application/octet-stream' },
+        body: data,
+      });
+      if (answer.status === 401) signedOut();
+      if (!answer.ok) throw new Error(`storage ${answer.status}`);
+    },
+  };
+}
+
+/** Before the first render, in a browser: use the server's storage when it keeps this person's work. */
+export async function connectServerStorage(): Promise<void> {
+  if (isDesktop()) return;
+  const answer = await fetch(STORAGE_PATH, { cache: 'no-store' }).catch(() => null);
+  const reply = (await answer?.json().catch(() => null)) as { enabled?: unknown } | null;
+  available = reply?.enabled === true;
+  const token = serverSession();
+  if (!token) return;
+  setServerStorage(storageFor(token));
+  // Saving to the server takes a moment; closing the tab before it is done would lose the edit.
+  window.addEventListener('beforeunload', event => {
+    if (hasPendingWrites()) event.preventDefault();
+  });
+}
+
+/** After signing in or out: keep or drop the session here, and reload into the right storage. */
+export function rememberServerSession(token: string | null) {
+  if (!available) return;
+  if (token === (localStorage.getItem(SESSION_KEY) || null)) return;
+  if (token) localStorage.setItem(SESSION_KEY, token);
+  else localStorage.removeItem(SESSION_KEY);
+  // The open project belongs to the other storage: start from the project list.
+  history.replaceState(null, '', '#/projects');
+  location.reload();
+}

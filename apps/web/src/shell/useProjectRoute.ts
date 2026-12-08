@@ -7,7 +7,7 @@ import {
   writeStoredValue,
 } from '../core/project/desktop-storage';
 import { peekExampleRequest } from './misc/examples';
-import { isDesktop } from '../platform';
+import { storageBridge } from '../platform';
 import {
   createProject,
   findProject,
@@ -140,8 +140,8 @@ export function useProjectRoute() {
         go('/projects');
         return;
       }
-      if (!isDesktop()) return go(`/studio/${id}`);
-      // The desktop app reads the project's files before showing it.
+      if (!storageBridge()) return go(`/studio/${id}`);
+      // The desktop app (or the server) has the project's files read before showing it.
       const attempt = ++opening.current;
       prepareProject(id).then(
         () => {

@@ -23,11 +23,14 @@ import {
   subscribeAccount,
   type Source,
 } from './account';
+import ApiTokens from './ApiTokens';
 import CustomVideoImport from './CustomVideoImport';
 import { isDesktop } from '../../platform';
 import { canRememberKeys } from './secrets';
 import ServiceKey from './ServiceKey';
 import TopUp from './TopUp';
+import { serverKeepsWork, usesServerStorage } from '../../core/project/server-storage';
+import { browserProjectsToUpload, uploadBrowserProjects } from '../../core/project/upload-local';
 import './account.css';
 
 const sourceLabel = (source: Source) =>
@@ -134,6 +137,40 @@ export function SignIn() {
   );
 }
 
+/** Projects made in this browser before signing in, copied to the server on request. */
+function UploadBrowserProjects() {
+  const [count] = useState(browserProjectsToUpload);
+  const [status, setStatus] = useState('');
+  const [busy, setBusy] = useState(false);
+  if (!count) return null;
+  const upload = async () => {
+    setBusy(true);
+    try {
+      const copied = await uploadBrowserProjects((done, total) =>
+        setStatus(msg(`正在上传 ${done}/${total}…`, `Uploading ${done}/${total}…`)),
+      );
+      setStatus(msg(`已上传 ${copied} 个项目`, `Uploaded ${copied} projects`));
+      // The project list on the page is read at start: show the new ones.
+      history.replaceState(null, '', '#/projects');
+      location.reload();
+    } catch (error) {
+      setStatus((error as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="fo-account-upload">
+      <button type="button" disabled={busy} onClick={() => void upload()}>
+        {msg(
+          `把这台浏览器里的项目传到服务器（${count} 个）`,
+          `Upload this browser’s projects to the server (${count})`,
+        )}
+      </button>
+      {status && <small role="status">{status}</small>}
+    </div>
+  );
+}
+
 export default function AccountSection() {
   const { view, sources, accountVideo, signedIn } = useSyncExternalStore(
     subscribeAccount,
@@ -168,6 +205,21 @@ export default function AccountSection() {
         <SignIn />
       )}
       {signedIn && view && <TopUp />}
+      {serverKeepsWork() && (
+        <small className="fo-account-storage">
+          {usesServerStorage()
+            ? msg(
+                '项目和素材存在这台服务器上，换电脑登录也能看到。这台浏览器里原来的项目还在本机，退出登录后可见。',
+                'Projects and media are kept on this server and follow you to any computer. Projects made in this browser before stay here; sign out to see them.',
+              )
+            : msg(
+                '登录后，项目和素材会存到这台服务器上，换电脑也能接着做。',
+                'Sign in and your projects and media are kept on this server, on any computer.',
+              )}
+        </small>
+      )}
+      {signedIn && view && usesServerStorage() && <UploadBrowserProjects />}
+      {signedIn && view && usesServerStorage() && <ApiTokens />}
       <ul
         className="fo-account-sources"
         aria-label={msg('每项能力用什么付费', 'How each capability is paid')}

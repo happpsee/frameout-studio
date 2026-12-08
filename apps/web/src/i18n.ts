@@ -22,6 +22,11 @@ function applyLocale() {
   return current;
 }
 
+/** With no page (the server's project tools): use this language, touch no document. */
+export function useLocaleWithoutPage(locale: AppLocale) {
+  current = locale;
+}
+
 /** Call again after Electron has loaded settings from disk, before mounting the UI. */
 export function initializeLocale() {
   try {

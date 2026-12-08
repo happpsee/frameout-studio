@@ -1,21 +1,25 @@
 // The engine API for other systems: generate pictures and videos with a token, no page needed.
 // Whoever runs the server gives each caller a token (FRAMEOUT_API_TOKENS) and gives the server
 // its provider keys (FRAMEOUT_PLATFORM_<PROVIDER>_KEY). A caller sees only its own tasks.
+// With accounts, a person's own token (fo_pat_…) works too, and also reaches their projects.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs/promises';
 import express, { type Request, type RequestHandler, type Response } from 'express';
 import { PROVIDER_CAPABILITIES, type OfficialProvider } from '@frameout/shared';
+import { callbacks, readCallback } from './callbacks.ts';
 import type { Settings } from './config.ts';
 import type { Engine } from './engine/engine.ts';
 import type { ImageFile } from './engine/execute-image.ts';
 import { resultPath } from './engine/execute-image.ts';
 import { readImageRequest, readVideoRequest } from './engine/routes.ts';
-import { EngineError, type TaskView } from './engine/task.ts';
+import { EngineError, isFinished, type TaskView } from './engine/task.ts';
 import { OPENAPI } from './openapi.ts';
+import { PERSONAL_TOKEN_PREFIX, whoIs } from './people.ts';
+import { loadProjectOps, projectRoutes } from './projects-api.ts';
 import { sendResult, type ObjectStore } from './object-store.ts';
 import { Renders } from './render/renders.ts';
-import { renderRoutes } from './render/routes.ts';
-import { failure, RelayError, send } from './relay.ts';
+import { renderRoutes, shownRender } from './render/routes.ts';
+import { failure, RelayError, send, type FetchImpl } from './relay.ts';
 
 export const PUBLIC_API_PATH = '/api/v1';
 
@@ -39,7 +43,7 @@ export function callerOf(tokens: Settings['apiTokens'], header: string | undefin
   return found;
 }
 
-type Context = { caller: string; metadata?: unknown };
+type Context = { caller: string; metadata?: unknown; callback?: string };
 const callerOfTask = (task: TaskView) => (task.context as Context | undefined)?.caller;
 
 /** What a caller sees of a task: never the request (it can hold large pictures). */
@@ -66,11 +70,46 @@ const shown = ({
   ...(rest.finishedAt ? { finishedAt: rest.finishedAt } : {}),
 });
 
+/** Posts each finished task that has a callback address to it, once. */
+function postFinishedTasks(engine: Engine, post: ReturnType<typeof callbacks>) {
+  const called = new Set<string>();
+  engine.subscribe(event => {
+    if (event.type !== 'task' || !isFinished(event.task.status)) return;
+    const url = (event.task.context as Context | undefined)?.callback;
+    if (!url || called.has(event.task.id)) return;
+    called.add(event.task.id);
+    void post(url, { type: 'task', data: shown(event.task) });
+  });
+}
+
+/** Renders that read the caller's finished tasks, and post each finished one to its callback. */
+function rendersOf(
+  engine: Engine,
+  directory: string,
+  store: ObjectStore | null,
+  post: ReturnType<typeof callbacks> | null,
+) {
+  return new Renders(
+    directory,
+    store,
+    (caller, id) => {
+      const task = engine.list().find(item => item.id === id);
+      if (!task || callerOfTask(task) !== caller || task.status !== 'succeeded') return null;
+      return { path: resultPath(directory, id), mime: (task.result as ImageFile).mime };
+    },
+    render => {
+      if (post && render.callback)
+        void post(render.callback, { type: 'render', data: shownRender(render) });
+    },
+  );
+}
+
 export function publicApiRoutes(
   engine: Engine,
   directory: string,
   settings: Settings,
   store: ObjectStore | null = null,
+  fetchImpl: FetchImpl = fetch,
 ) {
   const keyed = Object.keys(settings.platformKeys) as OfficialProvider[];
   for (const provider of keyed)
@@ -87,6 +126,12 @@ export function publicApiRoutes(
           send(res, failure(error.status, error.code, error.message));
         else if (error instanceof EngineError)
           send(res, failure(STATUS[error.code] ?? 500, error.code, error.message));
+        // The studio's project rules refuse an edit they cannot make (INVALID_OPERATION…).
+        else if (/^INVALID_/.test(String((error as { code?: unknown }).code)))
+          send(
+            res,
+            failure(400, String((error as { code: string }).code), (error as Error).message),
+          );
         else throw error;
       }
     };
@@ -102,17 +147,26 @@ export function publicApiRoutes(
       .put(`tasks/${id}`, resultPath(directory, id), (result as ImageFile).mime)
       .catch(() => {});
   });
-  const renders = new Renders(directory, store, (caller, id) => {
-    const task = engine.list().find(item => item.id === id);
-    if (!task || callerOfTask(task) !== caller || task.status !== 'succeeded') return null;
-    return { path: resultPath(directory, id), mime: (task.result as ImageFile).mime };
-  });
+  // A caller that gave a callback address hears once when its task or render is done.
+  const { callbackSecret } = settings;
+  const post = callbackSecret ? callbacks(callbackSecret, fetchImpl) : null;
+  if (post) postFinishedTasks(engine, post);
+  const renders = rendersOf(engine, directory, store, post);
+  const callbackOf = (value: unknown) => readCallback(value, callbackSecret);
   const ready = renders.start();
   ready.catch(() => {});
 
   router.get('/openapi.json', (_req, res) => void res.json(OPENAPI));
-  router.use((req, res, next) => {
-    const name = callerOf(settings.apiTokens, req.headers.authorization);
+  // People's own tokens, checked by the account backend; their projects are in server storage.
+  const people = settings.accountApi ? whoIs(settings, fetchImpl) : null;
+  const root = people ? settings.storageDirectory : undefined;
+  router.use(async (req, res, next) => {
+    const header = req.headers.authorization;
+    let name = callerOf(settings.apiTokens, header);
+    if (!name && people && header?.startsWith(`Bearer ${PERSONAL_TOKEN_PREFIX}`)) {
+      const user = await people(header).catch(() => null);
+      if (user !== null) [name, res.locals.user] = [`user:${user}`, user];
+    }
     if (!name) return send(res, failure(401, 'UNAUTHORIZED', '缺少或无效的 API 令牌'));
     res.locals.caller = name;
     ready.then(() => next(), next);
@@ -136,6 +190,7 @@ export function publicApiRoutes(
       if (kind === 'video' && !PROVIDER_CAPABILITIES[provider].video)
         throw invalid('这个服务商不能生成视频');
       const { model } = body;
+      const callback = callbackOf(body.callback);
       if (typeof model !== 'string' || !model || model.length > 200) throw invalid('模型名无效');
       const task = await engine.add({
         id: `api_${randomBytes(12).toString('hex')}`,
@@ -145,7 +200,11 @@ export function publicApiRoutes(
         baseUrl: settings.catalog.baseUrls[provider],
         model,
         request: kind === 'video' ? readVideoRequest(body) : readImageRequest(body),
-        context: { caller: res.locals.caller as string, metadata: body.metadata } satisfies Context,
+        context: {
+          caller: res.locals.caller as string,
+          metadata: body.metadata,
+          ...(callback ? { callback } : {}),
+        } satisfies Context,
       });
       reply(res, 202, shown(task));
     });
@@ -190,6 +249,11 @@ export function publicApiRoutes(
       res.status(204).end();
     }),
   );
-  renderRoutes(router, renders);
+  renderRoutes(router, renders, callbackOf);
+  if (root) {
+    const ops = loadProjectOps();
+    ops.catch(() => {});
+    projectRoutes(router, root, ops, handle);
+  }
   return router;
 }

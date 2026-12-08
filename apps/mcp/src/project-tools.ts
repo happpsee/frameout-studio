@@ -12,7 +12,7 @@ const text = (value: unknown): Reply => ({
   content: [{ type: 'text', text: JSON.stringify(value, null, 2) }],
 });
 
-const OPERATIONS = `每个操作是 { op, ... }：
+export const OPERATIONS = `每个操作是 { op, ... }：
 - link { from, to }：从 from 连线到 to，to 成为 from 的参考；from 是文本时写 "note:<id>"，文本内容会加到 to 的提示词前面
 - unlink { from, to }；rename_link { from, to, name }：线上的名字也是提示词里 @ 引用的名字
 - move_card { cardId, x, y }；rename_card { cardId, name }；delete_cards { cardIds }

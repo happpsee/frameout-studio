@@ -1,5 +1,5 @@
 import { LOCALE_KEY } from '@frameout/shared';
-import { desktopBridge, isDesktop } from '../../platform';
+import { storageBridge } from '../../platform';
 
 /** The single workspace from before projects; kept as a read-only backup after migration. */
 export const PROJECT_STORAGE_KEY = 'frameout-studio-v1';
@@ -34,12 +34,13 @@ const loadedKeys = new Set<string>();
 const pendingWrites = new Map<string, Promise<void>>();
 
 async function readDesktopValue(key: string): Promise<string | null> {
-  const bytes = await desktopBridge()!.storage.read(key);
+  const bytes = await storageBridge()!.read(key);
   return bytes ? new TextDecoder().decode(bytes) : null;
 }
 
+/** Desktop, or a server keeping this person's work: reads the settings before the first render. */
 export async function loadDesktopStorage(): Promise<void> {
-  if (!desktopBridge()) return;
+  if (!storageBridge()) return;
   desktopValues.clear();
   loadedKeys.clear();
   const values = await Promise.all(
@@ -60,7 +61,7 @@ export async function loadDesktopKeys(
   keys: readonly string[],
   check?: (key: string, value: string) => void,
 ): Promise<void> {
-  if (!desktopBridge()) return;
+  if (!storageBridge()) return;
   const missing = keys.filter(key => !loadedKeys.has(key) && !desktopValues.has(key));
   const values = await Promise.all(
     missing.map(async key => {
@@ -78,7 +79,7 @@ export async function loadDesktopKeys(
 }
 
 export function readStoredValue(key: string): string | null {
-  return isDesktop() ? (desktopValues.get(key) ?? null) : localStorage.getItem(key);
+  return storageBridge() ? (desktopValues.get(key) ?? null) : localStorage.getItem(key);
 }
 
 /**
@@ -90,8 +91,8 @@ export function writeStoredValue(
   value: string,
   after?: Promise<unknown>,
 ): void | Promise<void> {
-  const desktop = desktopBridge();
-  if (!desktop) {
+  const storage = storageBridge();
+  if (!storage) {
     localStorage.setItem(key, value);
     return;
   }
@@ -100,7 +101,7 @@ export function writeStoredValue(
   const previous = pendingWrites.get(key);
   const ready = (previous ?? Promise.resolve()).catch(() => {});
   const write = (after ? ready.then(() => after) : ready).then(() =>
-    desktop.storage.write(key, new TextEncoder().encode(value).buffer),
+    storage.write(key, new TextEncoder().encode(value).buffer),
   );
   pendingWrites.set(key, write);
   const forget = () => {
@@ -112,7 +113,7 @@ export function writeStoredValue(
 
 /** Removes a value; on desktop the file is emptied, which reads back as no value. */
 export function removeStoredValue(key: string): void | Promise<void> {
-  if (!isDesktop()) {
+  if (!storageBridge()) {
     localStorage.removeItem(key);
     return;
   }
@@ -124,3 +125,6 @@ export function removeStoredValue(key: string): void | Promise<void> {
 export async function flushDesktopStorage(): Promise<void> {
   await Promise.all(pendingWrites.values());
 }
+
+/** Writes not yet stored (desktop disk or server). */
+export const hasPendingWrites = () => pendingWrites.size > 0;

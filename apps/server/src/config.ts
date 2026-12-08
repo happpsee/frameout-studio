@@ -25,8 +25,12 @@ export interface Settings {
   agentToken: string | null;
   /** Cloud only: the 帧外账号 backend (FastAPI) and the secret it shares with this server. */
   accountApi: { url: string; token: string } | null;
+  /** Self-hosted: where signed-in people's projects and media are kept. Unset, the browser keeps them. */
+  storageDirectory: string | null;
   /** The engine API (/api/v1): each token, and the caller it names. Empty, the API is off. */
   apiTokens: Record<string, string>;
+  /** The engine API signs the callbacks it sends with this (FRAMEOUT_CALLBACK_SECRET). Unset, callbacks are off. */
+  callbackSecret: string | null;
   /** Cloud only: FRAMEOUT's own provider keys, for calls paid from a 帧外账号. */
   platformKeys: Partial<Record<OfficialProvider, string>>;
   /** On the user's computer: the FRAMEOUT cloud that 帧外账号 requests are forwarded to. */
@@ -56,7 +60,9 @@ export function createSettings(overrides: Partial<Settings> = {}): Settings {
     tasksDirectory: null,
     agentToken: null,
     accountApi: null,
+    storageDirectory: null,
     apiTokens: {},
+    callbackSecret: null,
     platformKeys: {},
     cloudUrl: null,
     markup: 1,
@@ -81,7 +87,9 @@ export function settingsFromEnv(
       env.FRAMEOUT_INTERNAL_TOKEN && {
         accountApi: { url: env.FRAMEOUT_ACCOUNT_API_URL, token: env.FRAMEOUT_INTERNAL_TOKEN },
       }),
+    ...(env.FRAMEOUT_STORAGE_DIR && { storageDirectory: path.resolve(env.FRAMEOUT_STORAGE_DIR) }),
     apiTokens: readApiTokens(env.FRAMEOUT_API_TOKENS),
+    ...(env.FRAMEOUT_CALLBACK_SECRET && { callbackSecret: env.FRAMEOUT_CALLBACK_SECRET }),
     // FRAMEOUT_PLATFORM_ARK_KEY, FRAMEOUT_PLATFORM_KLING_KEY and so on, one per official provider.
     platformKeys: Object.fromEntries(
       Object.keys(OFFICIAL_BASE_URLS).flatMap(provider => {

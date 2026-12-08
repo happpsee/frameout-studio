@@ -1,7 +1,7 @@
 import { msg } from '../../i18n';
 import { editorText as t } from '../editor-text';
 import { MAX_MEDIA_BYTES } from '@frameout/shared';
-import { desktopBridge } from '../../platform';
+import { storageBridge } from '../../platform';
 import { randomId } from './random-id';
 
 export class DesktopMediaTooLargeError extends Error {
@@ -27,19 +27,23 @@ function open(): Promise<IDBDatabase> {
     });
   return database;
 }
+/** A file as the desktop and the server keep it: the type's length, the type, then the bytes. */
+export async function encodeMedia(blob: Blob): Promise<ArrayBuffer> {
+  const type = new TextEncoder().encode(blob.type);
+  if (type.length > 255) throw new Error(t('素材类型不可用'));
+  return new Blob([Uint8Array.of(type.length), type, blob]).arrayBuffer();
+}
+
 export async function putMedia(blob: Blob): Promise<string> {
   if (!/^(image|video|audio)\//.test(blob.type))
     throw new Error(
       msg('素材不是图片、视频或音频', 'This media is not an image, video or audio file.'),
     );
   const id = 'media-' + randomId();
-  const desktop = desktopBridge();
-  if (desktop) {
+  const storage = storageBridge();
+  if (storage) {
     if (blob.size > MAX_MEDIA_BYTES) throw new DesktopMediaTooLargeError();
-    const type = new TextEncoder().encode(blob.type);
-    if (type.length > 255) throw new Error(t('素材类型不可用'));
-    const data = await new Blob([Uint8Array.of(type.length), type, blob]).arrayBuffer();
-    await desktop.storage.write(id, data);
+    await storage.write(id, await encodeMedia(blob));
     return id;
   }
   const db = await open();
@@ -53,9 +57,9 @@ export async function putMedia(blob: Blob): Promise<string> {
   return id;
 }
 export async function getMedia(id: string): Promise<Blob | null> {
-  const desktop = desktopBridge();
-  if (desktop) {
-    const data = await desktop.storage.read(id);
+  const storage = storageBridge();
+  if (storage) {
+    const data = await storage.read(id);
     if (!data) return null;
     if (!data.byteLength) throw new Error(t('本地素材文件不完整'));
     const headerLength = 1 + new Uint8Array(data, 0, 1)[0];
@@ -65,6 +69,11 @@ export async function getMedia(id: string): Promise<Blob | null> {
       throw new Error(msg('本地素材类型不可用', 'Unsupported local media type'));
     return new Blob([new Uint8Array(data, headerLength)], { type });
   }
+  return browserMedia(id);
+}
+
+/** A file kept in this browser, even while the server keeps this person's work. */
+export async function browserMedia(id: string): Promise<Blob | null> {
   const db = await open();
   return new Promise((resolve, reject) => {
     const request = db.transaction('media', 'readonly').objectStore('media').get(id);
@@ -75,10 +84,10 @@ export async function getMedia(id: string): Promise<Blob | null> {
 
 /** Roll back a newly written media file if its new project could not be committed. */
 export async function discardImportedMedia(id: string): Promise<void> {
-  const desktop = desktopBridge();
-  if (desktop) {
+  const storage = storageBridge();
+  if (storage) {
     // Empty values are the desktop bridge's deletion marker; release the payload on disk.
-    await desktop.storage.write(id, new ArrayBuffer(0));
+    await storage.write(id, new ArrayBuffer(0));
     return;
   }
   const db = await open();

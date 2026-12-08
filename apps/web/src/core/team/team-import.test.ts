@@ -17,7 +17,11 @@ vi.mock('../project/media-store', () => ({
 vi.mock('./team-library', () => ({
   teamPicture: vi.fn(async (_team: string, hash: string) => new Blob([hash])),
 }));
-vi.mock('../../platform', () => ({ isDesktop: () => false, desktopBridge: () => undefined }));
+vi.mock('../../platform', () => ({
+  isDesktop: () => false,
+  desktopBridge: () => undefined,
+  storageBridge: () => undefined,
+}));
 
 const version = (number: number, description: string): TeamVersion => ({
   assetId: 'team-asset',

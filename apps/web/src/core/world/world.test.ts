@@ -23,7 +23,11 @@ vi.mock('../project/media-store', () => ({
   }),
   discardImportedMedia: vi.fn(async (id: string) => void blobs.delete(id)),
 }));
-vi.mock('../../platform', () => ({ isDesktop: () => false, desktopBridge: () => undefined }));
+vi.mock('../../platform', () => ({
+  isDesktop: () => false,
+  desktopBridge: () => undefined,
+  storageBridge: () => undefined,
+}));
 
 beforeEach(() => {
   localStorage.clear();
