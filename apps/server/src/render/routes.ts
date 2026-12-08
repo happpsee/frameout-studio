@@ -24,11 +24,22 @@ const handle =
   };
 const reply = (res: Response, status: number, value: unknown) =>
   send(res, { status, body: JSON.stringify(value) });
-const shown = ({ spec: _spec, caller: _caller, ...render }: Render) => render;
+/** What a caller sees of a render. */
+export const shownRender = ({
+  spec: _spec,
+  caller: _caller,
+  callback: _callback,
+  ...render
+}: Render) => render;
+const shown = shownRender;
 const caller = (res: Response) => res.locals.caller as string;
 
 /** Adds the routes to the API's router, after its sign-in check. */
-export function renderRoutes(router: Router, renders: Renders) {
+export function renderRoutes(
+  router: Router,
+  renders: Renders,
+  callbackOf: (value: unknown) => string | undefined,
+) {
   router.post(
     '/files',
     express.raw({ type: () => true, limit: '500mb' }),
@@ -51,8 +62,10 @@ export function renderRoutes(router: Router, renders: Renders) {
   router.post(
     '/renders',
     handle(async (req, res) => {
-      const body = req.body as { metadata?: unknown } | undefined;
-      const render = await renders.add(caller(res), readSpec(body), body?.metadata);
+      const body = req.body as { metadata?: unknown; callback?: unknown } | undefined;
+      const spec = readSpec(body);
+      const callback = callbackOf(body?.callback);
+      const render = await renders.add(caller(res), spec, body?.metadata, callback);
       reply(res, 202, shown(render));
     }),
   );

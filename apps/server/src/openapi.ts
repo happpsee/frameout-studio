@@ -3,6 +3,11 @@
 const json = (schema: unknown) => ({ content: { 'application/json': { schema } } });
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
 const error = { description: '出错', ...json(ref('Error')) };
+const CALLBACK = {
+  type: 'string',
+  format: 'uri',
+  description: '结束后把结果 POST 到这里（服务器需设置 FRAMEOUT_CALLBACK_SECRET）',
+};
 const taskId = { name: 'id', in: 'path', required: true, schema: { type: 'string' } };
 
 export const OPENAPI = {
@@ -12,6 +17,9 @@ export const OPENAPI = {
     version: '1.0.0',
     description:
       '用令牌生成图片和视频。任务异步执行：提交后拿到任务，轮询 GET /tasks/{id} 直到 succeeded，再取 /tasks/{id}/result。' +
+      '也可以在提交时带 callback 地址：结束（成功、失败或取消）后服务器 POST {type: "task"|"render", data: 任务或渲染} 过去，' +
+      '头 X-Frameout-Signature: t=<秒>,v1=<HMAC-SHA256(FRAMEOUT_CALLBACK_SECRET, "<秒>.<请求体>") 的十六进制>；' +
+      '没回 2xx 会在 5 秒、30 秒、2 分钟后重试。' +
       '开了帧外账号的服务器也接受个人令牌（fo_pat_…，在帧外账号里创建），并可读写这个人保存在服务器上的画布项目（/projects）。',
   },
   servers: [{ url: '/api/v1' }],
@@ -222,6 +230,7 @@ export const OPENAPI = {
           model: { type: 'string' },
           prompt: { type: 'string' },
           metadata: { description: '调用方自己的数据，原样存着、原样返回' },
+          callback: CALLBACK,
         },
       },
       ImageRequest: {
@@ -340,6 +349,7 @@ export const OPENAPI = {
           },
           burnSubtitles: { type: 'boolean', description: '把字幕画进画面；默认是可开关的字幕轨' },
           metadata: {},
+          callback: CALLBACK,
         },
       },
       Render: {

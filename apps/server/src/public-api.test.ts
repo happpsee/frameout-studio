@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { OFFICIAL_BASE_URLS } from '@frameout/shared';
 import { createApp } from './app.ts';
 import { createSettings, readApiTokens } from './config.ts';
@@ -14,7 +14,12 @@ const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toStri
 
 it('generates with the server’s key for the token’s caller, who alone sees the task', async () => {
   const seen: string[] = [];
+  const hooks: unknown[] = [];
   const ark: FetchImpl = async (url, init) => {
+    if (url === 'https://corp.test/hook') {
+      hooks.push(JSON.parse(String(init.body)));
+      return new Response(null, { status: 204 });
+    }
     seen.push(`${String(url)} ${(init?.headers as Record<string, string>).Authorization}`);
     return Response.json({ data: [{ b64_json: PNG }] });
   };
@@ -23,6 +28,7 @@ it('generates with the server’s key for the token’s caller, who alone sees t
     tasksDirectory: dir,
     apiTokens: readApiTokens(`alice:${ALICE},bob:${BOB}`),
     platformKeys: { ark: 'server-ark-key' },
+    callbackSecret: 'hook-secret',
   });
   const server = http.createServer(createApp(settings, { fetch: ark }));
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -51,6 +57,7 @@ it('generates with the server’s key for the token’s caller, who alone sees t
       prompt: '雨夜码头',
       size: '2K',
       metadata: { shot: 3 },
+      callback: 'https://corp.test/hook',
     });
     expect(made.status).toBe(202);
     const { id } = (await made.json()) as { id: string };
@@ -60,6 +67,8 @@ it('generates with the server’s key for the token’s caller, who alone sees t
       await new Promise(resolve => setTimeout(resolve, 20));
     }
     expect(task).toMatchObject({ status: 'succeeded', metadata: { shot: 3 } });
+    await vi.waitFor(() => expect(hooks).toHaveLength(1));
+    expect(hooks[0]).toMatchObject({ type: 'task', data: { id, metadata: { shot: 3 } } });
     expect(seen).toEqual([`${OFFICIAL_BASE_URLS.ark}/images/generations Bearer server-ark-key`]);
     const result = await as(ALICE, `/tasks/${id}/result`);
     expect(result.headers.get('content-type')).toBe('image/png');
