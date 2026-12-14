@@ -6,6 +6,11 @@ import type { Response as ExpressResponse } from 'express';
 import {
   customVideo,
   officialCatalog,
+  FLUX_IMAGE,
+  isSigningKey,
+  KLING_JWT_SCHEME,
+  manifestAuthorization,
+  manifestRequestUrl,
   OFFICIAL_BASE_URLS,
   WAN_ASYNC_HEADER,
   routeOf,
@@ -91,11 +96,11 @@ export const send = (res: ExpressResponse, reply: Reply) =>
     .type('json')
     .send(reply.body);
 
-export function redactMessage(value: unknown, apiKey = ''): string {
+export function redactMessage(value: unknown, ...keys: string[]): string {
   let message = typeof value === 'string' ? value : '';
-  if (apiKey) {
+  for (const key of new Set(keys.filter(Boolean))) {
     // Providers may echo the key URL-encoded, so hide that form too.
-    for (const secret of new Set([apiKey, encodeURIComponent(apiKey)]))
+    for (const secret of new Set([key, encodeURIComponent(key)]))
       message = message.split(secret).join('[已隐藏]');
   }
   // Count code points, not UTF-16 units, so a cut never splits a character.
@@ -128,9 +133,9 @@ export function endpointOf(envelope: Record<string, unknown>, catalog: Catalog):
     throw new RelayError(
       400,
       'UNSUPPORTED_PROVIDER',
-      '此转发仅支持 OpenAI、火山方舟、阿里云百炼、DeepSeek、可灵、海螺、Vidu 和服务端添加的视频服务',
+      '此转发仅支持 OpenAI、火山方舟、阿里云百炼、DeepSeek、FLUX、可灵、海螺、Vidu 和服务端添加的视频服务',
     );
-  const base = catalog.baseUrls[provider];
+  const base = provider === 'fal' ? OFFICIAL_BASE_URLS.fal : catalog.baseUrls[provider];
   if (asked !== base && asked !== OFFICIAL_BASE_URLS[provider]) {
     throw new RelayError(
       400,
@@ -140,29 +145,33 @@ export function endpointOf(envelope: Record<string, unknown>, catalog: Catalog):
   }
   // A video service's create and query paths are the ones its built-in manifest names.
   const manifest = Object.hasOwn(VIDEO_MANIFESTS, provider) ? VIDEO_MANIFESTS[provider] : null;
-  return { provider, base, manifest, scheme: manifest?.authScheme || 'Bearer' };
+  const scheme = provider === 'fal' ? FLUX_IMAGE.authScheme : manifest?.authScheme || 'Bearer';
+  return { provider, base, manifest, scheme };
 }
 
-export function apiKeyOf(envelope: Record<string, unknown>): string {
+export function apiKeyOf(envelope: Record<string, unknown>, scheme = 'Bearer'): string {
   const key = envelope.apiKey;
   if (typeof key !== 'string' || !key)
     throw new RelayError(401, 'MISSING_API_KEY', '请先填写 API Key');
   if (key.length > 4096 || /[^\x21-\x7e]/.test(key))
     throw new RelayError(400, 'INVALID_API_KEY', 'API Key 不能包含空白或控制字符');
+  if (scheme === KLING_JWT_SCHEME && !isSigningKey(key))
+    throw new RelayError(400, 'INVALID_API_KEY', '请填写 Access Key:Secret Key');
   return key;
 }
 
 export function validateTarget(envelope: unknown, catalog: Catalog = officialCatalog()): Target {
   if (!isObject(envelope)) throw new RelayError(400, 'INVALID_REQUEST', '请求格式不正确');
   const { provider, base, manifest, scheme } = endpointOf(envelope, catalog);
-  const key = apiKeyOf(envelope);
+  const key = apiKeyOf(envelope, scheme);
   const { path, method } = envelope;
   if (typeof path !== 'string' || (method !== 'GET' && method !== 'POST')) {
     throw new RelayError(400, 'INVALID_OPERATION', '不支持此接口或请求方式');
   }
-  const image = path === '/images/generations' || path === '/images/edits';
+  const flux = provider === 'fal' && method === 'POST' && path === FLUX_IMAGE.path;
+  const image = flux || path === '/images/generations' || path === '/images/edits';
   const video = manifest && routeOf(manifest, method, path);
-  let allowed = Boolean(video);
+  let allowed = flux || Boolean(video);
   if (provider === 'openai' || provider === 'ark') {
     allowed ||=
       method === 'POST' && (path === '/images/generations' || path === '/chat/completions');
@@ -174,6 +183,8 @@ export function validateTarget(envelope: unknown, catalog: Catalog = officialCat
     else allowed ||= method === 'GET' && path === '/contents/generations/tasks?page_size=1';
   } else if (provider === 'deepseek') allowed = method === 'POST' && path === '/chat/completions';
   if (!allowed) throw new RelayError(400, 'INVALID_OPERATION', '不支持此接口或请求方式');
+  const url = provider === 'manifest' ? manifestRequestUrl(base, path) : base + path;
+  if (!url) throw new RelayError(400, 'INVALID_OPERATION', '视频请求超出服务清单的地址范围');
   if (method === 'GET' && Object.hasOwn(envelope, 'body'))
     throw new RelayError(400, 'INVALID_BODY', '查询请求不能包含请求正文');
   const body = envelope.body;
@@ -181,7 +192,7 @@ export function validateTarget(envelope: unknown, catalog: Catalog = officialCat
     throw new RelayError(400, 'INVALID_BODY', '生成请求正文必须是 JSON 对象');
   const target = {
     provider,
-    url: base + path,
+    url,
     method,
     body: method === 'POST' ? (body as Record<string, unknown>) : undefined,
     image,
@@ -195,10 +206,11 @@ export function validateTarget(envelope: unknown, catalog: Catalog = officialCat
 
 async function forward(target: Target, fetchImpl: FetchImpl, signal: AbortSignal): Promise<Reply> {
   // Only these headers are created; browser cookies and site authorization stay local.
+  const authorization = await manifestAuthorization(target.scheme, target.apiKey);
   const response = await fetchImpl(target.url, {
     method: target.method,
     headers: {
-      authorization: `${target.scheme} ${target.apiKey}`,
+      authorization,
       'content-type': 'application/json',
       ...target.headers,
     },
@@ -218,7 +230,11 @@ async function forward(target: Target, fetchImpl: FetchImpl, signal: AbortSignal
     let upstreamCode = '';
     if (isObject(payload)) {
       const { error } = payload;
-      message = redactMessage(isObject(error) ? error.message : payload.message, target.apiKey);
+      message = redactMessage(
+        isObject(error) ? error.message : payload.message,
+        target.apiKey,
+        authorization.slice(authorization.indexOf(' ') + 1),
+      );
       // Keep the provider's code (e.g. a safety-review code) so the client can explain it.
       const code = isObject(error) ? (error.code ?? error.type) : payload.code;
       if (typeof code === 'string' && /^[\w.-]{1,120}$/.test(code)) upstreamCode = code;

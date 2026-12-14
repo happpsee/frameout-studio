@@ -1,7 +1,8 @@
 // Checks a video service's manifest written by whoever runs the server, before anything is sent
 // with it: the same shape as the built-in ones, plus where the service is (baseUrl), how its key
 // is sent (authScheme) and which model to ask for (defaultModel). Errors say what to fix.
-import { operatorUrl } from './catalog.ts';
+import { KLING_JWT_SCHEME } from './auth.ts';
+import { manifestRequestUrl, operatorUrl } from './catalog.ts';
 import { OPERATOR_NAMES, type Json } from './expression.ts';
 import {
   createCall,
@@ -20,6 +21,8 @@ const FIELDS = [
   'baseUrl',
   'authScheme',
   'defaultModel',
+  'durations',
+  'resolutions',
   'routes',
   'create',
   'poll',
@@ -81,12 +84,35 @@ function pattern(value: unknown, field: string, groups: number): string {
   return source;
 }
 
+function options<T>(value: unknown, field: string, valid: (option: unknown) => option is T) {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || !value.length || value.length > 30 || !value.every(valid))
+    fail(`${field} 必须是包含 1 至 30 个有效选项的数组`);
+  if (new Set(value).size !== value.length) fail(`${field} 不能包含重复选项`);
+  return value;
+}
+
 function shape(value: unknown): CustomVideoManifest {
   const manifest = object(value, '清单');
   const unknown = Object.keys(manifest).filter(key => !FIELDS.includes(key));
   if (unknown.length) fail(`不认识的字段 ${unknown.join('、')}`);
   const baseUrl = operatorUrl(manifest.baseUrl);
   if (!baseUrl) fail('baseUrl 必须是完整的 http(s) 地址，不能带账号、查询参数或 #');
+  const authScheme = text(manifest.authScheme, 'authScheme', /^[A-Za-z][\w-]{0,31}$/);
+  if (authScheme === KLING_JWT_SCHEME && !baseUrl.startsWith('https:'))
+    fail('KlingJWT 鉴权需要 HTTPS 地址');
+  const durations = options(
+    manifest.durations,
+    'durations',
+    (value): value is number =>
+      typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 30,
+  );
+  const resolutions = options(
+    manifest.resolutions,
+    'resolutions',
+    (value): value is string =>
+      typeof value === 'string' && /^(?:[1-9]\d{2,3}p|[48]k)$/.test(value),
+  );
   const routes = object(manifest.routes, 'routes');
   const create = object(manifest.create, 'create');
   if (create.path === undefined || !isObject(create.body)) fail('create 需要 path 和对象 body');
@@ -104,8 +130,10 @@ function shape(value: unknown): CustomVideoManifest {
     id: text(manifest.id, 'id', /^[a-z0-9][a-z0-9-]{0,39}$/),
     label: text(manifest.label, 'label'),
     baseUrl,
-    authScheme: text(manifest.authScheme, 'authScheme', /^[A-Za-z][\w-]{0,31}$/),
+    authScheme,
     defaultModel: text(manifest.defaultModel, 'defaultModel'),
+    ...(durations && { durations }),
+    ...(resolutions && { resolutions }),
     routes: {
       create: pattern(routes.create, 'routes.create', 0),
       poll: pattern(routes.poll, 'routes.poll', 1),
@@ -123,14 +151,20 @@ export function parseVideoManifest(value: unknown): CustomVideoManifest {
   // Tried once on a made-up request, so a manifest that cannot work is refused now, not mid-task.
   let path: string;
   try {
-    path = createCall(manifest, SAMPLE).path;
+    path = createCall(manifest, {
+      ...SAMPLE,
+      model: manifest.defaultModel,
+      duration: manifest.durations?.[0] ?? SAMPLE.duration,
+      resolution: manifest.resolutions?.[0] ?? SAMPLE.resolution,
+    }).path;
     readTask(manifest, {});
   } catch (error) {
     fail(`表达式算不出来：${error instanceof Error ? error.message : String(error)}`);
   }
-  if (!path.startsWith('/') || routeOf(manifest, 'POST', path) !== 'create')
-    fail(`create.path 算出的 ${path} 不以 / 开头，或不符合 routes.create`);
-  if (routeOf(manifest, 'GET', pollPath(manifest, 'task-1')) !== 'poll')
-    fail('poll.path 不符合 routes.poll');
+  if (!manifestRequestUrl(manifest.baseUrl, path) || routeOf(manifest, 'POST', path) !== 'create')
+    fail('create.path 必须位于 baseUrl 下并符合 routes.create');
+  const poll = pollPath(manifest, 'task-1');
+  if (!manifestRequestUrl(manifest.baseUrl, poll) || routeOf(manifest, 'GET', poll) !== 'poll')
+    fail('poll.path 必须位于 baseUrl 下并符合 routes.poll');
   return manifest;
 }

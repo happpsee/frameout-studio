@@ -20,7 +20,7 @@ export interface VideoManifest {
   routes: { create: string; poll: string };
   /** What a created video is charged by, worked out from `{path, body}` of the create request. */
   billing: { model: Json; resolution: Json; seconds: Json };
-  /** The word before the key in the Authorization header; `Bearer` when left out. */
+  /** Authorization header scheme; `Bearer` when left out. */
   authScheme?: string;
   /** Paths are relative to the provider's base URL; the create path may be worked out from `{request}`. */
   create: { path: Json; body: Json };
@@ -51,6 +51,8 @@ export interface CustomVideoManifest extends VideoCalls {
   baseUrl: string;
   authScheme: string;
   defaultModel: string;
+  durations?: number[];
+  resolutions?: string[];
 }
 
 /** What a manifest is given to build a request with. */

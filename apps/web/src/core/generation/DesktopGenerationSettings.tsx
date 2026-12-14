@@ -73,7 +73,7 @@ export default function DesktopGenerationSettings({
               {msg('时长', 'Duration')}
               <Select
                 label={msg('生成视频时长', 'Video duration')}
-                value={String(config.duration)}
+                value={String(shown.duration)}
                 options={durations}
                 onChange={value => patch('duration', Number(value))}
                 disabled={disabled || !preset.canVideo}
@@ -94,7 +94,7 @@ export default function DesktopGenerationSettings({
                 {msg('分辨率', 'Resolution')}
                 <Select
                   label={msg('生成视频分辨率', 'Video resolution')}
-                  value={config.resolution}
+                  value={shown.resolution}
                   options={resolutions}
                   onChange={value => patch('resolution', value)}
                   disabled={disabled || !preset.canVideo}

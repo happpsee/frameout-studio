@@ -1,7 +1,7 @@
 // A key for one capability's own service: 阿里云百炼, 可灵, Vidu or a service the operator added
 // when videos are made there, DeepSeek when the director's text work goes there.
 import { useState } from 'react';
-import { PROVIDER_KEY_PAGES } from '@frameout/shared';
+import { KLING_JWT_SCHEME, PROVIDER_KEY_PAGES } from '@frameout/shared';
 import { msg } from '../../i18n';
 import {
   deepseekKeyValue,
@@ -86,16 +86,19 @@ type Service = Omit<(typeof SERVICES)[keyof typeof SERVICES], 'page'> & { page: 
 
 /** The operator's video service: no console of its own to link to. */
 const customService = (video: CustomVideoManifest): Service => ({
-  value: () => customKeyValue(video.id),
-  save: (key, remember) => saveCustomKey(video.id, key, remember),
+  value: () => customKeyValue(video),
+  save: (key, remember) => saveCustomKey(video, key, remember),
   page: '',
   about: () =>
     msg(
-      `「${video.label}」是服务端添加的视频服务，用模型 ${video.defaultModel}。填上这个服务的 Key。`,
-      `"${video.label}" is a video service added on the server, using model ${video.defaultModel}. Enter its key.`,
+      `「${video.label}」使用模型 ${video.defaultModel}。凭据仅用于 ${video.baseUrl}，价格以服务商为准。`,
+      `"${video.label}" uses model ${video.defaultModel}. Credentials are scoped to ${video.baseUrl}. Check the provider for pricing.`,
     ),
   console: () => '',
-  label: () => msg(`${video.label} 的 Key`, `${video.label} key`),
+  label: () =>
+    video.authScheme === KLING_JWT_SCHEME
+      ? 'Access Key:Secret Key'
+      : msg(`${video.label} 的 Key`, `${video.label} key`),
 });
 
 export default function ServiceKey({
@@ -107,7 +110,17 @@ export default function ServiceKey({
   const [key, setKey] = useState(own.value);
   const [remember, setRemember] = useState(true);
   const [saved, setSaved] = useState(false);
-  const save = () => void own.save(key, remember).then(() => setSaved(true));
+  const [error, setError] = useState('');
+  const save = () => {
+    setError('');
+    void own.save(key, remember).then(
+      () => setSaved(true),
+      reason =>
+        setError(
+          reason instanceof Error ? reason.message : msg('保存 Key 失败', 'Could not save the key'),
+        ),
+    );
+  };
   return (
     <div
       className="fo-account-wan"
@@ -148,6 +161,7 @@ export default function ServiceKey({
       <button type="button" disabled={!key.trim() && !own.value()} onClick={save}>
         {saved ? msg('已保存', 'Saved') : msg('保存', 'Save')}
       </button>
+      {error && <small role="alert">{error}</small>}
     </div>
   );
 }

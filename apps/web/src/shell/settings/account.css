@@ -257,3 +257,13 @@
   font-size: var(--fo-t-xs);
   color: var(--fo-text-faint);
 }
+
+.fo-manifest-review {
+  display: grid;
+  gap: 8px;
+  padding: 8px 0;
+}
+.fo-manifest-review code {
+  color: var(--fo-text-2);
+  overflow-wrap: anywhere;
+}

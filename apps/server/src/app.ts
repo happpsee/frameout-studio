@@ -70,7 +70,11 @@ export function createApp(
     );
   });
   app.use(OIDC_PATH, oidcRoutes(settings, fetchImpl));
-  app.use(PROVIDERS_PATH, providerRoutes(settings));
+  let taskEngine: Engine | undefined;
+  app.use(
+    PROVIDERS_PATH,
+    providerRoutes(settings, baseUrl => taskEngine?.setKey('manifest', baseUrl, null)),
+  );
   app.use(ACCOUNT_PATH, accountRoutes(settings, fetchImpl));
   app.use(STORAGE_PATH, storageRoutes(settings, fetchImpl));
   app.use(PAY_NOTIFY_PATH, payNotifyRoutes(settings, fetchImpl));
@@ -102,6 +106,7 @@ export function createApp(
       store: createFileStore(directory),
       execute: (task, execution) => (task.kind === 'video' ? video : image)(task, execution),
     });
+    taskEngine = engine;
     const started = engine.start();
     // A video with reference images and audio may send up to Ark's 64 MB.
     const limit = Math.max(settings.requestLimit, 64 * 1024 * 1024);

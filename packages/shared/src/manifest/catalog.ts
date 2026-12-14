@@ -29,6 +29,17 @@ export function customVideo(catalog: Catalog, baseUrl: unknown): CustomVideoMani
   return catalog.videos.find(video => video.baseUrl === asked) ?? null;
 }
 
+/** Keep evaluated paths inside the base URL the user approved, including its path prefix. */
+export function manifestRequestUrl(baseUrl: string, path: string): string | null {
+  if (!path.startsWith('/') || !URL.canParse(baseUrl + path)) return null;
+  const base = new URL(baseUrl);
+  const target = new URL(baseUrl + path);
+  const prefix = base.pathname.replace(/\/$/, '');
+  if (target.origin !== base.origin || !target.pathname.startsWith(`${prefix}/`) || target.hash)
+    return null;
+  return target.href;
+}
+
 let current = officialCatalog();
 /** In the page: the catalog its server sent. Elsewhere the official one, unless set. */
 export const currentCatalog = () => current;

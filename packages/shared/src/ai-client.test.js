@@ -34,6 +34,41 @@ const captureFetch = (...responses) => {
 };
 const codeIs = code => error => error.code === code;
 
+test('FLUX uses the built-in manifest to make a text-only image', async () => {
+  const mock = captureFetch(reply({ images: [{ url: reference }] }));
+  const client = createClient(configuration('fal', { imageSize: '1280x720' }), mock);
+  const result = await client.generateImage({ prompt: '月亮' });
+  assert.equal(result.src, reference);
+  assert.equal(result.model, 'fal-ai/flux/schnell');
+  assert.deepEqual(mock.calls[0].body.body, {
+    prompt: '月亮',
+    image_size: { width: 1280, height: 720 },
+    num_images: 1,
+    output_format: 'png',
+    sync_mode: true,
+  });
+  await assert.rejects(
+    client.generateImage({ prompt: '月亮', references: [reference] }),
+    codeIs('CONFIG_REFERENCE'),
+  );
+  assert.equal(mock.calls.length, 1);
+});
+
+test('FLUX direct sends a Key header and rejects alternative hosts before making any request', async () => {
+  const mock = captureFetch(reply({ images: [{ url: reference }] }));
+  const config = configuration('fal', { transport: 'direct' });
+  const client = createClient(config, mock);
+  await client.generateImage({ prompt: '海边' });
+  assert.equal(mock.calls[0].url, 'https://fal.run/fal-ai/flux/schnell');
+  assert.equal(mock.calls[0].init.headers.Authorization, 'Key ' + key);
+  assert.throws(
+    () => createClient({ ...config, baseUrl: 'https://model.example.test' }, mock),
+    codeIs('CONFIG_PROVIDER'),
+  );
+  await assert.rejects(client.testConnection(), codeIs('TEST_UNAVAILABLE'));
+  assert.equal(mock.calls.length, 1);
+});
+
 test('OpenAI image goes through the backend relay, with the key in the envelope only', async () => {
   const mock = captureFetch(reply(image, 200, { 'x-request-id': 'req-fixture' }));
   const client = createClient(

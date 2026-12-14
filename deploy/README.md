@@ -69,6 +69,43 @@ Caddy 镜像也需要服务器能够拉取；无法拉取时，可在同架构�
 
 第一次登录时按邮箱建账号；身份提供方标明邮箱已验证时，会关联到同邮箱的已有账号。
 
+## 自定义视频服务清单
+
+桌面版可在「API 设置」导入。自托管服务可把 JSON 放进 `FRAMEOUT_MANIFESTS_DIR` 指向的目录。清单描述提交和轮询请求、返回状态与结果，凭据在设置里另填。每个服务使用不同的 `baseUrl`。
+
+```json
+{
+  "id": "example-video",
+  "label": "Example Video",
+  "baseUrl": "https://video.example.com/v1",
+  "authScheme": "Bearer",
+  "defaultModel": "example-model",
+  "durations": [3, 6],
+  "resolutions": ["720p", "1080p"],
+  "routes": { "create": "^/jobs$", "poll": "^/jobs/([a-zA-Z0-9_-]+)$" },
+  "create": {
+    "path": "/jobs",
+    "body": {
+      "model": { "$ref": "request.model" },
+      "prompt": { "$ref": "request.prompt" },
+      "duration": { "$ref": "request.duration" },
+      "resolution": { "$ref": "request.resolution" }
+    }
+  },
+  "poll": { "path": "/jobs/{{taskId}}" },
+  "response": {
+    "taskId": { "$ref": "response.id" },
+    "status": { "$ref": "response.status" },
+    "video": { "$ref": "response.video_url" }
+  },
+  "statuses": { "pending": "queued", "running": "running", "done": "succeeded", "failed": "failed" }
+}
+```
+
+- `durations` 和 `resolutions` 可省略，省略时继续显示帧外的默认选项。声明后，第一项是当前配置不适用时的默认值。
+- `authScheme` 可填写服务使用的请求头方案，例如 `Bearer` 或 `Token`。使用可灵旧版 AK/SK 签名的服务填 `KlingJWT`，使用 HTTPS，凭据按 `Access Key:Secret Key` 填写。
+- 导入的服务使用你自己的凭据，由服务商计价。帧外余额付费只开放给已定价的内置服务。
+
 ## 发布后验收
 
 - 访问 `https://你的域名/api/health`，应返回 `{"status":"ok","service":"frameout-api"}`。

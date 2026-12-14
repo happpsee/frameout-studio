@@ -58,9 +58,12 @@ On macOS, open the resulting `帧外.app`. On Windows x64, run `FRAMEOUT.exe` in
 | ---------------------------------------- | ---------------- | ---------------- | ---------------- |
 | OpenAI                                   | Yes              | No               | Yes              |
 | Volcengine Ark (火山方舟)                | Yes              | Yes              | Yes              |
+| fal · FLUX.1 Schnell                     | Yes              | No               | No               |
 | Custom compatible service (experimental) | Yes              | Yes              | No               |
 
-The backend forwards OpenAI and Ark requests to their official endpoints. For a custom service, the browser connects directly and the service must allow cross-origin requests. Available models depend on your provider account.
+The backend forwards OpenAI, Ark and FLUX requests to their official endpoints by default. Use your own fal key for FLUX.1 Schnell text-to-image. fal bills each generation. OpenAI-compatible services connect directly from the browser and need to allow cross-origin requests.
+
+On desktop, open **API settings**, find **Import a video service manifest (JSON)**, and confirm its full base URL. The key you enter for the imported service is tied to that address and authentication scheme. Older keys saved before this change need to be entered again. Check the provider for pricing. See the [manifest fields and example](deploy/README.md#自定义视频服务清单).
 
 The web app keeps API keys in memory until you reload. In the desktop app, you can opt in to encrypted local storage when the operating system's key store is available.
 

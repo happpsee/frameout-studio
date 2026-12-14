@@ -268,7 +268,12 @@ export default function AccountSection() {
       {sources.video === 'kling' && <ServiceKey service="kling" />}
       {sources.video === 'minimax' && <ServiceKey service="minimax" />}
       {sources.video === 'vidu' && <ServiceKey service="vidu" />}
-      {customVideo && <ServiceKey key={customVideo.id} service={customVideo} />}
+      {customVideo && (
+        <ServiceKey
+          key={JSON.stringify([customVideo.id, customVideo.baseUrl, customVideo.authScheme])}
+          service={customVideo}
+        />
+      )}
       {isDesktop() && <CustomVideoImport onImported={id => setSource('video', `manifest:${id}`)} />}
       {sources.director === 'deepseek' && <ServiceKey service="deepseek" />}
       <small>
