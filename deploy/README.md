@@ -73,6 +73,8 @@ Caddy 镜像也需要服务器能够拉取；无法拉取时，可在同架构�
 
 桌面版可在「API 设置」导入。自托管服务可把 JSON 放进 `FRAMEOUT_MANIFESTS_DIR` 指向的目录。清单描述提交和轮询请求、返回状态与结果，凭据在设置里另填。每个服务使用不同的 `baseUrl`。
 
+![桌面版在导入视频服务清单前显示服务地址和确认按钮](images/desktop-manifest-confirmation.png)
+
 ```json
 {
   "id": "example-video",
