@@ -1,7 +1,7 @@
 import { msg } from '../../i18n';
 // Choices shown in the model dropdowns and the generation parameter pickers.
 // Model IDs here must match ones the adapters in packages/shared/src/ai-client.ts already handle.
-import { currentCatalog, customVideo, PROVIDERS } from '@frameout/shared';
+import { currentCatalog, customVideo, FLUX_IMAGE, PROVIDERS } from '@frameout/shared';
 import type { AIConfig, Provider } from '../../types';
 
 export type ModelKind = 'image' | 'video';
@@ -12,6 +12,7 @@ const PROVIDER_NAMES = {
   compatible: 'OpenAI-compatible service',
   dashscope: 'Alibaba Cloud Model Studio',
   deepseek: 'DeepSeek',
+  fal: 'fal · FLUX',
   kling: 'Kling',
   minimax: 'MiniMax Hailuo',
   vidu: 'Vidu',
@@ -76,6 +77,10 @@ const knownModels = (): Readonly<Record<Provider, Record<ModelKind, readonly Kno
     ],
   },
   deepseek: { image: [], video: [] },
+  fal: {
+    image: [{ id: FLUX_IMAGE.model, name: 'FLUX.1 Schnell', note: msg('文生图', 'Text to image') }],
+    video: [],
+  },
   // The operator's video service names its own model in its manifest.
   manifest: { image: [], video: [] },
   kling: {
@@ -149,6 +154,7 @@ const ratioLabels = (): Record<string, string> => ({
 /** Picker options for image size, video duration, ratio and resolution. */
 export function parameterOptions(config: AIConfig) {
   const preset = PROVIDERS[config.provider];
+  const custom = config.provider === 'manifest' && customVideo(currentCatalog(), config.baseUrl);
   // The compatible video adapter only maps 16:9 / 9:16 at 720p or 1080p.
   const compatible = config.provider === 'compatible';
   const ratios = compatible ? ['16:9', '9:16'] : ['16:9', '9:16', '1:1'];
@@ -165,7 +171,10 @@ export function parameterOptions(config: AIConfig) {
       value,
       label: sizeLabel(value),
     })),
-    durations: withCurrent(durations, String(config.duration)).map(value => ({
+    durations: (custom && custom.durations
+      ? custom.durations.map(String)
+      : withCurrent(durations, String(config.duration))
+    ).map(value => ({
       value,
       label: msg(`${value} 秒`, `${value} s`),
     })),
@@ -173,7 +182,10 @@ export function parameterOptions(config: AIConfig) {
       value,
       label: ratioLabels()[value] || value,
     })),
-    resolutions: withCurrent(resolutions, config.resolution).map(value => ({
+    resolutions: (custom && custom.resolutions
+      ? custom.resolutions
+      : withCurrent(resolutions, config.resolution)
+    ).map(value => ({
       value,
       label: value,
     })),

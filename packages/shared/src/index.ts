@@ -56,10 +56,13 @@ export {
 export {
   currentCatalog,
   customVideo,
+  manifestRequestUrl,
   officialCatalog,
   operatorUrl,
   setCatalog,
   type Catalog,
 } from './manifest/catalog.ts';
+export { isSigningKey, KLING_JWT_SCHEME, manifestAuthorization } from './manifest/auth.ts';
+export { FLUX_IMAGE } from './manifest/image.ts';
 export { ManifestError, parseVideoManifest } from './manifest/custom.ts';
 export { WAN_ASYNC_HEADER, WAN_SUBMIT_PATH } from './wan-video.ts';

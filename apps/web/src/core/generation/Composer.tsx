@@ -199,7 +199,9 @@ export default function Composer({
                   `预计约 ${formatYuan(price)}，以控制台账单为准`,
                   `Estimated ${formatYuan(price)}. Check the provider for the final charge.`,
                 )
-              : undefined
+              : config.provider === 'manifest' || config.provider === 'fal'
+                ? msg('价格以服务商为准', 'Check the provider for pricing')
+                : undefined
           }
         >
           <Icon name="sparkles" />

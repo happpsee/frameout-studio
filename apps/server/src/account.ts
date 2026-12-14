@@ -247,7 +247,11 @@ async function platformCall(
   settings: Settings,
   fetchImpl: FetchImpl,
 ): Promise<Reply> {
-  if (!isObject(envelope) || !Object.hasOwn(OFFICIAL_BASE_URLS, String(envelope.provider)))
+  if (
+    !isObject(envelope) ||
+    envelope.provider === 'fal' ||
+    !Object.hasOwn(OFFICIAL_BASE_URLS, String(envelope.provider))
+  )
     return failure(400, 'UNSUPPORTED_PROVIDER', '帧外账号不支持这个服务商');
   const provider = envelope.provider as OfficialProvider;
   const key = settings.platformKeys[provider];

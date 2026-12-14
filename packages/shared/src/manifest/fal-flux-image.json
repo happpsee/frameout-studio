@@ -1,0 +1,14 @@
+{
+  "model": "fal-ai/flux/schnell",
+  "authScheme": "Key",
+  "path": "/fal-ai/flux/schnell",
+  "sizes": ["1024x1024", "1280x720", "720x1280"],
+  "body": {
+    "prompt": { "$ref": "request.prompt" },
+    "image_size": { "width": { "$ref": "request.width" }, "height": { "$ref": "request.height" } },
+    "num_images": 1,
+    "output_format": "png",
+    "sync_mode": true
+  },
+  "result": { "$ref": "response.images.0.url" }
+}

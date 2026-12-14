@@ -1,6 +1,6 @@
 import { msg } from '../../i18n';
 import { useState } from 'react';
-import { PROVIDERS } from '@frameout/shared';
+import { currentCatalog, customVideo, PROVIDERS } from '@frameout/shared';
 import type { AIConfig } from '../../types';
 import { sourced } from '../../shell/settings/account';
 import type { EditBook } from './BriefEditor';
@@ -9,7 +9,10 @@ import { randomId } from '../project/random-id';
 
 /** The nearest length the video's model makes, on whichever service videos run. */
 export function modelSeconds(seconds: number, config: AIConfig) {
-  const choices = PROVIDERS[sourced(config, 'video').provider].videoDurations.map(Number);
+  const video = sourced(config, 'video');
+  const custom =
+    video.provider === 'manifest' ? customVideo(currentCatalog(), video.baseUrl) : null;
+  const choices = custom?.durations ?? PROVIDERS[video.provider].videoDurations.map(Number);
   return choices.reduce(
     (nearest, v) => (Math.abs(v - seconds) < Math.abs(nearest - seconds) ? v : nearest),
     choices[0] ?? seconds,

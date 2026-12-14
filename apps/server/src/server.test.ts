@@ -4,8 +4,10 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'vitest';
+import { FLUX_IMAGE, OFFICIAL_BASE_URLS } from '@frameout/shared';
 import { createApp } from './app.ts';
 import { createSettings, type Settings } from './config.ts';
+import { catalogFromEnv, loadManifests } from './manifests.ts';
 import { RelayError, validateTarget, type FetchImpl } from './relay.ts';
 
 type Envelope = Record<string, unknown>;
@@ -24,6 +26,85 @@ const noUpstream: FetchImpl = () => {
 };
 const json = (status: number, value: unknown) =>
   new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
+
+const FLUX_CALL = {
+  ...BASE,
+  provider: 'fal',
+  baseUrl: OFFICIAL_BASE_URLS.fal,
+  path: FLUX_IMAGE.path,
+};
+
+test('FLUX forwards a user key only to the built-in endpoint', async () => {
+  const catalog = catalogFromEnv({ FRAMEOUT_FAL_BASE_URL: 'https://gateway.example.test/fal' });
+  let forwards = 0;
+  const upstream: FetchImpl = async (url, init) => {
+    assert.equal(url, OFFICIAL_BASE_URLS.fal + FLUX_IMAGE.path);
+    assert.equal(new Headers(init.headers).get('authorization'), `Key ${KEY}`);
+    assert.equal(init.redirect, 'error');
+    forwards += 1;
+    return json(200, { images: [{ url: 'data:image/png;base64,aW1hZ2U=' }] });
+  };
+  const accountApi = { url: 'http://api.internal', token: 'internal' };
+  await withServer(
+    { catalog, accountApi, platformKeys: { fal: 'platform-key' } },
+    upstream,
+    async base => {
+      assert.equal((await post(base, FLUX_CALL)).status, 200);
+      assert.equal(
+        (await post(base, { ...FLUX_CALL, baseUrl: 'https://gateway.example.test/fal' })).status,
+        400,
+      );
+      assert.equal((await post(base, { ...FLUX_CALL, path: '/different-model' })).status, 400);
+      const account = await fetch(base + '/api/ai', {
+        method: 'POST',
+        headers: { authorization: 'Bearer account-token', 'content-type': 'application/json' },
+        body: JSON.stringify({ ...FLUX_CALL, account: true }),
+      });
+      assert.equal(account.status, 400);
+      assert.match(await account.text(), /"code":"UNSUPPORTED_PROVIDER"/);
+      assert.equal(forwards, 1);
+    },
+  );
+});
+
+test('desktop imports replace the matching file and survive a restart', async ({
+  onTestFinished,
+}) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'frameout-import-'));
+  onTestFinished(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const manifest = {
+    id: 'test-video',
+    label: 'Test video',
+    baseUrl: 'https://old.example.test/v1',
+    authScheme: 'Bearer',
+    defaultModel: 'fixture',
+    routes: { create: '^/jobs$', poll: '^/jobs/(.+)$' },
+    create: { path: '/jobs', body: {} },
+    poll: { path: '/jobs/{{taskId}}' },
+    response: { taskId: '', status: '', video: '' },
+    statuses: { pending: 'queued' },
+  };
+  fs.writeFileSync(path.join(directory, 'operator-filename.json'), JSON.stringify(manifest));
+  const catalog = catalogFromEnv({ FRAMEOUT_MANIFESTS_DIR: directory });
+  const updated = { ...manifest, baseUrl: 'https://new.example.test/v1' };
+  const save = (base: string) =>
+    fetch(base + '/api/providers/manifests', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(updated),
+    });
+  const settings = { catalog, manifestsDirectory: directory };
+  await withServer(settings, noUpstream, async base =>
+    assert.equal((await save(base)).status, 404),
+  );
+  await withServer({ ...settings, importManifests: true }, noUpstream, async base => {
+    assert.equal((await save(base)).status, 200);
+    const response = await fetch(base + '/api/providers');
+    assert.deepEqual(await response.json(), { ...catalog, videos: [updated] });
+  });
+  assert.deepEqual(fs.readdirSync(directory), ['operator-filename.json']);
+  assert.deepEqual(loadManifests(directory), [updated]);
+});
 
 async function withServer(
   overrides: Partial<Settings>,

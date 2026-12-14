@@ -347,8 +347,14 @@ export function sourced(config: AIConfig, capability: Capability, images = false
       provider: 'manifest',
       baseUrl: video?.baseUrl ?? '',
       transport: 'proxy',
-      key: customKeyValue(id),
+      key: video ? customKeyValue(video) : '',
       videoModel: video?.defaultModel ?? '',
+      duration: video?.durations?.includes(config.duration)
+        ? config.duration
+        : (video?.durations?.[0] ?? config.duration),
+      resolution: video?.resolutions?.includes(config.resolution)
+        ? config.resolution
+        : (video?.resolutions?.[0] ?? config.resolution),
     };
   }
   if (capability === 'video' && sources.video === 'wan')

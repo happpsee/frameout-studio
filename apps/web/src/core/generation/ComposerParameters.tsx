@@ -60,13 +60,13 @@ export default function ComposerParameters({
     >
       {video ? (
         <>
-          {field(msg('视频时长', 'Video duration'), String(config.duration), durations, value =>
+          {field(msg('视频时长', 'Video duration'), String(shown.duration), durations, value =>
             patch('duration', Number(value)),
           )}
           {field(msg('视频比例', 'Video aspect ratio'), config.videoRatio, ratios, value =>
             patch('videoRatio', value),
           )}
-          {field(msg('视频分辨率', 'Video resolution'), config.resolution, resolutions, value =>
+          {field(msg('视频分辨率', 'Video resolution'), shown.resolution, resolutions, value =>
             patch('resolution', value),
           )}
         </>

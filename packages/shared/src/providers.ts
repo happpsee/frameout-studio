@@ -10,6 +10,7 @@ export const PROVIDER_IDS = [
   'vidu',
   // A video service from the operator's own manifest, the one at the config's base URL.
   'manifest',
+  'fal',
 ] as const;
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 
@@ -48,6 +49,7 @@ export const OFFICIAL_BASE_URLS = {
   dashscope: 'https://dashscope.aliyuncs.com/api/v1',
   // DeepSeek, for the director's text work only.
   deepseek: 'https://api.deepseek.com/v1',
+  fal: 'https://fal.run',
   // 可灵, for videos; its address for users in China.
   kling: 'https://api-beijing.klingai.com',
   // MiniMax 海螺, for videos.
@@ -67,6 +69,7 @@ export const PROVIDER_CAPABILITIES: Readonly<
   compatible: { video: true, references: false },
   dashscope: { video: true, references: false },
   deepseek: { video: false, references: false },
+  fal: { video: false, references: false },
   kling: { video: true, references: false },
   minimax: { video: true, references: false },
   vidu: { video: true, references: false },
@@ -79,6 +82,7 @@ export const PROVIDER_KEY_PAGES = {
   ark: 'https://console.volcengine.com/ark',
   dashscope: 'https://bailian.console.aliyun.com/',
   deepseek: 'https://platform.deepseek.com/api_keys',
+  fal: 'https://fal.ai/dashboard/keys',
   kling: 'https://klingai.com/dev/api-key',
   minimax: 'https://platform.minimax.cn/user-center/basic-information/interface-key',
   vidu: 'https://platform.vidu.cn/api-keys',

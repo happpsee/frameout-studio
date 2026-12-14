@@ -75,16 +75,21 @@ export default function APISettings(props: APISettingsProps) {
             <button
               type="button"
               className="fo-api-test"
-              disabled={testing || !draft.key}
+              disabled={testing || !draft.key || draft.provider === 'fal'}
               onClick={() => void test()}
             >
               {testing ? msg('正在连接…', 'Connecting…') : msg('测试连接', 'Test connection')}
             </button>
             <span>
-              {msg(
-                '只检查连接与鉴权，不发起生成。',
-                'Checks the connection and credentials without generating media.',
-              )}
+              {draft.provider === 'fal'
+                ? msg(
+                    'fal 需要通过生成一张图片验证 Key，费用以 fal 账单为准。',
+                    'Generate an image to verify your fal key. fal bills for the request.',
+                  )
+                : msg(
+                    '只检查连接与鉴权，不发起生成。',
+                    'Checks the connection and credentials without generating media.',
+                  )}
             </span>
           </div>
           <p className="fo-api-status" role="status" data-state={status.kind}>

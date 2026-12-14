@@ -16,7 +16,14 @@ import {
   readTask,
   VIDEO_MANIFESTS,
 } from './manifest/manifest.ts';
-import { currentCatalog, customVideo, type Catalog } from './manifest/catalog.ts';
+import { isSigningKey, KLING_JWT_SCHEME, manifestAuthorization } from './manifest/auth.ts';
+import {
+  currentCatalog,
+  customVideo,
+  manifestRequestUrl,
+  type Catalog,
+} from './manifest/catalog.ts';
+import { FLUX_IMAGE, imageManifestBody, imageManifestResult } from './manifest/image.ts';
 import * as wan from './wan-video.ts';
 
 type Provider = ProviderId;
@@ -148,6 +155,17 @@ const PROVIDERS: Readonly<Record<Provider, Readonly<ProviderPreset>>> = Object.f
     keyUrl: PROVIDER_KEY_PAGES.vidu,
   }),
   // The director only: chosen for AI 导演 in the settings, next to the provider of the rest.
+  fal: Object.freeze({
+    label: 'fal · FLUX',
+    baseUrl: OFFICIAL_BASE_URLS.fal,
+    defaultImageModel: FLUX_IMAGE.model,
+    defaultVideoModel: '',
+    imageSizes: FLUX_IMAGE.sizes,
+    videoDurations: [],
+    canVideo: false,
+    note: 'FLUX.1 Schnell 文生图，使用自己的 fal Key，价格以服务商为准。',
+    keyUrl: PROVIDER_KEY_PAGES.fal,
+  }),
   deepseek: Object.freeze({
     label: 'DeepSeek',
     baseUrl: OFFICIAL_BASE_URLS.deepseek,
@@ -272,15 +290,19 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
     throw new AIError('找不到这个自定义视频服务，请检查服务端的清单', { code: 'CONFIG_PROVIDER' });
   // The operator's address for this provider (a gateway, or the official one) is trusted as set.
   const trusted =
-    custom?.baseUrl ??
-    (Object.hasOwn(catalog.baseUrls, provider)
-      ? catalog.baseUrls[provider as keyof Catalog['baseUrls']]
-      : '');
+    provider === 'fal'
+      ? OFFICIAL_BASE_URLS.fal
+      : (custom?.baseUrl ??
+        (Object.hasOwn(catalog.baseUrls, provider)
+          ? catalog.baseUrls[provider as keyof Catalog['baseUrls']]
+          : ''));
   const asked = String(config.baseUrl || trusted)
     .trim()
     .replace(/\/+$/, '');
   const baseUrl =
     trusted && (asked === trusted || asked === preset.baseUrl) ? trusted : validateBaseUrl(asked);
+  if (provider === 'fal' && (baseUrl !== trusted || isAccountKey(config.key)))
+    throw new AIError('FLUX 仅支持用自己的 fal Key 连接官方地址', { code: 'CONFIG_PROVIDER' });
   // A 帧外账号 call always goes through FRAMEOUT's relay, which holds the provider key.
   const account = isAccountKey(config.key);
   const transport: Transport = account
@@ -297,14 +319,19 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
   // eslint-disable-next-line no-control-regex -- strips control characters on purpose
   if (/\s|[\x00-\x1f\x7f]/.test(key))
     throw new AIError('API Key 不能包含空格或换行', { code: 'CONFIG_KEY' });
+  const signed = custom?.authScheme === KLING_JWT_SCHEME;
+  if (signed && !isSigningKey(key))
+    throw new AIError('请填写 Access Key:Secret Key', { code: 'CONFIG_KEY' });
   const fetchImpl = options.fetchImpl || globalThis.fetch;
   const proxyPath = options.proxyPath || RELAY_PATH;
   const imageModel = config.imageModel || preset.defaultImageModel;
   const videoModel = config.videoModel || custom?.defaultModel || preset.defaultVideoModel;
   const imageSize = config.imageSize || preset.imageSizes[0];
   const videoRatio = config.videoRatio || '16:9';
-  const duration = Number(config.duration || preset.videoDurations[0] || 5);
-  const resolution = config.resolution || '720p';
+  const duration = Number(
+    config.duration || custom?.durations?.[0] || preset.videoDurations[0] || 5,
+  );
+  const resolution = config.resolution || custom?.resolutions?.[0] || '720p';
 
   function redact(value: unknown): string {
     return (
@@ -312,6 +339,7 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
         .split(key)
         .join('[已隐藏]')
         .replace(/Bearer\s+[^\s,;"<>]+/gi, 'Bearer [已隐藏]')
+        .replace(/eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.[\w-]+\.[\w-]+/g, '[已隐藏]')
         .replace(/sk-[A-Za-z0-9_-]{8,}/g, '[已隐藏]')
         // eslint-disable-next-line no-control-regex -- strips control characters on purpose
         .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '')
@@ -376,6 +404,9 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
         redirect: 'error',
         cache: 'no-store',
       };
+      const destination = custom ? manifestRequestUrl(baseUrl, path) : baseUrl + path;
+      if (!destination)
+        throw new AIError('视频请求超出服务清单的地址范围', { code: 'INVALID_OPERATION' });
       let url: string;
       if (transport === 'proxy') {
         url = proxyPath;
@@ -396,10 +427,14 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
         };
         init.body = JSON.stringify(envelope);
       } else {
-        url = baseUrl + path;
+        url = destination;
         init.method = method;
         init.headers = {
-          Authorization: custom ? `${custom.authScheme} ${key}` : authorizationFor(provider, key),
+          Authorization: custom
+            ? await manifestAuthorization(custom.authScheme, key)
+            : provider === 'fal'
+              ? `${FLUX_IMAGE.authScheme} ${key}`
+              : authorizationFor(provider, key),
           ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
           ...(provider === 'dashscope' && method === 'POST' ? wan.WAN_ASYNC_HEADER : {}),
         };
@@ -443,6 +478,10 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
   }
 
   async function testConnection({ signal }: { signal?: AbortSignal } = {}) {
+    if (provider === 'fal')
+      throw new AIError('请用一次图片生成验证 fal 的 Key，该请求由 fal 计费', {
+        code: 'TEST_UNAVAILABLE',
+      });
     const { json } = await request(
       provider === 'ark' ? '/contents/generations/tasks?page_size=1' : '/models',
       'GET',
@@ -480,6 +519,7 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
     const prompt = required(text, '图片提示词', 32000);
     const model = required(imageModel, '图片模型名', 200);
     const size = required(imageSize, '图片尺寸', 40);
+    if (provider === 'fal') return generateFlux(prompt, model, size, references, signal);
     if (references.length > 10) throw new AIError('参考图最多 10 张', { code: 'CONFIG_REFERENCE' });
     if (references.some(value => !safeMediaUrl(value, true)))
       throw new AIError('参考图需为公开 HTTPS 图片或 Base64 图片', { code: 'CONFIG_REFERENCE' });
@@ -539,6 +579,29 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
     }
     if (!src)
       throw new AIError('供应商返回的图片地址或编码无效', { code: 'INVALID_RESPONSE', requestId });
+    return { src, kind: 'image', provider, model, ...(requestId ? { requestId } : {}) };
+  }
+
+  async function generateFlux(
+    prompt: string,
+    model: string,
+    size: string,
+    references: string[],
+    signal?: AbortSignal,
+  ): Promise<ImageResult> {
+    if (model !== FLUX_IMAGE.model || !FLUX_IMAGE.sizes.includes(size))
+      throw new AIError('请选择内置的 FLUX 模型和图片尺寸', { code: 'CONFIG_VALUE' });
+    if (references.length)
+      throw new AIError('此 FLUX 模型仅支持文字生成图片', { code: 'CONFIG_REFERENCE' });
+    const { json, requestId } = await request(
+      FLUX_IMAGE.path,
+      'POST',
+      imageManifestBody(FLUX_IMAGE, prompt, size),
+      { signal, timeout: 300_000 },
+    );
+    const src = imageManifestResult(FLUX_IMAGE, json);
+    if (typeof src !== 'string' || !/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(src))
+      throw new AIError('FLUX 没有返回有效的内嵌图片', { code: 'INVALID_RESPONSE', requestId });
     return { src, kind: 'image', provider, model, ...(requestId ? { requestId } : {}) };
   }
 
@@ -673,6 +736,10 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
     signal?: AbortSignal;
   } = {}): Promise<VideoResult> {
     requireVideo();
+    if (custom?.durations && !custom.durations.includes(duration))
+      throw new AIError('所选时长不在视频服务清单中', { code: 'CONFIG_VALUE' });
+    if (custom?.resolutions && !custom.resolutions.includes(resolution))
+      throw new AIError('所选分辨率不在视频服务清单中', { code: 'CONFIG_VALUE' });
     const prompt = required(text, '视频提示词', 32000);
     if (reference && !safeMediaUrl(reference, true))
       throw new AIError('首帧需为公开 HTTPS 图片或 Base64 图片', { code: 'CONFIG_REFERENCE' });

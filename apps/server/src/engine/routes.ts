@@ -103,8 +103,8 @@ export function taskRoutes(
     handle(async (req, res) => {
       const body: unknown = req.body;
       if (!isObject(body)) throw invalid('请求格式不正确');
-      const { provider, base } = endpointOf(body, catalog);
-      const apiKey = apiKeyOf(body);
+      const { provider, base, scheme } = endpointOf(body, catalog);
+      const apiKey = apiKeyOf(body, scheme);
       const { id, model, context } = body;
       const kind = body.kind === 'video' ? 'video' : 'image';
       if (typeof model !== 'string' || !model || model.length > 200) throw invalid('模型名无效');
@@ -130,8 +130,8 @@ export function taskRoutes(
     handle((req, res) => {
       const body: unknown = req.body;
       if (!isObject(body)) throw invalid('请求格式不正确');
-      const { provider, base } = endpointOf(body, catalog);
-      const apiKey = body.apiKey === null ? null : apiKeyOf(body);
+      const { provider, base, scheme } = endpointOf(body, catalog);
+      const apiKey = body.apiKey === null ? null : apiKeyOf(body, scheme);
       engine.setKey(provider, base, apiKey);
       ok(res, { ok: true });
     }),
