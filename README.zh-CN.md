@@ -2,7 +2,7 @@
 
 [English](README.md) · 简体中文
 
-[![check](https://github.com/happpsee/frameout-studio/actions/workflows/check.yml/badge.svg)](https://github.com/happpsee/frameout-studio/actions/workflows/check.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+[![check](https://github.com/happpsee/frameout-studio/actions/workflows/check.yml/badge.svg)](https://github.com/happpsee/frameout-studio/actions/workflows/check.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md) [![DeepWiki 中文代码地图](https://img.shields.io/badge/DeepWiki-CodeMap-2563EB.svg)](https://deepwiki.com/search/7fa6f61b-6f7b-41a3-b163-650515a04f11)
 
 ![帧外产品介绍页，「拍一场好戏」标题旁是森林中的宇航员](.github/images/product-intro.webp)
 

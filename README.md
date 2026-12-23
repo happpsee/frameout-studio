@@ -2,7 +2,7 @@
 
 English · [简体中文](README.zh-CN.md)
 
-[![check](https://github.com/happpsee/frameout-studio/actions/workflows/check.yml/badge.svg)](https://github.com/happpsee/frameout-studio/actions/workflows/check.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+[![check](https://github.com/happpsee/frameout-studio/actions/workflows/check.yml/badge.svg)](https://github.com/happpsee/frameout-studio/actions/workflows/check.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md) [![DeepWiki CodeMap (Chinese)](https://img.shields.io/badge/DeepWiki-CodeMap-2563EB.svg)](https://deepwiki.com/search/7fa6f61b-6f7b-41a3-b163-650515a04f11)
 
 ![FRAMEOUT welcome screen with the “Make a Scene” headline and an astronaut in a misty forest](.github/images/en/product-intro.webp)
 
