@@ -25,6 +25,9 @@ export interface EngineTask {
   error?: { code: string; message: string };
   context?: ImageTaskContext;
   teamBilling?: TeamBilling;
+  provider?: ProviderId;
+  baseUrl?: string;
+  paymentSource?: 'account' | 'own';
   needsKey: boolean;
 }
 

@@ -27,7 +27,21 @@ cp deploy/.env.example deploy/.env
 - `FRAMEOUT_INTERNAL_TOKEN`、`FRAMEOUT_DB_PASSWORD`：各用 `openssl rand -hex 32` 生成一个。
 - 不要放 API Key。
 
-然后运行：
+### 只检查配置
+
+在已安装 Node.js 22.18+、pnpm 和 Docker Compose v2 的开发机上执行 `pnpm cloud:check`。也可传入独立文件，例如 `pnpm cloud:check /private/path/studio.env`。它只读取 Compose 渲染的配置，不启动容器、不连接数据库、不申请证书。和实际启动一样，当前 shell 的同名环境变量会覆盖文件中的值。预检核对域名、两组独立的 64 位十六进制凭据、内网连接、端口、启动顺序和数据卷。保留已有部署的数据库密码，更改环境文件不会自动重置旧卷内的密码。
+
+账号服务将 PostgreSQL 会话固定为 UTC，保证登录和邀请有效期按统一时区计算。如果已有数据库曾在其他时区写入无时区时间列，先核对历史记录。连接设置不会自动转换旧数据。
+
+### 让 Web 和桌面端使用同一套账号
+
+- Web 版由同一域名提供页面和 `/api/account`，通过 Compose 内部网络访问 FastAPI。无需在前端写入后端地址或密钥。
+- 桌面安装包可用 `FRAMEOUT_DESKTOP_CLOUD_URL=https://studio.your-domain.com pnpm build:desktop` 指定默认账号站点。只填公开的 HTTPS 站点地址，禁止携带账号、路径、查询参数或片段。不要将服务端环境文件放入安装包。
+- 运行时的 `FRAMEOUT_CLOUD_URL` 优先于安装包内的地址。例如 `FRAMEOUT_CLOUD_URL=http://127.0.0.1:8100 pnpm desktop` 可连接本机的 `pnpm cloud:local`，明文 HTTP 仅允许回环地址。设置为空字符串可停用默认地址。开发用的独立 Web 服务也可在 `pnpm dev:server` 时指定这个变量。
+
+### 启动服务
+
+确认目标服务器与域名后，在服务器上运行：
 
 ```bash
 docker compose --env-file deploy/.env config --quiet
@@ -174,6 +188,8 @@ curl -H "Authorization: Bearer $FRAMEOUT_TOKEN" "https://$FRAMEOUT_DOMAIN/api/v1
 
 ## 发布后验收
 
+- 访问 `https://你的域名/api/ready`。返回 200 且 `status` 为 `ok` 说明 Web 服务可以用内部令牌访问账号后端并查询账号表。503 表示账号链路未就绪，检查 api、db 与共享令牌。未接内部账号后端的独立桌面服务只需检查 `/api/health`。
+- 用专用测试账号在 Web 建立团队并发布测试资产，再从桌面版登录同一账号核对团队和版本。重启后再次核对，完成后清理测试数据。无需购买模型调用或发送邀请。
 - 访问 `https://你的域名/api/health`，应返回 `{"status":"ok","service":"frameout-api"}`。
 - 打开首页，进入画布，上传图片或视频，试用镜头编排、缩放、返回首页再进入、刷新恢复。
 - 从手机移动网络打开，再从微信聊天中的实际 HTTPS 链接打开。
@@ -244,6 +260,7 @@ docker compose --env-file deploy/.env down
 - 在团队项目的「API 设置 → 帧外账号」选择个人余额或团队钱包。选择随项目和账号保存。默认使用个人余额，使用自备 Key 的调用保持原样。选用团队钱包时，图片、视频、导演、台词配音和试听按原有价格预扣。余额或额度不足会停止调用，不会自动改扣个人余额。视频出片后仅结算一次，失败释放预扣。
 - 团队钱包只接受登录会话。服务端按会话校验成员身份、权限和限额。项目编号和标题由客户端随请求提供，用于分组记账，不用于鉴权。创建者能查看各成员及其项目的累计消费和最近 50 笔流水。普通成员只能看自己的消费与团队可用余额。
 - 团队调用使用独立的 `/api/ai/team`、`/api/voice/team` 和桌面端 `/api/tasks/team`，预扣使用内网 `/holds/team`。旧服务不支持这些路径时会拒绝请求。请先升级服务，再核对团队流水。确需个人支付时，在项目设置中手动换回个人余额或自备 Key。桌面重启后，用提交任务时的账号打开原项目会恢复排队任务，已提交的视频只继续查询。
+- 同一批次更改付款来源时，模板和多模型对比会在下一步提交前暂停。已提交的请求可能继续执行。桌面端旧版本遗留的排队记录若缺少付款来源，会停止并提示重新确认。个人排队任务需提供提交时的原始凭据，不会自动改用另一把密钥。已取得视频任务号的任务仅查询原任务。
 - 请同步更新账号后端、应用服务和客户端。首次启动会新建 `team_entries` 和 `team_allowances` 两张表，继续使用原来的个人流水和预扣表。备份与恢复应覆盖同一时刻的完整数据库。无需新增支付渠道或支付密钥。
 
 [查看钱包与项目账单](images/team-wallet.png) · [查看项目付款来源设置](images/team-wallet-project.png)

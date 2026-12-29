@@ -345,3 +345,13 @@ it('does not start a team comparison after switching the project to personal bil
   expect(fake.submitVideo).not.toHaveBeenCalled();
   expect(createClient).not.toHaveBeenCalled();
 });
+
+it('stops an own-key batch before the next shot if the video payment source changes', async () => {
+  const { result } = harness();
+  fake.submitVideo.mockImplementation(async () => {
+    setSource('video', 'account');
+    return complete;
+  });
+  await act(async () => result.current.compare(plan()));
+  expect(fake.submitVideo).toHaveBeenCalledTimes(2);
+});

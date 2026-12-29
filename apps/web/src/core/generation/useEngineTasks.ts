@@ -1,4 +1,4 @@
-import { restoreTeamJobs } from './restore-team-jobs';
+import { restorePaidJobs } from './restore-paid-jobs';
 import { frameLine } from '../storyboard/input-versions';
 import type { CastEntry } from '../world/cast';
 import { displayProviderError } from './provider-error-text';
@@ -244,9 +244,10 @@ export function useEngineTasks({ projectId, update }: Options) {
     const seen = (task: EngineTask) => {
       if (task.context?.projectId !== projectId) return;
       if (isEnded(task.status)) void settle(task);
-      else if (task.status === 'running') updateRunningTask(latestUpdate.current, task);
+      else if (task.status === 'running' || task.needsKey)
+        updatePendingTask(latestUpdate.current, task);
     };
-    return restoreTeamJobs(projectId, seen, watchTasks);
+    return restorePaidJobs(projectId, seen, watchTasks);
   }, [enabled, projectId]);
 
   /** Hands the task to the engine and waits until its result is on the canvas. */
@@ -356,11 +357,22 @@ export function useEngineTasks({ projectId, update }: Options) {
   return enabled ? { run, runVideo } : null;
 }
 
-function updateRunningTask(update: UpdateProject, task: EngineTask) {
+function updatePendingTask(update: UpdateProject, task: EngineTask) {
   update(draft => {
     const job = findCard(draft, task.context?.cardId)?.job;
     if (!job) return;
+    if (task.needsKey) {
+      job.error =
+        task.teamBilling || task.paymentSource === 'account'
+          ? msg(
+              '等待原账号的付款凭据，请核对登录状态',
+              'Waiting for the original account. Check your sign-in.',
+            )
+          : msg('等待提交时的供应商密钥', 'Waiting for the original provider key.');
+      return;
+    }
     job.status = 'running';
+    job.error = '';
     if (task.progress !== undefined) job.progress = task.progress;
   }, false);
 }

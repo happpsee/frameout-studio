@@ -9,6 +9,7 @@ import { useWorkspace } from '../project/useWorkspace';
 import { useGeneration } from './useGeneration';
 import { useWorkflow } from './useWorkflow';
 import { captureTemplate, templatePrice } from './workflow-templates';
+import { createWorkflow } from './workflow';
 import { approveConnections } from './template-billing';
 import { inspectBatch } from './batch-check';
 import { projectCost } from './pricing';
@@ -217,4 +218,27 @@ it('uses the current project wallet for approved steps and pauses on a payer cha
     expect(approved(step, { ...config, teamBilling: { ...wallet, user_id: 3 } })).toBeUndefined();
   }
   expect(JSON.stringify(run())).not.toContain('teamBilling');
+});
+
+it('does not switch payment source on an ordinary shot plan after confirmation', async () => {
+  setSource('image', 'account');
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      Response.json({
+        token: 'member-only',
+        account: { id: 2, email: 'viewer@example.test', balance_fen: 200 },
+      }),
+    ),
+  );
+  await login('viewer@example.test', 'test-only', false);
+  const run = createWorkflow('远山', false, ark);
+  const config = {
+    ...ark,
+    teamBilling: { team_id: 'team1', user_id: 2, project_id: 'p1', project_title: 'one' },
+  };
+  const approve = approveConnections(run, config);
+  expect(approve(run.steps[0], config)).toBeDefined();
+  setSource('image', 'own');
+  expect(approve(run.steps[0], config)).toBeUndefined();
 });

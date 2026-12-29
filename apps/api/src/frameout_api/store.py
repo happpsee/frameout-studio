@@ -166,6 +166,10 @@ class Store:
                 connect_args={"check_same_thread": False},
                 **({"poolclass": StaticPool} if memory else {}),
             )
+        elif url.startswith(("postgresql://", "postgresql+psycopg://", "postgresql+psycopg2://")):
+            # Existing columns are TIMESTAMP WITHOUT TIME ZONE. Write and compare them as UTC,
+            # even when PostgreSQL's host timezone differs from the application server.
+            self.engine = create_engine(url, connect_args={"options": "-c timezone=UTC"})
         else:
             self.engine = create_engine(url)
         Base.metadata.create_all(self.engine)

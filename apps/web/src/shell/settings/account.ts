@@ -3,6 +3,7 @@
 // key, say, and the director on the account. The sign-in is kept like a key: in memory, and in
 // the desktop keychain when the user asks.
 import { ACCOUNT_KEY_PREFIX, PROVIDERS } from '@frameout/shared';
+import { giveKey } from '../../core/generation/engine-tasks';
 import { msg } from '../../i18n';
 import type { AIConfig } from '../../types';
 import { readStoredValue, writeStoredValue } from '../../core/project/desktop-storage';
@@ -103,6 +104,8 @@ function changed() {
 }
 
 export const accountSnapshot = () => snapshot;
+export const resumeAccountJob = (provider: AccountVideoService) =>
+  giveKey(provider, PROVIDERS[provider].baseUrl, ACCOUNT_KEY_PREFIX + token);
 export const resumeTeamJob = (billing: import('@frameout/shared').TeamBilling) =>
   fetch('/api/tasks/team-session', {
     method: 'POST',

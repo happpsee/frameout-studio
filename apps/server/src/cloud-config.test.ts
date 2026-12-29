@@ -1,0 +1,52 @@
+import http from 'node:http';
+import { expect, it, onTestFinished, vi } from 'vitest';
+import { createApp } from './app.ts';
+import { settingsFromEnv, createSettings } from './config.ts';
+
+it('validates remote account origins while retaining local development', () => {
+  const origin = (value: string) => settingsFromEnv({ FRAMEOUT_CLOUD_URL: value }).cloudUrl;
+  expect(origin('https://Accounts.example:8443/')).toBe('https://accounts.example:8443');
+  expect(origin('http://127.0.0.1:8100/')).toBe('http://127.0.0.1:8100');
+  expect(origin('http://[::1]:8100')).toBe('http://[::1]:8100');
+  expect(origin('')).toBeNull();
+  for (const value of [
+    'http://example.test',
+    'https://user:pass@example.test',
+    'https://example.test/api',
+    'https://example.test?token=secret',
+    'https://example.test/#',
+    'ftp://127.0.0.1',
+    'https://host\\path',
+  ]) {
+    expect(() => origin(value)).toThrow(/FRAMEOUT_CLOUD_URL/);
+  }
+});
+
+it('checks the authenticated account backend and returns a generic failure when offline', async () => {
+  const accountApi = { url: 'http://api:8001', token: 'internal' };
+  const backend = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ status: 'ok' }))
+    .mockResolvedValueOnce(new Response('private details', { status: 403 }))
+    .mockRejectedValueOnce(new Error('private details'));
+  const server = http.createServer(createApp(createSettings({ accountApi }), { fetch: backend }));
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  onTestFinished(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const origin = 'http://127.0.0.1:' + (server.address() as { port: number }).port;
+  const probe = await fetch(origin + '/api/ready');
+  expect(probe.status).toBe(200);
+  expect(probe.headers.get('cache-control')).toBe('no-store');
+  expect(backend).toHaveBeenCalledWith(
+    'http://api:8001/ready',
+    expect.objectContaining({ headers: { 'x-internal-token': 'internal' }, redirect: 'error' }),
+  );
+  for (let i = 0; i < 2; i++) {
+    const result = await fetch(origin + '/api/ready');
+    expect(result.status).toBe(503);
+    expect(await result.json()).toEqual({ status: 'unavailable' });
+  }
+  expect((await fetch(origin + '/api/health')).status).toBe(200);
+});

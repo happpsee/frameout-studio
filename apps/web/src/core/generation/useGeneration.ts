@@ -1,5 +1,5 @@
 import { samePayer } from './template-billing';
-import type { ComparisonVideo } from '../storyboard/model-comparison';
+import { comparisonModels, type ComparisonVideo } from '../storyboard/model-comparison';
 import { frameLine } from '../storyboard/input-versions';
 import { isCastReference, pictureRoom, prepareCast, type CastEntry } from '../world/cast';
 import { shotVideoName, shotVideoSpot } from '../storyboard/shot-cards';
@@ -128,8 +128,8 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
   // Encoded reference images by card and source, so a plan does not re-encode them for every shot.
   const encoded = useRef(new Map<string, Promise<string>>());
   const notify = useCompletionNotice();
-  const latest = useRef({ getProject, update, toast, openSettings, teamBilling });
-  latest.current = { getProject, update, toast, openSettings, teamBilling };
+  const latest = useRef({ getProject, update, toast, openSettings, config });
+  latest.current = { getProject, update, toast, openSettings, config };
   const needSettings = (notice: string) => {
     if (latest.current.openSettings) latest.current.openSettings(notice);
     else toast(notice);
@@ -173,7 +173,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
   }, [engineOn, config.provider, config.baseUrl, config.key]);
   // Videos on their own service (万相, 可灵, Vidu) need that service's key too.
   const video = sourced(config, 'video');
-  // (A video paid from the 帧外账号 carries the sign-in, which the engine is not given.)
+  // Account sessions are restored only for matching tasks, separately from provider keys.
   const videoKey =
     ['dashscope', 'kling', 'minimax', 'vidu'].includes(video.provider) && !isAccountKey(video.key)
       ? video.key
@@ -437,12 +437,16 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
     try {
       for (const row of rows) {
         if (!current(group)) return;
-        const paid = row.find(item => isAccountKey(item.config.key));
-        if (
-          paid &&
-          (!samePayer(paid.config.teamBilling, latest.current.teamBilling) ||
-            paid.config.key !== sourced(config, 'video').key)
-        ) {
+        const active = latest.current.config;
+        const models = comparisonModels(active, [row[0].source]);
+        const changed = row.some(({ config: approved }) => {
+          const next = models.find(model => model.provider === approved.provider)?.variants[0];
+          return (
+            next?.config.key !== approved.key ||
+            (isAccountKey(approved.key) && !samePayer(approved.teamBilling, active.teamBilling))
+          );
+        });
+        if (changed) {
           toast(
             msg(
               '付款来源已变更，已停止提交后续镜头。',

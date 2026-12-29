@@ -62,6 +62,27 @@ export function createApp(
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok', service: 'frameout-api' });
   });
+  app.get('/api/ready', async (_req, res) => {
+    const api = settings.accountApi;
+    res.set('cache-control', 'no-store');
+    if (api) {
+      try {
+        const check = await fetchImpl(api.url + '/ready', {
+          headers: { 'x-internal-token': api.token },
+          signal: AbortSignal.timeout(3000),
+          redirect: 'error',
+        });
+        const body = check.ok ? await check.json() : null;
+        if (body && typeof body === 'object' && 'status' in body && body.status === 'ok') {
+          res.json({ status: 'ok' });
+          return;
+        }
+      } catch {
+        // Keep internal addresses, secrets and database errors out of public probes.
+      }
+    }
+    res.status(503).json({ status: 'unavailable' });
+  });
   app.post(
     [RELAY_PATH, RELAY_PATH + '/team'],
     express.json({ limit: settings.requestLimit }),

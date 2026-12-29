@@ -6,6 +6,7 @@
 // - After a restart, a `running` task becomes `interrupted`, unless the provider's job id was saved:
 //   then it waits for its key and polls that job. Nothing is ever resubmitted automatically.
 // - Only a queued task can be cancelled.
+import { createHmac } from 'node:crypto';
 import { queue, isAccountKey, type TeamBilling, type ProviderId } from '@frameout/shared';
 import {
   canMove,
@@ -38,14 +39,22 @@ const keyId = (provider: ProviderId, baseUrl: string) =>
 // A queued team task must never inherit a provider key or someone else's session.
 const teamKey = (billing: TeamBilling) =>
   ['team', billing.team_id, billing.user_id, billing.project_id].join(':');
-const paymentKey = (task: NewTask) =>
-  task.teamBilling ? teamKey(task.teamBilling) : keyId(task.provider, task.baseUrl);
+const sourceOf = (key: string) => (isAccountKey(key) ? 'account' : 'own');
+// The desktop may return a different key for the very same provider. Persist only a
+// task-specific verifier until submission, never the session, key or a reusable key id.
+const keyTag = (task: NewTask, key: string) =>
+  createHmac('sha256', key)
+    .update(task.id + '\n' + keyId(task.provider, task.baseUrl))
+    .digest('hex');
+const platformTask = (task: Task) =>
+  typeof (task.context as { caller?: unknown } | undefined)?.caller === 'string';
 
 export class Engine {
   /** Insertion order is queue order. */
   readonly #tasks = new Map<string, Task>();
-  /** API keys by provider and base URL. In memory only: never written to a task or to disk. */
+  /** Platform keys and team sessions. Desktop payments are bound to individual tasks. */
   readonly #keys = new Map<string, string>();
+  readonly #desktopKeys = new Map<string, string>();
   readonly #listeners = new Set<(event: EngineEvent) => void>();
   /** Running tasks from before a restart, with a provider job id, not yet polled again. */
   readonly #resumable = new Set<string>();
@@ -67,7 +76,17 @@ export class Engine {
     tasks.sort((a, b) => a.createdAt - b.createdAt);
     for (const task of tasks) {
       this.#tasks.set(task.id, task);
-      if (task.status === 'running' && task.providerJobId) this.#resumable.add(task.id);
+      // Older desktop records cannot tell us whom to charge. Never guess from a new key.
+      if (task.status === 'queued' && !task.teamBilling && !task.keyTag && !platformTask(task))
+        await this.#finish(task.id, {
+          status: 'interrupted',
+          error: {
+            code: 'UNKNOWN_PAYMENT_SOURCE',
+            message: '无法确认原任务的付款来源，未发出请求。请确认付款来源后重新生成',
+          },
+        });
+      else if (task.status === 'running' && task.kind === 'video' && task.providerJobId)
+        this.#resumable.add(task.id);
       // The app stopped mid-request. The provider may have finished and charged; never run it again.
       else if (task.status === 'running')
         await this.#finish(task.id, {
@@ -93,9 +112,30 @@ export class Engine {
 
   /** Gives the engine a key to use, or takes it away with `null`. */
   setKey(provider: ProviderId, baseUrl: string, key: string | null): void {
-    if (key) this.#keys.set(keyId(provider, baseUrl), key);
-    else this.#keys.delete(keyId(provider, baseUrl));
+    const endpoint = keyId(provider, baseUrl);
+    if (!key) this.#keys.delete(endpoint);
+    else if (!isAccountKey(key)) this.#keys.set(endpoint, key);
+    this.#supplyDesktopKey(endpoint, key);
     this.#pump();
+  }
+
+  #supplyDesktopKey(endpoint: string, key: string | null) {
+    for (const task of this.#tasks.values()) {
+      if (!task.paymentSource || keyId(task.provider, task.baseUrl) !== endpoint) continue;
+      if (!key) this.#desktopKeys.delete(task.id);
+      else if (
+        task.paymentSource === sourceOf(key) &&
+        (this.#resumable.has(task.id) ||
+          (task.status === 'queued' && task.keyTag === keyTag(task, key)))
+      )
+        this.#desktopKeys.set(task.id, key);
+    }
+  }
+
+  #keyFor(task: Task) {
+    if (task.teamBilling) return this.#keys.get(teamKey(task.teamBilling));
+    if (task.paymentSource) return this.#desktopKeys.get(task.id);
+    return this.#keys.get(keyId(task.provider, task.baseUrl));
   }
 
   restoreTeamSession(billing: TeamBilling, key: string): void {
@@ -108,10 +148,14 @@ export class Engine {
   async add(input: NewTask, key?: string): Promise<TaskView> {
     // The id is also the file name.
     if (!TASK_ID.test(input.id)) throw new EngineError('INVALID_TASK', '任务 ID 无效');
-    if (input.teamBilling) {
-      if (!key || !isAccountKey(key)) throw new EngineError('INVALID_TASK', '团队付款需要帧外账号');
-      this.#keys.set(paymentKey(input), key);
-    } else if (key) this.setKey(input.provider, input.baseUrl, key);
+    return queue(`add:${input.id}`, () => this.#add(input, key));
+  }
+
+  async #add(input: NewTask, key?: string): Promise<TaskView> {
+    const existing = this.#tasks.get(input.id);
+    if (existing) return this.#view(existing);
+    if (input.teamBilling && (!key || !isAccountKey(key)))
+      throw new EngineError('INVALID_TASK', '团队付款需要帧外账号');
     const { id, kind, provider, baseUrl, model, request, context } = input;
     const task: Task = {
       id,
@@ -120,16 +164,18 @@ export class Engine {
       baseUrl,
       model,
       ...(input.teamBilling && { teamBilling: input.teamBilling }),
+      ...(key &&
+        !input.teamBilling && { paymentSource: sourceOf(key), keyTag: keyTag(input, key) }),
       request,
       context,
       status: 'queued',
       createdAt: this.#now(),
     };
     // Saved before it can run, so a task is never lost on a restart.
-    if (!this.#tasks.has(id)) await this.#persist(task);
-    const existing = this.#tasks.get(id);
-    if (existing) return this.#view(existing);
+    await this.#persist(task);
     this.#tasks.set(id, task);
+    if (key && input.teamBilling) this.#keys.set(teamKey(input.teamBilling), key);
+    else if (key) this.#supplyDesktopKey(keyId(provider, baseUrl), key);
     this.#emit(task);
     this.#pump();
     return this.#view(this.#require(id));
@@ -158,9 +204,10 @@ export class Engine {
     // Already running and already counted below; they only waited for a key.
     for (const id of this.#resumable) {
       const task = this.#require(id);
-      const key = this.#keys.get(paymentKey(task));
+      const key = this.#keyFor(task);
       if (!key) continue;
       this.#resumable.delete(id);
+      this.#desktopKeys.delete(id);
       void this.#execution(id, key);
     }
     const running = new Map<string, number>();
@@ -168,7 +215,7 @@ export class Engine {
       if (task.status === 'running')
         running.set(groupOf(task), (running.get(groupOf(task)) ?? 0) + 1);
     for (const task of [...this.#tasks.values()]) {
-      const key = this.#keys.get(paymentKey(task));
+      const key = this.#keyFor(task);
       const count = running.get(groupOf(task)) ?? 0;
       if (task.status !== 'queued' || !key || count >= this.#limit) continue;
       running.set(groupOf(task), count + 1);
@@ -225,6 +272,8 @@ export class Engine {
     if (!canMove(task.status, status))
       throw new EngineError('INVALID_TRANSITION', `任务不能从 ${task.status} 变为 ${status}`);
     const next: Task = { ...task, ...patch, status };
+    this.#desktopKeys.delete(id);
+    delete next.keyTag;
     // A finished task no longer needs its prompt and reference images.
     if (isFinished(status)) delete next.request;
     this.#tasks.set(id, next);
@@ -245,9 +294,9 @@ export class Engine {
 
   #view(task: Task): TaskView {
     const needsKey =
-      (task.status === 'queued' || this.#resumable.has(task.id)) &&
-      !this.#keys.has(paymentKey(task));
-    return { ...task, needsKey };
+      (task.status === 'queued' || this.#resumable.has(task.id)) && !this.#keyFor(task);
+    const { keyTag: _tag, ...view } = task;
+    return { ...view, needsKey };
   }
 
   #emit(task: Task): void {
