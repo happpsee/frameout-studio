@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { isDesktop } from '../../platform';
 import type { ProjectState } from '../../types';
 import { editorText as t, type EditorMessage } from '../editor-text';
-import { flushDesktopStorage, lastStoredWrite } from './desktop-storage';
+import { flushDesktopStorage, lastStoredWrite, ProjectConflict } from './desktop-storage';
 import { usesServerStorage } from './server-storage';
 
+const CONFLICT = '保存冲突 · 当前修改未上传';
 const FAILED = '保存不可用 · 请先下载重要的图片和视频';
 
 /** Keep the debounce, explicit saves and navigation tied to the same immutable project snapshot. */
@@ -12,7 +13,7 @@ export function useWorkspaceSave(
   key: string,
   project: ProjectState,
   projectRef: { readonly current: ProjectState },
-  saveProject: (project: ProjectState) => void | Promise<void>,
+  saveProject: (project: ProjectState, current: () => boolean) => void | Promise<void>,
 ) {
   const server = usesServerStorage();
   const savedLabel = isDesktop() ? '已保存到本机' : server ? '已保存到服务器' : '已保存到此浏览器';
@@ -22,20 +23,27 @@ export function useWorkspaceSave(
     server ? { project, saved: opening === 'saved' } : null,
   );
   const [saveStatus, setSaveStatus] = useState<EditorMessage>(
-    opening === 'saved' ? savedLabel : opening === 'failed' ? FAILED : '正在保存',
+    opening === 'saved'
+      ? savedLabel
+      : opening === 'conflict'
+        ? CONFLICT
+        : opening === 'failed'
+          ? FAILED
+          : '正在保存',
   );
   useEffect(() => {
     if (typeof opening === 'string') return;
     const attempt = lastSave.current!;
     let active = true;
-    const finish = (saved: boolean) => {
+    const finish = (saved: boolean, error?: unknown) => {
       if (!active || lastSave.current !== attempt) return;
       attempt.saved = saved;
-      if (attempt.project === projectRef.current) setSaveStatus(saved ? savedLabel : FAILED);
+      if (attempt.project === projectRef.current)
+        setSaveStatus(saved ? savedLabel : error instanceof ProjectConflict ? CONFLICT : FAILED);
     };
     void opening.then(
       () => finish(true),
-      () => finish(false),
+      error => finish(false, error),
     );
     return () => {
       active = false;
@@ -51,15 +59,13 @@ export function useWorkspaceSave(
       }
       const attempt = { project, saved: false };
       lastSave.current = attempt;
-      const current = () =>
-        reason !== 'unmount' &&
-        lastSave.current === attempt &&
-        attempt.project === projectRef.current;
+      const latest = () => lastSave.current === attempt && attempt.project === projectRef.current;
+      const current = () => reason !== 'unmount' && latest();
       try {
         // Keep localStorage synchronous on pagehide; only bridge writes are asynchronous.
-        const write = saveProject(project);
+        const write = saveProject(project, latest);
         if (write) {
-          if (current()) setSaveStatus('正在保存');
+          if (current()) setSaveStatus(previous => (previous === CONFLICT ? previous : '正在保存'));
           await write;
         }
         attempt.saved = true;
@@ -70,7 +76,7 @@ export function useWorkspaceSave(
               : savedLabel,
           );
       } catch (error) {
-        if (current()) setSaveStatus(FAILED);
+        if (current()) setSaveStatus(error instanceof ProjectConflict ? CONFLICT : FAILED);
         throw error;
       }
     },
@@ -84,7 +90,7 @@ export function useWorkspaceSave(
   }, [persist, projectRef]);
   useEffect(() => {
     if (server && lastSave.current?.project === project) return;
-    setSaveStatus('正在保存');
+    setSaveStatus(previous => (previous === CONFLICT ? previous : '正在保存'));
     const timer = setTimeout(() => void persist().catch(() => {}), 300);
     return () => clearTimeout(timer);
   }, [project, persist, server]);
@@ -115,5 +121,5 @@ export function useWorkspaceSave(
     },
     [projectRef],
   );
-  return { saveStatus: t(saveStatus), flush, hydrated };
+  return { saveStatus: t(saveStatus), saveConflict: saveStatus === CONFLICT, flush, hydrated };
 }

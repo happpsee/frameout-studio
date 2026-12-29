@@ -232,6 +232,7 @@ const english = {
   此步骤的素材已随版本切换移出画布: 'This step’s asset was removed when the version changed.',
   部分素材未保存到本机: 'Some assets have not been saved locally',
   '已保存 · 部分素材仅本次可用': 'Saved · Some assets are available only in this session',
+  '保存冲突 · 当前修改未上传': 'Save conflict · Changes not uploaded',
   '保存不可用 · 请先下载重要的图片和视频': 'Unable to save. Download important images and videos.',
   正在保存: 'Saving',
   展开成片: 'Expand film',

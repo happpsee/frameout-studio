@@ -9,6 +9,7 @@ import { renderProject, type Timeline } from './render/project.ts';
 import type { Renders } from './render/renders.ts';
 import { shownRender } from './render/routes.ts';
 import { RelayError } from './relay.ts';
+import { inProjectTurn } from './project-revisions.ts';
 import { hasStoredFile, readStored, storedFile, writeStored } from './storage.ts';
 
 type Project = { title: string } & Record<string, unknown>;
@@ -83,16 +84,7 @@ async function readDocument(file: string): Promise<Record<string, unknown> | und
 
 /** A person's projects in server storage, read and written one change at a time. */
 function projectFiles(root: string, ops: Promise<ProjectOps>) {
-  // One change at a time per person, so two requests never write over each other's index.
-  const queues = new Map<number, Promise<unknown>>();
-  const inTurn = <T>(user: number, work: () => Promise<T>) => {
-    const next = (queues.get(user) ?? Promise.resolve()).then(work, work);
-    queues.set(
-      user,
-      next.catch(() => {}),
-    );
-    return next;
-  };
+  const inTurn = <T>(user: number, work: () => Promise<T>) => inProjectTurn(root, user, work);
   const read = (user: number, key: string) => readDocument(storedFile(root, user, key));
   const write = (user: number, key: string, value: unknown) =>
     writeStored(storedFile(root, user, key), JSON.stringify(value));

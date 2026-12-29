@@ -4,7 +4,8 @@
 // page, because what it shows changes with it.
 import { setServerStorage } from '../../platform';
 import { isDesktop } from '../../platform';
-import { hasFailedProjectWrites, hasPendingWrites } from './desktop-storage';
+import { queue, STORAGE_REVISION, RELATED_REVISION, relatedProjectFile } from '@frameout/shared';
+import { hasFailedProjectWrites, hasPendingWrites, ProjectConflict } from './desktop-storage';
 
 const STORAGE_PATH = '/api/storage';
 const SESSION_KEY = 'frameout-account-session';
@@ -21,29 +22,64 @@ export const serverKeepsWork = () => available;
 
 function storageFor(token: string) {
   const headers = { authorization: `Bearer ${token}` };
+  // Keep revisions inside this login only. A stale draft must never adopt the remote revision
+  // just because its write was refused: only reading the files or saving successfully advances it.
+  const revisions = new Map<string, string>();
+  const conflicts = new Set<string>();
   const signedOut = () => {
     if (connected === token) rememberServerSession(null);
   };
+  async function put(key: string, data: ArrayBuffer, peer?: string) {
+    if (conflicts.has(key)) throw new ProjectConflict('storage 409');
+    const request: Record<string, string> = {
+      ...headers,
+      'content-type': 'application/octet-stream',
+    };
+    if (peer && (data.byteLength || revisions.has(key))) {
+      request[STORAGE_REVISION] = revisions.get(key) ?? 'missing';
+      request[RELATED_REVISION] = revisions.get(peer) ?? 'missing';
+    }
+    const answer = await fetch(`${STORAGE_PATH}/${encodeURIComponent(key)}`, {
+      method: 'PUT',
+      headers: request,
+      body: data,
+    });
+    if (answer.status === 401) signedOut();
+    if (peer && answer.status === 409) {
+      conflicts.add(key);
+      conflicts.add(peer);
+      throw new ProjectConflict('storage 409');
+    }
+    if (!answer.ok) throw new Error(`storage ${answer.status}`);
+    const revision = answer.headers.get(STORAGE_REVISION);
+    if (peer && revision) revisions.set(key, revision);
+  }
+  async function readForCache(key: string, signal?: AbortSignal) {
+    const answer = await fetch(`${STORAGE_PATH}/${encodeURIComponent(key)}`, {
+      headers,
+      cache: 'no-store',
+      signal,
+    });
+    if (answer.status === 401) signedOut();
+    if (!answer.ok && answer.status !== 404) throw new Error(`storage ${answer.status}`);
+    const revision = answer.headers.get(STORAGE_REVISION);
+    return {
+      bytes: answer.status === 404 ? null : await answer.arrayBuffer(),
+      accept() {
+        if (revision && relatedProjectFile(key)) revisions.set(key, revision);
+      },
+    };
+  }
   return {
+    readForCache,
     async read(key: string, signal?: AbortSignal) {
-      const answer = await fetch(`${STORAGE_PATH}/${encodeURIComponent(key)}`, {
-        headers,
-        cache: 'no-store',
-        signal,
-      });
-      if (answer.status === 404) return null;
-      if (answer.status === 401) signedOut();
-      if (!answer.ok) throw new Error(`storage ${answer.status}`);
-      return answer.arrayBuffer();
+      return (await readForCache(key, signal)).bytes;
     },
-    async write(key: string, data: ArrayBuffer) {
-      const answer = await fetch(`${STORAGE_PATH}/${encodeURIComponent(key)}`, {
-        method: 'PUT',
-        headers: { ...headers, 'content-type': 'application/octet-stream' },
-        body: data,
-      });
-      if (answer.status === 401) signedOut();
-      if (!answer.ok) throw new Error(`storage ${answer.status}`);
+    write(key: string, data: ArrayBuffer) {
+      const peer = relatedProjectFile(key);
+      if (!peer) return put(key, data);
+      // Serialize the two paired PUTs so each sees the latest successful response of its sibling.
+      return queue('project-save:' + (key < peer ? key : peer), () => put(key, data, peer));
     },
   };
 }

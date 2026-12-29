@@ -145,3 +145,87 @@ it('retries discovery instead of opening browser projects after a server outage'
   await connectServerStorage();
   expect(serverSession()).toBe('saved');
 });
+
+it('only advances a project revision with the body actually accepted by the workspace', async () => {
+  const { loadDesktopKeys } = await import('./desktop-storage');
+  let calls = 0;
+  let finishPending!: (response: Response) => void;
+  const pending = new Promise<Response>(resolve => {
+    finishPending = resolve;
+  });
+  const key = 'frameout-project-parallel';
+  const item = (version: string) =>
+    new Response(version, { headers: { 'x-frameout-revision': version } });
+  let last: Headers | undefined;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, opts?: RequestInit) => {
+      if (url === '/api/storage') return Response.json({ enabled: true });
+      if (opts?.method === 'PUT') {
+        last = new Headers(opts.headers);
+        return new Response(null, { status: 409, headers: { 'x-frameout-revision': 'newer' } });
+      }
+      if (url.endsWith('/' + key)) return ++calls === 1 ? item('first') : pending;
+      return new Response(null, { status: 404 });
+    }),
+  );
+  localStorage.setItem('frameout-account-session', 'a');
+  await connectServerStorage();
+  await loadDesktopStorage();
+  const one = loadDesktopKeys([key]);
+  const two = loadDesktopKeys([key]);
+  await one;
+  finishPending(item('newer'));
+  await two;
+  expect(readStoredValue(key)).toBe('first');
+  await expect(writeStoredValue(key, 'edit')).rejects.toThrow('409');
+  expect(last?.get('x-frameout-revision')).toBe('first');
+  await expect(writeStoredValue(key, 'edit again')).rejects.toThrow('409');
+  expect(last?.get('x-frameout-revision')).toBe('first');
+});
+
+it('uses the latest pair of accepted revisions and never falls back over a version conflict', async () => {
+  const key = 'frameout-project-pair';
+  const peer = 'frameout-checkpoints-pair';
+  const { loadDesktopKeys } = await import('./desktop-storage');
+  const writes: string[][] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/storage') return Response.json({ enabled: true });
+      const k = url.split('/').at(-1)!;
+      if (init?.method === 'PUT') {
+        const headers = new Headers(init.headers);
+        writes.push([
+          k,
+          headers.get('x-frameout-revision')!,
+          headers.get('x-frameout-related-revision')!,
+        ]);
+        if (writes.length === 3) return new Response(null, { status: 409 });
+        return new Response(null, {
+          status: 204,
+          headers: { 'x-frameout-revision': 'new' + writes.length },
+        });
+      }
+      if (k !== key && k !== peer) return new Response(null, { status: 404 });
+      return new Response('data', {
+        headers: { 'x-frameout-revision': k === key ? 'main' : 'versions' },
+      });
+    }),
+  );
+  localStorage.setItem('frameout-account-session', 'a');
+  await connectServerStorage();
+  await loadDesktopStorage();
+  await loadDesktopKeys([key, peer]);
+  await writeStoredValue(peer, 'v1');
+  await writeStoredValue(key, 'm1');
+  const failed = writeStoredValue(peer, 'v2')!;
+  const inline = vi.fn(() => 'inline');
+  await expect(writeStoredValue(key, 'm2', failed, inline)).rejects.toThrow('409');
+  expect(inline).not.toHaveBeenCalled();
+  expect(writes).toEqual([
+    [peer, 'versions', 'main'],
+    [key, 'main', 'new1'],
+    [peer, 'new1', 'new2'],
+  ]);
+});

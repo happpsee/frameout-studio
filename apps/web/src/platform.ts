@@ -16,6 +16,8 @@ export const isDesktop = (): boolean => desktopBridge() !== undefined;
 // Server reads are cancellable. Desktop reads only accept the key.
 type Storage = Omit<DesktopBridge['storage'], 'read'> & {
   read(key: string, signal?: AbortSignal): Promise<ArrayBuffer | null>;
+  // Commit a revision only if this response actually won the race to populate the cache.
+  readForCache?(key: string): Promise<{ bytes: ArrayBuffer | null; accept: () => void }>;
 };
 let serverStorage: Storage | undefined;
 /** A self-hosted server that keeps the signed-in person's work; see core/project/server-storage. */
