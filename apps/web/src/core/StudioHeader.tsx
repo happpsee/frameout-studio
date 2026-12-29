@@ -142,6 +142,7 @@ export default function StudioHeader({
         <button
           type="button"
           className="fo-text-button fo-fine-cut-button"
+          aria-label={msg('精剪', 'Fine cut')}
           title={msg(
             '在火山引擎剪辑器里精剪：花字、转场、滤镜、特效',
             'Cut the film in the Volcengine editor: titles, transitions, filters, effects',
