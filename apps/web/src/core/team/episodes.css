@@ -1,0 +1,186 @@
+.fo-cut {
+  min-width: 0;
+  width: 100%;
+  max-width: 1200px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  font-size: var(--fo-t-sm);
+}
+.fo-cut,
+.fo-cut-detail,
+.fo-cut-review,
+.fo-cut-delivery {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.fo-cut-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.fo-cut input:not([type='checkbox']),
+.fo-cut textarea,
+.fo-cut select,
+.fo-cut button,
+.fo-cut-tabs button {
+  font: inherit;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--fo-text-1);
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-m);
+  background: var(--fo-field);
+  padding: 8px 11px;
+}
+.fo-cut select {
+  max-width: min(290px, 100%);
+}
+.fo-cut button,
+.fo-cut-tabs button {
+  cursor: pointer;
+  background: var(--fo-hover);
+}
+.fo-cut button:hover,
+.fo-cut-tabs button[aria-pressed='true'],
+.fo-cut .fo-cut-list button[aria-pressed='true'] {
+  border-color: var(--fo-accent-muted);
+  background: var(--fo-selected);
+}
+.fo-cut button.is-primary {
+  background: var(--fo-lime);
+  color: var(--fo-on-lime);
+}
+.fo-cut button:disabled,
+.fo-cut:disabled button {
+  cursor: default;
+  opacity: 0.52;
+}
+.fo-cut-top > span {
+  margin-right: auto;
+  color: var(--fo-text-3);
+}
+.fo-cut-assign,
+.fo-cut-delivery {
+  padding: 14px;
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-l);
+  background: var(--fo-raised);
+}
+.fo-cut-assign input[type='number'] {
+  width: 82px;
+}
+.fo-cut-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 30%) minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+.fo-cut-list {
+  max-height: 65vh;
+  overflow-y: auto;
+}
+.fo-cut .fo-cut-list button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  text-align: left;
+  align-items: center;
+  width: 100%;
+  padding: 13px 10px;
+  margin-bottom: 4px;
+  background: transparent;
+  border-color: transparent;
+}
+.fo-cut-list button > span:first-child,
+.fo-cut time,
+.fo-cut-notes button {
+  font-variant-numeric: tabular-nums;
+  color: var(--fo-text-4);
+}
+.fo-cut-list button > span:nth-child(2) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fo-cut-list strong,
+.fo-cut-notes strong {
+  color: var(--fo-warn);
+  margin-left: 4px;
+}
+.fo-cut b {
+  font-size: var(--fo-t-xs);
+  color: var(--fo-text-4);
+  font-weight: 500;
+  margin-left: 6px;
+}
+.fo-cut b[data-state='redo'] {
+  color: var(--fo-danger);
+}
+.fo-cut b[data-state='submitted'] {
+  color: var(--fo-warn);
+}
+.fo-cut b[data-state='approved'] {
+  color: var(--fo-success, var(--fo-text-1));
+}
+.fo-cut h2,
+.fo-cut p {
+  margin: 0;
+  font-size: var(--fo-t-sm);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.fo-cut p {
+  color: var(--fo-text-4);
+}
+.fo-cut video {
+  display: block;
+  width: 100%;
+  max-height: 38vh;
+  aspect-ratio: 16/9;
+  border-radius: var(--fo-radius-m);
+  background: var(--fo-media-black);
+}
+.fo-cut-delivery button {
+  align-self: flex-start;
+}
+.fo-cut textarea {
+  width: 100%;
+  resize: vertical;
+  margin-bottom: 6px;
+}
+.fo-cut-opinion select {
+  margin-right: auto;
+}
+.fo-cut-notes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fo-cut-notes li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 0;
+  border-top: 1px solid var(--fo-line);
+  overflow-wrap: anywhere;
+}
+.fo-cut-notes li > span > span {
+  display: block;
+  margin-top: 5px;
+  color: var(--fo-text-3);
+  white-space: pre-wrap;
+}
+.fo-cut-notes button {
+  flex: none;
+}
+@media (max-width: 1000px) {
+  .fo-cut-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fo-cut-list {
+    max-height: 180px;
+  }
+}

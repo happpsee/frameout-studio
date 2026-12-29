@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from .api_tokens import ApiTokens, api_token_routes, is_api_token
+from .episode_routes import episode_routes
 from .library_routes import library_routes
 from .oidc import Oidc, oidc_from_env, oidc_routes
 from .orders import Orders
@@ -23,6 +24,7 @@ from .payments import Channel, channels_from_env
 from .share_routes import share_routes
 from .shares import Shares
 from .store import Store, StoreError, User
+from .team_episodes import Episodes
 from .team_library import TeamLibrary
 from .team_routes import team_routes
 from .teams import Teams
@@ -129,6 +131,9 @@ def create_app(
     teams = Teams(store.session)
     app.include_router(team_routes(teams, signed_in), dependencies=[Internal])
     media = media_dir or Path(os.environ.get("FRAMEOUT_MEDIA_DIR", "./team-media"))
+    app.include_router(
+        episode_routes(Episodes(store.session), media, signed_in), dependencies=[Internal]
+    )
     app.include_router(
         library_routes(TeamLibrary(store.session, media), signed_in), dependencies=[Internal]
     )

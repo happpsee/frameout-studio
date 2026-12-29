@@ -5,6 +5,7 @@
 // FRAMEOUT cloud (cloudUrl). In the cloud it has both: it asks the account backend (FastAPI) who is
 // signed in, holds the call's estimated cost, calls the provider with FRAMEOUT's own key, then
 // settles the hold when the call succeeds and voids it when it fails.
+import { episodeMedia } from './episode-media.ts';
 import express, { type Router } from 'express';
 import {
   imagePrice,
@@ -160,6 +161,7 @@ function mediaRoute(settings: Settings, fetchImpl: FetchImpl): express.RequestHa
 export function accountRoutes(settings: Settings, fetchImpl: FetchImpl): Router {
   const router = express.Router();
   router.post('/shares', (req, res) => forwardUpload(req, res, settings, fetchImpl, '/shares'));
+  router.use(episodeMedia(settings, fetchImpl));
   const media = mediaRoute(settings, fetchImpl);
   router.get('/teams/:team/media/:hash', media);
   router.put('/teams/:team/media/:hash', express.raw({ type: 'image/*', limit: '20mb' }), media);
