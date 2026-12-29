@@ -89,8 +89,6 @@ export async function privateFile(card: Card) {
       : null;
   if (!clip || !clip.size || !clip.type.startsWith('video/'))
     throw new Error(msg('请先把视频导入画布', 'Import the video onto your canvas first.'));
-  if (clip.size > 100 * 1024 * 1024)
-    throw new Error(msg('请交付 100 MB 内的视频', 'Choose a video up to 100 MB.'));
   return clip;
 }
 export function deliver(path: string, shot: Slot, clip: Blob, durationMs: number) {
