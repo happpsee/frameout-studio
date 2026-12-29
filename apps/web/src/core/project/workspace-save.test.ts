@@ -94,6 +94,7 @@ it.each(['success', 'failure'])(
       });
       expect(editor.result.current.saveStatus).toContain('保存不可用');
       await act(async () => editor.result.current.flush());
+      expect(editor.result.current.saveStatus).toBe('已保存到本机');
     }
     expect(saved(keys.checkpoints)[0].name).toBe('first');
     expect(saved().checkpoints).toBeUndefined();
