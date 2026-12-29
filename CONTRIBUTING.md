@@ -6,7 +6,7 @@
 
 - 带 [`good first issue`](https://github.com/happpsee/frameout-studio/labels/good%20first%20issue) 标签的 Issue 范围小、说明全，适合上手。
 - 想做较大的改动（新供应商、新面板、架构调整），请先开 Issue 说明想法，避免做完了方向不合适。
-- 前端代码地图在 `apps/web/src/README.md`，从 `core/` 读起。
+- 按操作查找源码和测试可先看[全栈代码地图](CODE-MAP.md)。前端细节见[工作台目录](apps/web/src/README.md)。
 
 ## 本地开发
 

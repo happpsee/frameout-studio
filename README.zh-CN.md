@@ -1,6 +1,6 @@
 # 帧外 FRAMEOUT
 
-[English](README.md) · 简体中文
+[English](README.md) · 简体中文 · [按功能查源码](CODE-MAP.md)
 
 [![check](https://github.com/happpsee/frameout-studio/actions/workflows/check.yml/badge.svg)](https://github.com/happpsee/frameout-studio/actions/workflows/check.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md) [![DeepWiki 中文代码地图](https://img.shields.io/badge/DeepWiki-CodeMap-2563EB.svg)](https://deepwiki.com/search/7fa6f61b-6f7b-41a3-b163-650515a04f11)
 
@@ -8,7 +8,9 @@
 
 帧外是一个本地优先的 AI 视频创作画布。用你自己的 API Key 生成图片和视频镜头，在无限画布上摆开比较，排成一条片子，在本机导出 MP4。
 
-项目和素材保存在你自己的浏览器或电脑里。没有账号，没有云端，生成费用由你直接付给供应商。
+默认无需账号，项目和素材保存在当前浏览器或桌面应用里。使用自己的 Key 生成时，提示词和所选参考素材会发送给服务商，费用由服务商收取。
+
+[自托管部署](deploy/README.md)可启用账号、团队协作和远程 MCP。启用服务端存储后，登录网页版会切换到服务器项目，已有浏览器项目可手动复制过去。桌面版仍使用本机项目。使用账号或团队余额前，请先确认本次生成的付款来源。
 
 可以在浏览器中使用，也可以在 macOS 或 Windows 上运行桌面版。两个版本都支持简体中文和英文。首次打开时，应用会按系统语言偏好选择界面语言，没有匹配项时使用英文。点击顶部的语言按钮可以切换，应用会在本机记住你的选择。
 
@@ -51,19 +53,19 @@ _导出前，可以连续预览镜头，也可以拖动进度条查看某个瞬�
 
 ## 现状
 
-项目还很早期，由一个人开发。下面是各部分的真实状态。
+下面列出主要功能的使用条件和验证范围。
 
 | 部分                       | 状态                                                                                                     |
 | -------------------------- | -------------------------------------------------------------------------------------------------------- |
 | 画布、生成、成片导出       | 可用。自动化测试用的是模拟的供应商响应                                                                   |
 | macOS 桌面版               | 可用，需要自己构建。应用只做了本机临时签名，没有经过 Apple 公证，拷到别的 Mac 上会被系统拦截             |
 | 桌面版的生成任务           | 交给本机的任务引擎执行：切换页面或关掉窗口不会中断，结果在下次打开项目时放回画布。退出应用后任务不会继续 |
-| Agent 插件                 | 实验中（0.1.0），仅桌面版                                                                                |
+| Agent 插件                 | 本机插件可操作桌面应用，也可配置[远程 MCP](deploy/README.md#远程-mcp-服务) 操作服务器项目                                                                                |
 | 自定义兼容服务             | 实验中。能不能用取决于对方的接口和跨域设置                                                               |
 | 公网部署（Docker + Caddy） | 配置已经写好，还没有在真实服务器上验证过                                                                 |
 | Windows 桌面版             | 支持本机构建便携应用。Windows x64 构建及启动由 GitHub Actions 验证                                       |
 | Linux 桌面版               | 尚未支持                                                                                                 |
-| 账号、云端同步、多人协作   | 还没做。`apps/api`（FastAPI）目前只有一个健康检查接口                                                    |
+| 账号、服务端存储、团队协作 | 自托管可启用邮箱和企业登录、服务器项目、团队资产、分集交付与审片                                                    |
 
 导出成片需要浏览器支持 WebCodecs，请用最新版的 Chrome 或 Edge，或者用桌面版。
 
@@ -173,7 +175,7 @@ claude plugin marketplace add ./
 claude plugin install frameout@frameout-local
 ```
 
-提供 12 个工具：
+下表列出常用的桌面工具。配置引擎 API 后还可以使用对应的服务器工具。
 
 | 工具                                            | 用途                                                                             |
 | ----------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -189,7 +191,7 @@ claude plugin install frameout@frameout-local
 
 ## 代码结构
 
-全 TypeScript 的 pnpm + Turborepo monorepo。
+[全栈代码地图](CODE-MAP.md)按实际操作链接到源码和测试。项目使用 pnpm 与 Turborepo 组织 TypeScript 包，FastAPI 账号服务使用 Python 和 uv。
 
 ```text
 apps/
@@ -197,7 +199,7 @@ apps/
   server/     Express 后端：前端页面、/api/ai 转发、任务引擎、Agent 通道
   desktop/    Electron 桌面端：窗口、本机存储、钥匙串
   mcp/        给 Claude Code 用的 MCP 服务，构建后放进 plugins/frameout
-  api/        FastAPI 骨架，目前只有健康检查
+  api/        FastAPI 账号服务，负责登录、令牌、团队、钱包和分享
 packages/
   shared/     供应商客户端、请求格式、桌面端和页面之间的约定
 plugins/
@@ -205,16 +207,21 @@ plugins/
 deploy/       Docker + Caddy 部署文件
 ```
 
-后端的接口：
+主要接口由 [Express 服务](apps/server/src/app.ts) 按运行配置启用。
 
 | 接口              | 用途                                                                        |
 | ----------------- | --------------------------------------------------------------------------- |
 | `GET /api/health` | 健康检查                                                                    |
-| `POST /api/ai`    | 把图片和视频请求转发到 OpenAI、火山方舟的官方地址。不跟随重定向，不自动重试 |
+| `GET /api/ready` | 就绪检查，启用内网账号服务时也检查该服务 |
+| `POST /api/ai` | 按供应商和付款来源转发生成及查询请求 |
+| `/api/account` | 账号、团队和令牌管理 |
+| `/api/storage` | 自托管网页版登录后的项目与素材存储 |
+| `/api/v1` | 引擎 API，按调用方和令牌权限开放 |
+| `/api/mcp` | 自托管远程 MCP，使用个人 API 令牌 |
 | `/api/tasks`      | 任务引擎：提交、查询、取消、事件流。仅桌面版开启                            |
 | `/api/agent`      | Agent 通道。仅桌面版开启，需要应用每次启动时生成的令牌                      |
 
-接口只接受来自本站页面的请求。请求体默认上限 16 MiB，图片请求最长等 300 秒，其他请求 90 秒。
+页面请求会校验来源。外部系统接入请使用[引擎 API 或远程 MCP](deploy/README.md)，并按接口要求提供令牌。
 
 ## 检查
 
