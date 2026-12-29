@@ -20,12 +20,13 @@ export interface TeamMember {
 }
 export interface TeamDetail extends MyTeam {
   members: TeamMember[];
-  /** Emails not registered yet: they join when they sign up. */
+  mailInvites?: boolean;
   invites: { id: number; email: string }[];
 }
 
 type RawTeam = { id: string; name: string; role: string; can_publish: boolean };
 type RawDetail = RawTeam & {
+  mail_invites?: boolean;
   members: { user_id: number; email: string; role: string; can_publish: boolean }[];
   invites: { id: number; email: string }[];
 };
@@ -42,6 +43,7 @@ const detail = (raw: RawDetail): TeamDetail => ({
     canPublish: member.can_publish,
   })),
   invites: raw.invites,
+  mailInvites: raw.mail_invites,
 });
 
 let teams: MyTeam[] = [];

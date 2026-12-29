@@ -14,6 +14,8 @@ import {
   type ExportPhase,
   type FilmExportInput,
 } from './useFilmExport';
+import ShareFilm from './ShareFilm';
+import type { Card } from '../../types';
 import ReviewPackage from './ReviewPackage';
 import Icon from '../../ui/Icon';
 import Select from '../../ui/Select';
@@ -109,9 +111,11 @@ export default function ExportDialog({
   sounds,
   title,
   skipped,
+  cards = [],
   onClose,
 }: FilmExportInput & {
   skipped: number;
+  cards?: Card[];
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -174,6 +178,9 @@ export default function ExportDialog({
       <ExportStatus phase={phase} />
       {phase.kind === 'done' && shots.every(shot => shot.shotId) && (
         <ReviewPackage blob={phase.blob} shots={shots} title={title} />
+      )}
+      {phase.kind === 'done' && (
+        <ShareFilm blob={phase.blob} shots={shots} cards={cards} title={title} />
       )}
       {supported && hasVideo && !exportAudioSupported() && (
         <p className="fo-export-status">{t('这个浏览器不能处理声音，导出的成片会没有声音。')}</p>

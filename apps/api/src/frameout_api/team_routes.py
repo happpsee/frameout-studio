@@ -7,7 +7,8 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from .store import User
+from .api_tokens import is_api_token
+from .store import StoreError, User
 from .teams import Teams, TeamView
 
 
@@ -17,6 +18,10 @@ class TeamIn(BaseModel):
 
 class InviteIn(BaseModel):
     email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", max_length=254)
+
+
+class AcceptIn(BaseModel):
+    token: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
 
 
 class PublishIn(BaseModel):
@@ -45,6 +50,7 @@ class InviteOut(BaseModel):
 class TeamDetail(TeamOut):
     members: list[MemberOut]
     invites: list[InviteOut]
+    mail_invites: bool
 
 
 class TeamList(BaseModel):
@@ -58,6 +64,7 @@ def detail(view: TeamView) -> TeamDetail:
         role=view.role,
         can_publish=view.can_publish,
         members=[MemberOut(**vars(member)) for member in view.members],
+        mail_invites=view.mail_invites,
         invites=[InviteOut(id=id, email=email) for id, email in view.invites],
     )
 
@@ -78,6 +85,12 @@ def team_routes(teams: Teams, signed_in: Callable[..., Any]) -> APIRouter:
     @router.post("", status_code=201)
     def create(body: TeamIn, me: Me) -> TeamDetail:
         return detail(teams.view(teams.create(me[0].id, body.name), me[0].id))
+
+    @router.post("/invitations/accept")
+    def accept(body: AcceptIn, me: Me) -> TeamDetail:
+        if is_api_token(me[1]):
+            raise StoreError(403, "NEEDS_SIGN_IN", "请先登录再接受邀请")
+        return detail(teams.view(teams.accept(me[0], body.token), me[0].id))
 
     @router.get("/{team_id}")
     def show(team_id: str, me: Me) -> TeamDetail:

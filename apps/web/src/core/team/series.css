@@ -1,0 +1,75 @@
+.fo-cut-tabs button strong {
+  margin-left: 8px;
+  padding: 2px 6px;
+  border-radius: 12px;
+  color: var(--fo-ink);
+  background: var(--fo-warn);
+}
+.fo-series,
+.fo-inbox {
+  max-width: 900px;
+}
+.fo-series table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fo-t-sm);
+}
+.fo-series th,
+.fo-series td {
+  border-bottom: 1px solid var(--fo-line);
+  padding: 13px 8px;
+  font-weight: 400;
+  text-align: center;
+}
+.fo-series th:first-child {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.fo-series thead,
+.fo-series th span,
+.fo-inbox time {
+  font-size: var(--fo-t-xs);
+  color: var(--fo-text-4);
+}
+.fo-series input[type='checkbox'] {
+  cursor: pointer;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--fo-accent);
+}
+.fo-series input:disabled {
+  cursor: default;
+}
+.fo-inbox ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.fo-inbox li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 16px;
+  border-bottom: 1px solid var(--fo-line);
+}
+.fo-inbox li > div {
+  flex: 1;
+  min-width: 190px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.fo-inbox li.is-new {
+  background: var(--fo-raised);
+}
+.fo-inbox li.is-new strong::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 8px;
+  background: var(--fo-warn);
+}

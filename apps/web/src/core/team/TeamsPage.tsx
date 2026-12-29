@@ -1,7 +1,8 @@
 // 团队: make a team, invite people by email, see who is in it and who may publish to its asset
-// library. A team shares assets only; each member's projects and canvases stay their own.
+// library. A team shares published assets and delivered shots. each member's projects and canvases stay their own.
 import { type FormEvent, useEffect, useState, useSyncExternalStore } from 'react';
 import { msg } from '../../i18n';
+import TeamWorkspace from './TeamWorkspace';
 import Icon from '../../ui/Icon';
 import { SignIn } from '../../shell/settings/AccountSection';
 import { accountSnapshot, subscribeAccount } from '../../shell/settings/account';
@@ -100,7 +101,11 @@ function Members({ team, onChange }: { team: TeamDetail; onChange: (team: TeamDe
         {team.invites.map(invite => (
           <li key={`invite-${invite.id}`} className="is-pending">
             <span>{invite.email}</span>
-            <span className="fo-team-role">{msg('等对方注册', 'Not signed up yet')}</span>
+            <span className="fo-team-role">
+              {team.mailInvites
+                ? msg('等待确认', 'Pending confirmation')
+                : msg('等对方注册', 'Not signed up yet')}
+            </span>
             <span />
             {team.owner ? (
               <button
@@ -125,14 +130,18 @@ function Members({ team, onChange }: { team: TeamDetail; onChange: (team: TeamDe
 function Invite({ team, onInvited }: { team: TeamDetail; onInvited: (team: TeamDetail) => void }) {
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
-  const ready = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim());
+  const [sending, setSending] = useState(false);
+  const ready = !sending && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim());
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!ready) return;
-    inviteToTeam(team.id, email.trim()).then(
-      next => (setEmail(''), setError(''), onInvited(next)),
-      e => setError(failed(e)),
-    );
+    setSending(true);
+    inviteToTeam(team.id, email.trim())
+      .then(
+        next => (setEmail(''), setError(''), onInvited(next)),
+        e => setError(failed(e)),
+      )
+      .finally(() => setSending(false));
   };
   return (
     <form className="fo-team-invite" onSubmit={submit}>
@@ -144,13 +153,18 @@ function Invite({ team, onInvited }: { team: TeamDetail; onInvited: (team: TeamD
         onChange={event => setEmail(event.target.value)}
       />
       <button type="submit" className="fo-primary-button" disabled={!ready}>
-        {msg('邀请', 'Invite')}
+        {sending ? msg('处理中…', 'Working…') : msg('邀请', 'Invite')}
       </button>
       <small>
-        {msg(
-          '已注册帧外账号的邮箱直接加入；还没注册的，用这个邮箱注册后自动加入。',
-          'A registered email joins at once; anyone else joins when they sign up with it.',
-        )}
+        {team.mailInvites
+          ? msg(
+              '邀请链接将发到这个邮箱，7 天内有效。再次邀请会使原链接失效。',
+              'An invitation will be sent to this email. Links expire in 7 days or when replaced.',
+            )
+          : msg(
+              '已注册帧外账号的邮箱直接加入；还没注册的，用这个邮箱注册后自动加入。',
+              'A registered email joins at once; anyone else joins when they sign up with it.',
+            )}
       </small>
       {error && <small role="alert">{error}</small>}
     </form>
@@ -261,16 +275,16 @@ export default function TeamsPage() {
           <h1>{chosen.name}</h1>
           <p className="is-faint">
             {msg(
-              '成员共用这个团队的资产库；每个人的项目和画布只属于自己。“能发布”的成员可以往资产库发新版本。',
-              'Members share this team’s asset library; projects and canvases stay their own. Members who can publish add new versions to the library.',
+              '团队共享资产库和主动交付的镜头。个人项目和画布保持私有。“能发布”的成员可发布资产新版本。',
+              'Teams share published assets and delivered shots. Projects and canvases stay private. Publishers can add asset versions.',
             )}
           </p>
           {error && <small role="alert">{error}</small>}
           {team?.id === chosen.id && (
-            <>
+            <TeamWorkspace key={team.id} team={team}>
               <Members team={team} onChange={setTeam} />
               <Leave team={team} onLeft={() => setTeamId(undefined)} />
-            </>
+            </TeamWorkspace>
           )}
         </section>
       )}

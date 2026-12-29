@@ -1,0 +1,146 @@
+"""Owner-managed film links. Only an explicit export and selected stills enter a share."""
+
+from __future__ import annotations
+
+import logging
+import secrets
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import BinaryIO
+
+from sqlalchemy import JSON, ForeignKey, String, select
+from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
+from starlette.datastructures import FormData, UploadFile
+
+from .store import Base, StoreError
+from .video_store import VideoStore
+
+MAX_UPLOAD = 300 * 1024 * 1024
+MAX_FILM = 250 * 1024 * 1024
+MAX_STILL = 2 * 1024 * 1024
+MAX_BOARDS = 12
+MAX_CHARACTERS = 8
+
+
+class FilmShare(Base):
+    __tablename__ = "film_shares"
+    token: Mapped[str] = mapped_column(String(32), primary_key=True)
+    owner: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    folder: Mapped[str] = mapped_column(String(32))
+    title: Mapped[str] = mapped_column(String(100))
+    description: Mapped[str] = mapped_column(String(1000))
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+    # Part zero is always the film, followed by JPEG boards, then JPEG characters.
+    sizes: Mapped[list[int]] = mapped_column(JSON)
+    boards: Mapped[int]
+    revoked: Mapped[bool] = mapped_column(default=False)
+
+
+@dataclass
+class Submission:
+    title: str
+    description: str
+    files: list[BinaryIO]
+    sizes: list[int]
+    boards: int
+
+
+def submission(form: FormData) -> Submission:
+    title, description = form.get("title"), form.get("description", "")
+    if not isinstance(title, str) or not title.strip() or len(title) > 100:
+        raise StoreError(400, "BAD_TITLE", "请输入 1 到 100 字的标题")
+    if not isinstance(description, str) or len(description) > 1000:
+        raise StoreError(400, "BAD_DESCRIPTION", "简介不能超过 1000 字")
+    films = form.getlist("film")
+    boards = form.getlist("board")
+    characters = form.getlist("character")
+    if len(films) != 1 or len(boards) > MAX_BOARDS or len(characters) > MAX_CHARACTERS:
+        raise StoreError(400, "BAD_PARTS", "需一部成片，最多 12 张分镜图和 8 张角色图")
+    files: list[BinaryIO] = []
+    sizes: list[int] = []
+    for i, item in enumerate(films + boards + characters):
+        if not isinstance(item, UploadFile) or not item.size:
+            raise StoreError(400, "BAD_FILE", "分享文件为空")
+        if item.size > (MAX_STILL if i else MAX_FILM):
+            raise StoreError(413, "SHARE_TOO_LARGE", "成片最多 250 MiB，每张图最多 2 MiB")
+        signature = item.file.read(12)
+        item.file.seek(0)
+        if i == 0 and (item.content_type != "video/mp4" or signature[4:8] != b"ftyp"):
+            raise StoreError(400, "BAD_FILM", "请选择 MP4 成片")
+        if i and (item.content_type != "image/jpeg" or not signature.startswith(b"\xff\xd8\xff")):
+            raise StoreError(400, "BAD_PICTURE", "分镜和角色图需为 JPEG")
+        files.append(item.file)
+        sizes.append(item.size)
+    return Submission(title.strip(), description.strip(), files, sizes, len(boards))
+
+
+def missing() -> StoreError:
+    return StoreError(404, "NO_SHARE", "分享已撤回或链接无效")
+
+
+class Shares:
+    def __init__(self, session: sessionmaker[Session], storage: VideoStore) -> None:
+        self.session = session
+        self.storage = storage
+
+    def _clean(self, folder: str, count: int) -> None:
+        for index in range(count):
+            try:
+                self.storage.delete(f"{folder}/{index}")
+            except StoreError:
+                # Revocation is already durable. Log only the object key, never the link.
+                logging.getLogger(__name__).warning("分享文件清理失败 %s/%d", folder, index)
+
+    def create(self, owner: int, form: FormData) -> FilmShare:
+        data = submission(form)
+        folder = secrets.token_hex(16)
+        share = FilmShare(
+            token=secrets.token_urlsafe(24),
+            folder=folder,
+            owner=owner,
+            title=data.title,
+            description=data.description,
+            sizes=data.sizes,
+            boards=data.boards,
+        )
+        uploaded = 0
+        try:
+            for i, file in enumerate(data.files):
+                self.storage.put(f"{folder}/{i}", file, "image/jpeg" if i else "video/mp4")
+                uploaded += 1
+            with self.session.begin() as db:
+                db.add(share)
+                db.flush()
+                db.expunge(share)
+        except Exception:
+            self._clean(folder, uploaded)
+            raise
+        return share
+
+    def mine(self, owner: int) -> list[FilmShare]:
+        with self.session() as db:
+            return list(
+                db.scalars(
+                    select(FilmShare)
+                    .where(FilmShare.owner == owner, FilmShare.revoked.is_(False))
+                    .order_by(FilmShare.created_at.desc())
+                )
+            )
+
+    def shared(self, token: str) -> FilmShare:
+        with self.session() as db:
+            share = db.get(FilmShare, token)
+            if not share or share.revoked:
+                raise missing()
+            return share
+
+    def revoke(self, owner: int, token: str) -> Callable[[], None]:
+        with self.session.begin() as db:
+            share = db.get(FilmShare, token)
+            if not share or share.owner != owner:
+                raise missing()
+            folder, count = share.folder, len(share.sizes)
+            share.revoked = True
+        # The database blocks future requests even if object storage is temporarily unavailable.
+        return lambda: self._clean(folder, count)
