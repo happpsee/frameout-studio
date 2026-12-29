@@ -1,7 +1,7 @@
 import { msg } from '../../i18n';
 import { editorText as t } from '../editor-text';
 import { MAX_MEDIA_BYTES } from '@frameout/shared';
-import { storageBridge } from '../../platform';
+import { isDesktop, storageBridge } from '../../platform';
 import { randomId } from './random-id';
 
 export class DesktopMediaTooLargeError extends Error {
@@ -56,10 +56,11 @@ export async function putMedia(blob: Blob): Promise<string> {
   });
   return id;
 }
-export async function getMedia(id: string): Promise<Blob | null> {
+export async function getMedia(id: string, signal?: AbortSignal): Promise<Blob | null> {
   const storage = storageBridge();
   if (storage) {
-    const data = await storage.read(id);
+    const data = signal && !isDesktop() ? await storage.read(id, signal) : await storage.read(id);
+    signal?.throwIfAborted();
     if (!data) return null;
     if (!data.byteLength) throw new Error(t('本地素材文件不完整'));
     const headerLength = 1 + new Uint8Array(data, 0, 1)[0];

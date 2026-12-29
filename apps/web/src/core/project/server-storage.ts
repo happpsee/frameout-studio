@@ -24,10 +24,11 @@ function storageFor(token: string) {
     location.reload();
   };
   return {
-    async read(key: string) {
+    async read(key: string, signal?: AbortSignal) {
       const answer = await fetch(`${STORAGE_PATH}/${encodeURIComponent(key)}`, {
         headers,
         cache: 'no-store',
+        signal,
       });
       if (answer.status === 404) return null;
       if (answer.status === 401) signedOut();

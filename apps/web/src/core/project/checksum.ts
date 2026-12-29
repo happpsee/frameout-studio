@@ -9,12 +9,14 @@ export function updateCrc(crc: number, bytes: Uint8Array): number {
   return crc;
 }
 
-export async function checksum(blob: Blob): Promise<number> {
+export async function checksum(blob: Blob, signal?: AbortSignal): Promise<number> {
   let crc = -1;
   // Read in bounded chunks, including when a project contains several long videos.
   const chunk = 2 * 1024 * 1024;
   for (let at = 0; at < blob.size; at += chunk) {
+    signal?.throwIfAborted();
     const bytes = await blob.slice(at, at + chunk).arrayBuffer();
+    signal?.throwIfAborted();
     crc = updateCrc(crc, new Uint8Array(bytes));
   }
   return ~crc >>> 0;

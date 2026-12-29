@@ -13,7 +13,10 @@ export const desktopBridge = (): DesktopBridge | undefined => window.frameoutDes
 
 export const isDesktop = (): boolean => desktopBridge() !== undefined;
 
-type Storage = DesktopBridge['storage'];
+// Server reads are cancellable. Desktop reads only accept the key.
+type Storage = Omit<DesktopBridge['storage'], 'read'> & {
+  read(key: string, signal?: AbortSignal): Promise<ArrayBuffer | null>;
+};
 let serverStorage: Storage | undefined;
 /** A self-hosted server that keeps the signed-in person's work; see core/project/server-storage. */
 export function setServerStorage(storage: Storage | undefined) {
