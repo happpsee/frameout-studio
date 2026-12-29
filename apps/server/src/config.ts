@@ -34,6 +34,7 @@ export interface Settings {
   /** The engine API signs the callbacks it sends with this (FRAMEOUT_CALLBACK_SECRET). Unset, callbacks are off. */
   callbackSecret: string | null;
   /** Cloud only: FRAMEOUT's own provider keys, for calls paid from a 帧外账号. */
+  voicePlatformKey: string | null;
   platformKeys: Partial<Record<OfficialProvider, string>>;
   /** On the user's computer: the FRAMEOUT cloud that 帧外账号 requests are forwarded to. */
   cloudUrl: string | null;
@@ -67,6 +68,7 @@ export function createSettings(overrides: Partial<Settings> = {}): Settings {
     apiLimits: {},
     callbackSecret: null,
     platformKeys: {},
+    voicePlatformKey: null,
     cloudUrl: null,
     markup: 1,
     sweepHolds: false,
@@ -95,6 +97,7 @@ export function settingsFromEnv(
     apiLimits: readApiLimits(env.FRAMEOUT_API_LIMITS),
     ...(env.FRAMEOUT_CALLBACK_SECRET && { callbackSecret: env.FRAMEOUT_CALLBACK_SECRET }),
     // FRAMEOUT_PLATFORM_ARK_KEY, FRAMEOUT_PLATFORM_KLING_KEY and so on, one per official provider.
+    voicePlatformKey: env.FRAMEOUT_PLATFORM_VOICE_KEY || null,
     platformKeys: Object.fromEntries(
       Object.keys(OFFICIAL_BASE_URLS).flatMap(provider => {
         const key = env[`FRAMEOUT_PLATFORM_${provider.toUpperCase()}_KEY`];

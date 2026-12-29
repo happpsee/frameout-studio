@@ -1,4 +1,4 @@
-export { isVoice3, billedCharacters, voiceYuan } from './voice.ts';
+export { isVoice3, billedCharacters, voiceYuan, voiceFen } from './voice.ts';
 export { isAppLocale, LOCALE_KEY, systemLocale, type AppLocale } from './locale.ts';
 export { UNKNOWN_MESSAGE } from './ai-error.ts';
 export { AIError, createClient, PROVIDERS, validateBaseUrl } from './ai-client.ts';

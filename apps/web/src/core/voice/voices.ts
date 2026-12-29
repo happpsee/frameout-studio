@@ -1,7 +1,8 @@
 // 配音 with 豆包语音: the voices a character or the narrator can have, the user's 豆包语音 key (kept
 // like a provider key: in memory, and in the desktop keychain when asked), and reading a line
 // aloud through the local server, which calls the service with that key.
-import { voiceYuan } from '@frameout/shared';
+import { accountSpeech } from '../../shell/settings/account';
+import { voiceYuan, voiceFen } from '@frameout/shared';
 import { msg } from '../../i18n';
 import { canRememberKeys, rememberedKey, rememberKey } from '../../shell/settings/secrets';
 
@@ -126,16 +127,27 @@ export async function saveVoiceKey(key: string, remember: boolean) {
 // ---- Reading aloud.
 
 /** The line read aloud in `voice`, as an MP3. */
-export async function speak(text: string, voice: string, signal?: AbortSignal): Promise<Blob> {
+export async function speak(
+  text: string,
+  voice: string,
+  signal?: AbortSignal,
+  markup?: number,
+): Promise<Blob> {
   const key = voiceKey();
-  if (!key) throw new Error(msg('先填豆包语音的 API Key', 'Add your Doubao Voice API key first'));
-  const response = await fetch('/api/voice', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Frameout-Voice-Key': key },
-    body: JSON.stringify({ text, voice }),
-    credentials: 'omit',
-    signal,
-  });
+  if (!key && !markup)
+    throw new Error(msg('先填豆包语音的 API Key', 'Add your Doubao Voice API key first'));
+  const response = markup
+    ? await accountSpeech(
+        JSON.stringify({ text, voice, account: true, quoted: voiceFen(text, voice, markup) }),
+        signal,
+      )
+    : await fetch('/api/voice', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Frameout-Voice-Key': key },
+        body: JSON.stringify({ text, voice }),
+        credentials: 'omit',
+        signal,
+      });
   if (!response.ok) {
     const reply = (await response.json().catch(() => null)) as {
       error?: { message?: string };
@@ -173,8 +185,8 @@ export async function audioSeconds(blob: Blob) {
 
 let playing: HTMLAudioElement | null = null;
 /** Plays a short sample of the voice; another sample stops the one before. */
-export async function playSample(voice: string, text: string) {
-  const blob = await speak(text, voice);
+export async function playSample(voice: string, text: string, markup?: number) {
+  const blob = await speak(text, voice, undefined, markup);
   playing?.pause();
   const url = URL.createObjectURL(blob);
   playing = new Audio(url);
