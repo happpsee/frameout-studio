@@ -14,7 +14,8 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import Boolean, ForeignKey, String, select, update
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
-from .invite_mail import EMAIL, InviteMail
+from .invite_mail import EMAIL, MAX_INVITE_DAYS, InviteMail
+from .limits import optional_limit
 from .store import Base, StoreError, User
 
 MAX_MEMBERS = 50
@@ -63,6 +64,19 @@ class InviteLink(Base):
     invite_id: Mapped[int] = mapped_column(ForeignKey("team_invites.id"), primary_key=True)
     digest: Mapped[str] = mapped_column(String(64), unique=True)
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+    lifetime_days: Mapped[int] = mapped_column(server_default="7")
+
+    @property
+    def expires_at(self) -> datetime:
+        return self.created_at.replace(tzinfo=UTC) + timedelta(days=self.lifetime_days)
+
+    @property
+    def resend_at(self) -> datetime:
+        return self.created_at.replace(tzinfo=UTC) + timedelta(minutes=1)
+
+    @property
+    def expired(self) -> bool:
+        return self.expires_at <= datetime.now(UTC)
 
 
 def _digest(token: str) -> str:
@@ -78,14 +92,24 @@ class MemberView:
 
 
 @dataclass
+class InviteView:
+    id: int
+    email: str
+    expires_at: datetime | None
+    resend_at: datetime | None
+    expired: bool
+
+
+@dataclass
 class TeamView:
     id: str
     name: str
     role: str
     can_publish: bool
     members: list[MemberView]
-    invites: list[tuple[int, str]]
+    invites: list[InviteView]
     mail_invites: bool
+    invite_days: int
 
 
 NOT_FOUND = StoreError(404, "NO_TEAM", "没有这个团队，或者你不在这个团队里")
@@ -95,7 +119,10 @@ OWNER_ONLY = StoreError(403, "OWNER_ONLY", "只有团队创建者可以这样做
 class Teams:
     def __init__(self, session: sessionmaker[Session]) -> None:
         self.session = session
-        self.mail = InviteMail.configured()
+        self.invite_days = (
+            optional_limit("FRAMEOUT_INVITE_DAYS", MAX_INVITE_DAYS) or MAX_INVITE_DAYS
+        )
+        self.mail = InviteMail.configured(self.invite_days)
 
     def _member(self, db: Session, team_id: str, user_id: int) -> Member:
         member = db.get(Member, (team_id, user_id))
@@ -136,9 +163,24 @@ class Teams:
                 .where(Member.team_id == team_id)
                 .order_by(Member.role.desc(), User.email)
             )
-            invites = db.scalars(
-                select(Invite).where(Invite.team_id == team_id).order_by(Invite.id)
-            )
+            invites = []
+            if me.role == "owner":
+                pending = db.execute(
+                    select(Invite, InviteLink)
+                    .outerjoin(InviteLink, InviteLink.invite_id == Invite.id)
+                    .where(Invite.team_id == team_id)
+                    .order_by(Invite.id)
+                )
+                invites = [
+                    InviteView(
+                        id=invite.id,
+                        email=invite.email,
+                        expires_at=link.expires_at if link else None,
+                        resend_at=link.resend_at if link else None,
+                        expired=link.expired if link else False,
+                    )
+                    for invite, link in pending
+                ]
             return TeamView(
                 id=team.id,
                 name=team.name,
@@ -148,7 +190,8 @@ class Teams:
                     MemberView(m.user_id, email, m.role, m.can_publish) for m, email in members
                 ],
                 mail_invites=self.mail is not None,
-                invites=[(invite.id, invite.email) for invite in invites],
+                invite_days=self.invite_days,
+                invites=invites,
             )
 
     def invite(self, team_id: str, user_id: int, email: str) -> None:
@@ -201,12 +244,19 @@ class Teams:
             current = db.get(InviteLink, invite.id)
             if current:
                 now = datetime.now(UTC)
-                if now - current.created_at.replace(tzinfo=UTC) < timedelta(minutes=1):
+                if now < current.resend_at:
                     raise StoreError(429, "INVITE_RECENT", "请一分钟后再发送邀请")
                 current.digest = _digest(token)
                 current.created_at = now
+                current.lifetime_days = self.invite_days
             else:
-                db.add(InviteLink(invite_id=invite.id, digest=_digest(token)))
+                db.add(
+                    InviteLink(
+                        invite_id=invite.id,
+                        digest=_digest(token),
+                        lifetime_days=self.invite_days,
+                    )
+                )
             return team.name, token
 
     def accept(self, user: User, token: str) -> str:
@@ -214,9 +264,7 @@ class Teams:
             link = db.scalar(
                 select(InviteLink).where(InviteLink.digest == _digest(token)).with_for_update()
             )
-            if not link or datetime.now(UTC) - link.created_at.replace(tzinfo=UTC) >= timedelta(
-                days=7
-            ):
+            if not link or link.expired:
                 raise StoreError(404, "INVALID_INVITE", "邀请已失效，请向团队创建者索取新邀请")
             invite = db.get(Invite, link.invite_id)
             if not invite or user.email != invite.email:

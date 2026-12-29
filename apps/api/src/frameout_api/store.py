@@ -193,28 +193,26 @@ class Store:
                     db.execute(text("ALTER TABLE api_tokens ADD COLUMN expires_at TIMESTAMP"))
                 if "request_id" not in columns:
                     db.execute(text("ALTER TABLE api_tokens ADD COLUMN request_id VARCHAR(36)"))
-        # Older film links retain their original lifetime. A concurrent PostgreSQL
-        # worker may already have added the nullable column after inspection.
-        if "film_shares" in Base.metadata.tables:
-            columns = {c["name"] for c in inspect(self.engine).get_columns("film_shares")}
-            if "expires_at" not in columns:
-                with self.engine.begin() as db:
-                    if db.dialect.name == "postgresql":
-                        db.execute(
-                            text(
-                                "ALTER TABLE film_shares ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP"
-                            )
-                        )
-                    else:
-                        if db.dialect.name == "sqlite":
-                            # SQLite lacks ADD COLUMN IF NOT EXISTS. Serialize the recheck.
-                            db.exec_driver_sql("BEGIN IMMEDIATE")
-                        if "expires_at" not in {
-                            c["name"] for c in inspect(db).get_columns("film_shares")
-                        }:
-                            db.execute(
-                                text("ALTER TABLE film_shares ADD COLUMN expires_at TIMESTAMP")
-                            )
+        # Preserve the original lifetime of existing film links and email invitations.
+        for table, column, definition in (
+            ("film_shares", "expires_at", "TIMESTAMP"),
+            ("team_invite_links", "lifetime_days", "INTEGER NOT NULL DEFAULT 7"),
+        ):
+            if table not in Base.metadata.tables:
+                continue
+            if column in {c["name"] for c in inspect(self.engine).get_columns(table)}:
+                continue
+            with self.engine.begin() as db:
+                if db.dialect.name == "postgresql":
+                    db.execute(
+                        text(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {definition}")
+                    )
+                else:
+                    if db.dialect.name == "sqlite":
+                        # SQLite lacks ADD COLUMN IF NOT EXISTS. Serialize the recheck.
+                        db.exec_driver_sql("BEGIN IMMEDIATE")
+                    if column not in {c["name"] for c in inspect(db).get_columns(table)}:
+                        db.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {definition}"))
         self.session = sessionmaker(self.engine, expire_on_commit=False)
 
     # ---- 账号与登录

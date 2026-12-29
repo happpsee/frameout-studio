@@ -80,6 +80,9 @@ def test_teams_invites_and_publishing() -> None:
     api.post(f"/teams/{tid}/invites", json={"email": "Ann@x.co"}, headers=owner)
     pending = api.post(f"/teams/{tid}/invites", json={"email": "bo@x.co"}, headers=owner).json()
     assert [i["email"] for i in pending["invites"]] == ["bo@x.co"]
+    item = pending["invites"][0]
+    assert item["expires_at"] is None and item["resend_at"] is None and not item["expired"]
+    assert api.get(f"/teams/{tid}", headers=ann).json()["invites"] == []
     bo = sign_up("bo@x.co")
     assert [t["name"] for t in api.get("/teams", headers=bo).json()["teams"]] == ["雨夜组"]
     shown = api.get(f"/teams/{tid}", headers=ann).json()

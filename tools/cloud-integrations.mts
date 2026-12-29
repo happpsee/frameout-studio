@@ -34,6 +34,9 @@ function checkIdentity(api: Env) {
 }
 
 function checkInvites(api: Env) {
+  const days = api.FRAMEOUT_INVITE_DAYS?.trim();
+  if (days && (!/^\d+$/.test(days) || Number(days) < 1 || Number(days) > 7))
+    throw new Error('FRAMEOUT_INVITE_DAYS 必须是 1 到 7 的整数或留空');
   const host = api.FRAMEOUT_SMTP_HOST;
   const sender = api.FRAMEOUT_SMTP_FROM;
   const user = api.FRAMEOUT_SMTP_USER;
