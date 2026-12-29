@@ -11,7 +11,7 @@ import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Boolean, ForeignKey, String, select, update
+from sqlalchemy import Boolean, ForeignKey, String, delete, func, select, update
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
 from .invite_mail import EMAIL, MAX_INVITE_DAYS, InviteMail
@@ -45,7 +45,7 @@ class Allowance(Base):
 
 
 def lock_team(db: Session, team_id: str) -> None:
-    # Serialize membership removal, allowance changes and new holds on Postgres and SQLite.
+    # Serialize membership and invitation changes, allowance changes and new holds on Postgres and SQLite.
     db.execute(update(Team).where(Team.id == team_id).values(name=Team.name))
 
 
@@ -110,10 +110,39 @@ class TeamView:
     invites: list[InviteView]
     mail_invites: bool
     invite_days: int
+    member_limit: int
+    reserved: int | None
 
 
 NOT_FOUND = StoreError(404, "NO_TEAM", "没有这个团队，或者你不在这个团队里")
 OWNER_ONLY = StoreError(403, "OWNER_ONLY", "只有团队创建者可以这样做")
+
+
+def _member_count(db: Session, team_id: str) -> int:
+    return db.scalar(select(func.count()).select_from(Member).where(Member.team_id == team_id)) or 0
+
+
+def _pending(db: Session, team_id: str) -> dict[str, tuple[Invite, InviteLink | None]]:
+    rows = db.execute(
+        select(Invite, InviteLink)
+        .outerjoin(InviteLink, InviteLink.invite_id == Invite.id)
+        .where(Invite.team_id == team_id)
+        .order_by(Invite.id)
+    )
+    # Older workers could insert duplicates. A mail link always overrides local auto-join.
+    recipients: dict[str, tuple[Invite, InviteLink | None]] = {}
+    for invite, link in rows:
+        if invite.email not in recipients or link:
+            recipients[invite.email] = (invite, link)
+    return recipients
+
+
+def _clear(db: Session, team_id: str, email: str, keep: int | None = None) -> None:
+    ids = select(Invite.id).where(Invite.team_id == team_id, Invite.email == email)
+    if keep is not None:
+        ids = ids.where(Invite.id != keep)
+    db.execute(delete(InviteLink).where(InviteLink.invite_id.in_(ids)))
+    db.execute(delete(Invite).where(Invite.id.in_(ids)))
 
 
 class Teams:
@@ -122,6 +151,7 @@ class Teams:
         self.invite_days = (
             optional_limit("FRAMEOUT_INVITE_DAYS", MAX_INVITE_DAYS) or MAX_INVITE_DAYS
         )
+        self.member_limit = optional_limit("FRAMEOUT_TEAM_MEMBER_LIMIT", MAX_MEMBERS) or MAX_MEMBERS
         self.mail = InviteMail.configured(self.invite_days)
 
     def _member(self, db: Session, team_id: str, user_id: int) -> Member:
@@ -165,12 +195,6 @@ class Teams:
             )
             invites = []
             if me.role == "owner":
-                pending = db.execute(
-                    select(Invite, InviteLink)
-                    .outerjoin(InviteLink, InviteLink.invite_id == Invite.id)
-                    .where(Invite.team_id == team_id)
-                    .order_by(Invite.id)
-                )
                 invites = [
                     InviteView(
                         id=invite.id,
@@ -179,7 +203,7 @@ class Teams:
                         resend_at=link.resend_at if link else None,
                         expired=link.expired if link else False,
                     )
-                    for invite, link in pending
+                    for invite, link in _pending(db, team_id).values()
                 ]
             return TeamView(
                 id=team.id,
@@ -192,109 +216,112 @@ class Teams:
                 mail_invites=self.mail is not None,
                 invite_days=self.invite_days,
                 invites=invites,
+                member_limit=self.member_limit,
+                reserved=(sum(not i.expired for i in invites) if me.role == "owner" else None),
             )
 
     def invite(self, team_id: str, user_id: int, email: str) -> None:
         email = email.strip().lower()
-        if self.mail:
-            if not EMAIL.fullmatch(email):
-                raise StoreError(400, "BAD_EMAIL", "请填写单个有效的邮箱地址")
-            team, token = self._issue(team_id, user_id, email)
-            # Commit first. Never keep a DB connection occupied during SMTP delivery.
-            self.mail.send(email, team, token)
-            return
+        if self.mail and not EMAIL.fullmatch(email):
+            raise StoreError(400, "BAD_EMAIL", "请填写单个有效的邮箱地址")
         with self.session.begin() as db:
+            lock_team(db, team_id)
             self._owner(db, team_id, user_id)
-            count = len(db.scalars(select(Member).where(Member.team_id == team_id)).all())
-            if count >= MAX_MEMBERS:
-                raise StoreError(409, "TEAM_FULL", f"一个团队最多 {MAX_MEMBERS} 人")
             user = db.scalar(select(User).where(User.email == email))
-            pending = db.scalar(
-                select(Invite).where(Invite.team_id == team_id, Invite.email == email)
-            )
-            if pending and db.get(InviteLink, pending.id):
-                raise StoreError(409, "AWAITING_CONFIRMATION", "请确认或取消已有的邮件邀请")
-            if user:
-                if db.get(Member, (team_id, user.id)):
-                    raise StoreError(409, "ALREADY_MEMBER", "这个人已经在团队里了")
-                db.add(Member(team_id=team_id, user_id=user.id))
-            elif not db.scalar(
-                select(Invite).where(Invite.team_id == team_id, Invite.email == email)
-            ):
-                db.add(Invite(team_id=team_id, email=email, invited_by=user_id))
-
-    def _issue(self, team_id: str, user_id: int, email: str) -> tuple[str, str]:
-        token = secrets.token_urlsafe(32)
-        with self.session.begin() as db:
-            self._owner(db, team_id, user_id)
-            team = db.get(Team, team_id, with_for_update=True)
-            assert team
-            existing = db.scalar(select(User).where(User.email == email))
-            if existing and db.get(Member, (team_id, existing.id)):
+            if user and db.get(Member, (team_id, user.id)):
                 raise StoreError(409, "ALREADY_MEMBER", "这个人已经在团队里了")
-            pending = list(db.scalars(select(Invite).where(Invite.team_id == team_id)))
-            invite = next((i for i in pending if i.email == email), None)
-            if not invite:
-                count = len(db.scalars(select(Member).where(Member.team_id == team_id)).all())
-                if count + len(pending) >= MAX_MEMBERS:
-                    raise StoreError(409, "TEAM_FULL", "团队人数和待确认邀请已达上限")
+            pending = _pending(db, team_id)
+            active = {e for e, (_, link) in pending.items() if not link or not link.expired}
+            invite, current = pending.get(email, (None, None))
+            if not self.mail and current:
+                raise StoreError(409, "AWAITING_CONFIRMATION", "请确认或取消已有的邮件邀请")
+            count = _member_count(db, team_id)
+            # Renewing or converting a live reservation does not consume another seat.
+            if count >= self.member_limit or (
+                email not in active and count + len(active) >= self.member_limit
+            ):
+                raise StoreError(
+                    409, "TEAM_FULL", f"团队人数和有效邀请最多共 {self.member_limit} 人"
+                )
+            if not self.mail and user:
+                db.add(Member(team_id=team_id, user_id=user.id))
+                if invite:
+                    _clear(db, team_id, email)
+                return
+            if invite:
+                _clear(db, team_id, email, keep=invite.id)
+            else:
                 invite = Invite(team_id=team_id, email=email, invited_by=user_id)
                 db.add(invite)
                 db.flush()
-            current = db.get(InviteLink, invite.id)
-            if current:
-                now = datetime.now(UTC)
-                if now < current.resend_at:
-                    raise StoreError(429, "INVITE_RECENT", "请一分钟后再发送邀请")
-                current.digest = _digest(token)
-                current.created_at = now
-                current.lifetime_days = self.invite_days
-            else:
-                db.add(
-                    InviteLink(
-                        invite_id=invite.id,
-                        digest=_digest(token),
-                        lifetime_days=self.invite_days,
-                    )
+            if self.mail:
+                team = db.get(Team, team_id)
+                assert team
+                team_name = team.name
+                token = self._issue(db, invite, current)
+        if self.mail:
+            # Never keep a DB connection occupied during SMTP delivery.
+            self.mail.send(email, team_name, token)
+        else:
+            # Registration may have committed after our User lookup but before our
+            # invitation became visible to join_invited on another PostgreSQL worker.
+            with self.session() as db:
+                registered = db.scalar(select(User).where(User.email == email))
+            if registered:
+                self._join_local(registered, team_id)
+
+    def _issue(self, db: Session, invite: Invite, current: InviteLink | None) -> str:
+        token = secrets.token_urlsafe(32)
+        if current:
+            now = datetime.now(UTC)
+            if now < current.resend_at:
+                raise StoreError(429, "INVITE_RECENT", "请一分钟后再发送邀请")
+            current.digest = _digest(token)
+            current.created_at = now
+            current.lifetime_days = self.invite_days
+        else:
+            db.add(
+                InviteLink(
+                    invite_id=invite.id,
+                    digest=_digest(token),
+                    lifetime_days=self.invite_days,
                 )
-            return team.name, token
+            )
+        return token
 
     def accept(self, user: User, token: str) -> str:
-        with self.session.begin() as db:
-            link = db.scalar(
-                select(InviteLink).where(InviteLink.digest == _digest(token)).with_for_update()
+        digest = _digest(token)
+        with self.session() as db:
+            team_id = db.scalar(
+                select(Invite.team_id)
+                .join(InviteLink, InviteLink.invite_id == Invite.id)
+                .where(InviteLink.digest == digest)
             )
+        if not team_id:
+            raise StoreError(404, "INVALID_INVITE", "邀请已失效，请向团队创建者索取新邀请")
+        with self.session.begin() as db:
+            # Always lock team before link, then recheck after cancellation or replacement.
+            lock_team(db, team_id)
+            link = db.scalar(select(InviteLink).where(InviteLink.digest == digest))
             if not link or link.expired:
                 raise StoreError(404, "INVALID_INVITE", "邀请已失效，请向团队创建者索取新邀请")
             invite = db.get(Invite, link.invite_id)
-            if not invite or user.email != invite.email:
+            if not invite or invite.team_id != team_id or user.email != invite.email:
                 raise StoreError(403, "INVITE_EMAIL", "请用收到邀请的邮箱登录")
-            team_id = invite.team_id
             if not db.get(Member, (team_id, user.id)):
-                team = db.get(Team, team_id, with_for_update=True)
-                if not team:
-                    raise NOT_FOUND
-                if (
-                    len(db.scalars(select(Member).where(Member.team_id == team_id)).all())
-                    >= MAX_MEMBERS
-                ):
+                if _member_count(db, team_id) >= self.member_limit:
                     raise StoreError(409, "TEAM_FULL", "团队人数已达上限")
                 db.add(Member(team_id=team_id, user_id=user.id))
-            db.delete(link)
-            db.flush()
-            db.delete(invite)
+            _clear(db, team_id, user.email)
             return team_id
 
     def cancel_invite(self, team_id: str, user_id: int, invite_id: int) -> None:
         with self.session.begin() as db:
+            lock_team(db, team_id)
             self._owner(db, team_id, user_id)
             invite = db.get(Invite, invite_id)
             if invite and invite.team_id == team_id:
-                link = db.get(InviteLink, invite.id, with_for_update=True)
-                if link:
-                    db.delete(link)
-                    db.flush()
-                db.delete(invite)
+                _clear(db, team_id, invite.email)
 
     def set_can_publish(self, team_id: str, user_id: int, member_id: int, allowed: bool) -> None:
         with self.session.begin() as db:
@@ -321,11 +348,20 @@ class Teams:
             db.delete(member)
 
     def join_invited(self, user: User) -> None:
-        """刚注册的邮箱：加入邀请过它的团队。"""
+        """Skip full teams without preventing registration or joining other teams."""
+        with self.session() as db:
+            teams = set(db.scalars(select(Invite.team_id).where(Invite.email == user.email)))
+        for team_id in sorted(teams):
+            self._join_local(user, team_id)
+
+    def _join_local(self, user: User, team_id: str) -> None:
         with self.session.begin() as db:
-            for invite in db.scalars(select(Invite).where(Invite.email == user.email)):
-                if db.get(InviteLink, invite.id):
-                    continue
-                if not db.get(Member, (invite.team_id, user.id)):
-                    db.add(Member(team_id=invite.team_id, user_id=user.id))
-                db.delete(invite)
+            lock_team(db, team_id)
+            candidate = _pending(db, team_id).get(user.email)
+            if not candidate or candidate[1]:
+                return
+            if not db.get(Member, (team_id, user.id)):
+                if _member_count(db, team_id) >= self.member_limit:
+                    return
+                db.add(Member(team_id=team_id, user_id=user.id))
+            _clear(db, team_id, user.email)

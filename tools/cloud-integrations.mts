@@ -34,6 +34,9 @@ function checkIdentity(api: Env) {
 }
 
 function checkInvites(api: Env) {
+  const members = api.FRAMEOUT_TEAM_MEMBER_LIMIT?.trim();
+  if (members && (!/^\d+$/.test(members) || Number(members) < 1 || Number(members) > 50))
+    throw new Error('FRAMEOUT_TEAM_MEMBER_LIMIT 必须是 1 到 50 的整数或留空');
   const days = api.FRAMEOUT_INVITE_DAYS?.trim();
   if (days && (!/^\d+$/.test(days) || Number(days) < 1 || Number(days) > 7))
     throw new Error('FRAMEOUT_INVITE_DAYS 必须是 1 到 7 的整数或留空');
