@@ -16,7 +16,7 @@ COPY apps/server apps/server
 COPY apps/mcp apps/mcp
 RUN pnpm --filter @frameout/web build && pnpm --filter @frameout/server build
 
-# The server bundle includes Express, so the runtime needs only Node, one file and the built UI.
+# The server bundle includes Express. The health probe needs only Node.
 FROM node:22-bookworm-slim AS runtime
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
@@ -28,10 +28,10 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg fonts-noto-cjk \
  && rm -rf /var/lib/apt/lists/* \
  && mkdir -p /data/tasks && chown -R 10001:10001 /data
-COPY --from=build --chown=10001:10001 /build/apps/server/dist/index.cjs /build/apps/server/dist/project-ops.mjs ./server/
+COPY --from=build --chown=10001:10001 /build/apps/server/dist/index.cjs /build/apps/server/dist/project-ops.mjs /build/apps/server/scripts/healthcheck.mjs ./server/
 COPY --from=build --chown=10001:10001 /build/apps/web/dist ./frontend/dist
 USER 10001:10001
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD ["node", "-e", "fetch('http://127.0.0.1:8000/api/' + (process.env.FRAMEOUT_ACCOUNT_API_URL ? 'ready' : 'health')).then(r => r.json()).then(j => process.exit(j.status === 'ok' ? 0 : 1), () => process.exit(1))"]
+  CMD ["node", "server/healthcheck.mjs"]
 CMD ["node", "server/index.cjs"]

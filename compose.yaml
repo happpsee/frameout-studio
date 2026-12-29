@@ -1,6 +1,8 @@
 name: frameout
 
 services:
+  # app and api inherit their images' HEALTHCHECK commands. With the account URL
+  # and shared token set below, they check /api/ready and /ready respectively.
   app:
     image: frameout:${FRAMEOUT_IMAGE_TAG:-local}
     build:
@@ -116,7 +118,8 @@ services:
       POSTGRES_DB: frameout
       POSTGRES_PASSWORD: "${FRAMEOUT_DB_PASSWORD:?Set FRAMEOUT_DB_PASSWORD in deploy/.env}"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U frameout -d frameout"]
+      # The temporary server used to initialize a new volume accepts Unix sockets only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "frameout", "-d", "frameout"]
       interval: 10s
       timeout: 5s
       retries: 5
