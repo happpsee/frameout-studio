@@ -1,18 +1,20 @@
 """团队：成员共享一个资产库，每个人的项目和画布仍然只属于自己。
 
 创建者管理团队：按邮箱邀请成员、移除成员、给成员开关"能发布"（往团队资产库发新版本）。
-邀请的邮箱已经注册就直接加入；还没注册的先记下，那个邮箱注册时自动加入。
+开启邮件后按链接确认加入。未配置邮件的本机服务保留原有行为。
 """
 
 from __future__ import annotations
 
+import hashlib
 import secrets
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import Boolean, ForeignKey, String, select
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
+from .invite_mail import EMAIL, InviteMail
 from .store import Base, StoreError, User
 
 MAX_MEMBERS = 50
@@ -35,13 +37,24 @@ class Member(Base):
 
 
 class Invite(Base):
-    """一个还没注册的邮箱：注册时自动加入。"""
+    """待加入的邮箱。"""
 
     __tablename__ = "team_invites"
     id: Mapped[int] = mapped_column(primary_key=True)
     team_id: Mapped[str] = mapped_column(ForeignKey("teams.id"), index=True)
     email: Mapped[str] = mapped_column(String(254), index=True)
     invited_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+
+
+class InviteLink(Base):
+    __tablename__ = "team_invite_links"
+    invite_id: Mapped[int] = mapped_column(ForeignKey("team_invites.id"), primary_key=True)
+    digest: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+
+
+def _digest(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
 @dataclass
@@ -60,6 +73,7 @@ class TeamView:
     can_publish: bool
     members: list[MemberView]
     invites: list[tuple[int, str]]
+    mail_invites: bool
 
 
 NOT_FOUND = StoreError(404, "NO_TEAM", "没有这个团队，或者你不在这个团队里")
@@ -69,6 +83,7 @@ OWNER_ONLY = StoreError(403, "OWNER_ONLY", "只有团队创建者可以这样做
 class Teams:
     def __init__(self, session: sessionmaker[Session]) -> None:
         self.session = session
+        self.mail = InviteMail.configured()
 
     def _member(self, db: Session, team_id: str, user_id: int) -> Member:
         member = db.get(Member, (team_id, user_id))
@@ -120,17 +135,30 @@ class Teams:
                 members=[
                     MemberView(m.user_id, email, m.role, m.can_publish) for m, email in members
                 ],
+                mail_invites=self.mail is not None,
                 invites=[(invite.id, invite.email) for invite in invites],
             )
 
     def invite(self, team_id: str, user_id: int, email: str) -> None:
         email = email.strip().lower()
+        if self.mail:
+            if not EMAIL.fullmatch(email):
+                raise StoreError(400, "BAD_EMAIL", "请填写单个有效的邮箱地址")
+            team, token = self._issue(team_id, user_id, email)
+            # Commit first. Never keep a DB connection occupied during SMTP delivery.
+            self.mail.send(email, team, token)
+            return
         with self.session.begin() as db:
             self._owner(db, team_id, user_id)
             count = len(db.scalars(select(Member).where(Member.team_id == team_id)).all())
             if count >= MAX_MEMBERS:
                 raise StoreError(409, "TEAM_FULL", f"一个团队最多 {MAX_MEMBERS} 人")
             user = db.scalar(select(User).where(User.email == email))
+            pending = db.scalar(
+                select(Invite).where(Invite.team_id == team_id, Invite.email == email)
+            )
+            if pending and db.get(InviteLink, pending.id):
+                raise StoreError(409, "AWAITING_CONFIRMATION", "请确认或取消已有的邮件邀请")
             if user:
                 if db.get(Member, (team_id, user.id)):
                     raise StoreError(409, "ALREADY_MEMBER", "这个人已经在团队里了")
@@ -140,11 +168,72 @@ class Teams:
             ):
                 db.add(Invite(team_id=team_id, email=email, invited_by=user_id))
 
+    def _issue(self, team_id: str, user_id: int, email: str) -> tuple[str, str]:
+        token = secrets.token_urlsafe(32)
+        with self.session.begin() as db:
+            self._owner(db, team_id, user_id)
+            team = db.get(Team, team_id, with_for_update=True)
+            assert team
+            existing = db.scalar(select(User).where(User.email == email))
+            if existing and db.get(Member, (team_id, existing.id)):
+                raise StoreError(409, "ALREADY_MEMBER", "这个人已经在团队里了")
+            pending = list(db.scalars(select(Invite).where(Invite.team_id == team_id)))
+            invite = next((i for i in pending if i.email == email), None)
+            if not invite:
+                count = len(db.scalars(select(Member).where(Member.team_id == team_id)).all())
+                if count + len(pending) >= MAX_MEMBERS:
+                    raise StoreError(409, "TEAM_FULL", "团队人数和待确认邀请已达上限")
+                invite = Invite(team_id=team_id, email=email, invited_by=user_id)
+                db.add(invite)
+                db.flush()
+            current = db.get(InviteLink, invite.id)
+            if current:
+                now = datetime.now(UTC)
+                if now - current.created_at.replace(tzinfo=UTC) < timedelta(minutes=1):
+                    raise StoreError(429, "INVITE_RECENT", "请一分钟后再发送邀请")
+                current.digest = _digest(token)
+                current.created_at = now
+            else:
+                db.add(InviteLink(invite_id=invite.id, digest=_digest(token)))
+            return team.name, token
+
+    def accept(self, user: User, token: str) -> str:
+        with self.session.begin() as db:
+            link = db.scalar(
+                select(InviteLink).where(InviteLink.digest == _digest(token)).with_for_update()
+            )
+            if not link or datetime.now(UTC) - link.created_at.replace(tzinfo=UTC) >= timedelta(
+                days=7
+            ):
+                raise StoreError(404, "INVALID_INVITE", "邀请已失效，请向团队创建者索取新邀请")
+            invite = db.get(Invite, link.invite_id)
+            if not invite or user.email != invite.email:
+                raise StoreError(403, "INVITE_EMAIL", "请用收到邀请的邮箱登录")
+            team_id = invite.team_id
+            if not db.get(Member, (team_id, user.id)):
+                team = db.get(Team, team_id, with_for_update=True)
+                if not team:
+                    raise NOT_FOUND
+                if (
+                    len(db.scalars(select(Member).where(Member.team_id == team_id)).all())
+                    >= MAX_MEMBERS
+                ):
+                    raise StoreError(409, "TEAM_FULL", "团队人数已达上限")
+                db.add(Member(team_id=team_id, user_id=user.id))
+            db.delete(link)
+            db.flush()
+            db.delete(invite)
+            return team_id
+
     def cancel_invite(self, team_id: str, user_id: int, invite_id: int) -> None:
         with self.session.begin() as db:
             self._owner(db, team_id, user_id)
             invite = db.get(Invite, invite_id)
             if invite and invite.team_id == team_id:
+                link = db.get(InviteLink, invite.id, with_for_update=True)
+                if link:
+                    db.delete(link)
+                    db.flush()
                 db.delete(invite)
 
     def set_can_publish(self, team_id: str, user_id: int, member_id: int, allowed: bool) -> None:
@@ -168,6 +257,8 @@ class Teams:
         """刚注册的邮箱：加入邀请过它的团队。"""
         with self.session.begin() as db:
             for invite in db.scalars(select(Invite).where(Invite.email == user.email)):
+                if db.get(InviteLink, invite.id):
+                    continue
                 if not db.get(Member, (invite.team_id, user.id)):
                     db.add(Member(team_id=invite.team_id, user_id=user.id))
                 db.delete(invite)

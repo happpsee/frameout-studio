@@ -227,3 +227,11 @@ docker compose --env-file deploy/.env down
 在云端 app 服务设置 `FRAMEOUT_PLATFORM_VOICE_KEY`，按所需音色开通豆包语音合成 2.0 或 3.0。未设置时仍能用自己的 Key。用户登录后在「帧外账号」的付费方式中选择「台词配音」使用余额。试听也会单独计费。识别录音仍使用个人 Key。
 
 每句按去掉首尾空白后的文本计算，2.0 每万字符 3 元，3.0 每万字符 1.5 元且一个汉字计两字符。乘以 `FRAMEOUT_MARKUP` 后逐句向上取整到分。服务端核对报价，先冻结再请求一次，成功结算，失败解冻。中断或结算结果不明时先核对账单。已提交的一句可能仍会完成并扣费。账单只记录计费字符数，不包含台词。
+
+## 发送团队邀请邮件
+
+账号服务读取 `FRAMEOUT_SMTP_HOST`、`FRAMEOUT_SMTP_FROM` 和 `FRAMEOUT_PUBLIC_URL`。Compose 使用站点的 HTTPS 域名生成链接。发件服务需要认证时配置 `FRAMEOUT_SMTP_USER` 和 `FRAMEOUT_SMTP_PASSWORD`。默认使用 STARTTLS 和 587 端口，也可设 `FRAMEOUT_SMTP_TLS=ssl` 使用隐式 TLS 和 465 端口。可用 `FRAMEOUT_SMTP_PORT` 指定端口。`local` 仅供本机回环、不带认证的测试收件服务。
+
+开启后，新邀请需要收件人用对应邮箱登录或注册，点击确认才加入。邮件链接一次有效，七天后过期。团队创建者可以取消邀请，也可在一分钟后重新邀请并替换旧链接。发送失败会提示创建者，保留待确认记录以便重发或取消。链接明文不写入数据库。未配置 SMTP 时沿用原有的本机加入流程。
+
+本地运行 `cd apps/api && uv run pytest -q tests/test_invite_mail.py`。测试仅启动回环 SMTP 接收器，不投递公网邮件。
