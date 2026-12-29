@@ -1,3 +1,6 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import path from 'node:path';
 import http from 'node:http';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { createApp } from './app.ts';
@@ -50,3 +53,39 @@ it('checks the authenticated account backend and returns a generic failure when 
   }
   expect((await fetch(origin + '/api/health')).status).toBe(200);
 });
+
+it('runs the image probe against readiness, with liveness only in standalone mode', async () => {
+  let status = 200;
+  let body = '{"status":"ok"}';
+  const requests: string[] = [];
+  const server = http.createServer((req, res) => {
+    requests.push(req.url!);
+    if (req.url === '/api/health') return res.end('{"status":"ok"}');
+    res.writeHead(status, { location: '/api/health' }).end(body);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  onTestFinished(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const port = (server.address() as { port: number }).port;
+  async function probe(url = 'http://api:8001') {
+    const script = path.resolve(import.meta.dirname, '../scripts/healthcheck.mjs');
+    const child = spawn(process.execPath, [script], {
+      env: { PORT: String(port), FRAMEOUT_ACCOUNT_API_URL: url },
+    });
+    let output = '';
+    child.stdout.on('data', chunk => (output += chunk));
+    child.stderr.on('data', chunk => (output += chunk));
+    const [code] = await once(child, 'close');
+    expect(output).toBe('');
+    return code;
+  }
+  expect(await probe()).toBe(0);
+  for (status of [503, 302]) expect(await probe()).toBe(1);
+  status = 200;
+  for (body of ['{"status":"unavailable"}', 'private error']) expect(await probe()).toBe(1);
+  expect(await probe('')).toBe(0);
+  expect(requests).toEqual([...Array(5).fill('/api/ready'), '/api/health']);
+}, 15000);

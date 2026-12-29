@@ -214,6 +214,10 @@ curl -H "Authorization: Bearer $FRAMEOUT_TOKEN" "https://$FRAMEOUT_DOMAIN/api/v1
 
 ## 发布后验收
 
+用 `docker compose --env-file deploy/.env ps` 查看状态。Compose 等待数据库接受 TCP 连接，再依次启动账号服务、Web 服务和 Caddy。账号镜像带内部令牌请求本机 `/ready`，确认可以查询账号表。Web 镜像请求本机 `/api/ready`，确认它也能通过账号服务完成查询。两项检查都需要 HTTP 200 和 `status: ok`。使用预构建镜像时请一起更新 app 和 api，检查命令来自各自的镜像。
+
+如果数据库中途断开，两项就绪检查会失败，连续失败达到阈值后容器显示 `unhealthy`。连接恢复后，下次检查通过即可恢复为 `healthy`。启动依赖只约束启动顺序，运行中不会因此关闭 Caddy。`/health` 和 `/api/health` 仍可用于检查服务进程是否存活。独立启动时，未配置内部令牌的 api 和未配置账号后端地址的 app 分别使用这两个存活检查。
+
 - 访问 `https://你的域名/api/ready`。返回 200 且 `status` 为 `ok` 说明 Web 服务可以用内部令牌访问账号后端并查询账号表。503 表示账号链路未就绪，检查 api、db 与共享令牌。未接内部账号后端的独立桌面服务只需检查 `/api/health`。
 - 用专用测试账号在 Web 建立团队并发布测试资产，再从桌面版登录同一账号核对团队和版本。重启后再次核对，完成后清理测试数据。无需购买模型调用或发送邀请。
 - 访问 `https://你的域名/api/health`，应返回 `{"status":"ok","service":"frameout-api"}`。
