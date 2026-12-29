@@ -57,6 +57,7 @@ class Invite(Base):
     team_id: Mapped[str] = mapped_column(ForeignKey("teams.id"), index=True)
     email: Mapped[str] = mapped_column(String(254), index=True)
     invited_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    nonce: Mapped[str | None] = mapped_column(default=lambda: secrets.token_hex(16))
 
 
 class InviteLink(Base):
@@ -94,6 +95,7 @@ class MemberView:
 @dataclass
 class InviteView:
     id: int
+    revision: str
     email: str
     expires_at: datetime | None
     resend_at: datetime | None
@@ -116,6 +118,18 @@ class TeamView:
 
 NOT_FOUND = StoreError(404, "NO_TEAM", "没有这个团队，或者你不在这个团队里")
 OWNER_ONLY = StoreError(403, "OWNER_ONLY", "只有团队创建者可以这样做")
+
+
+def _revision(invite: Invite, link: InviteLink | None) -> str:
+    # A comparison tag, not an invitation credential. Include the recipient because
+    # SQLite may recycle an integer id after the last invitation has been deleted.
+    version = link.digest if link else invite.nonce
+    return _digest(f"{invite.team_id}:{invite.id}:{invite.email}:{version}")[:32]
+
+
+def _check_revision(expected: str | None, invite: Invite | None, link: InviteLink | None) -> None:
+    if expected is not None and expected != (_revision(invite, link) if invite else "new"):
+        raise StoreError(409, "INVITE_CHANGED", "邀请已变更，请核对后再试")
 
 
 def _member_count(db: Session, team_id: str) -> int:
@@ -198,6 +212,7 @@ class Teams:
                 invites = [
                     InviteView(
                         id=invite.id,
+                        revision=_revision(invite, link),
                         email=invite.email,
                         expires_at=link.expires_at if link else None,
                         resend_at=link.resend_at if link else None,
@@ -220,7 +235,7 @@ class Teams:
                 reserved=(sum(not i.expired for i in invites) if me.role == "owner" else None),
             )
 
-    def invite(self, team_id: str, user_id: int, email: str) -> None:
+    def invite(self, team_id: str, user_id: int, email: str, expected: str | None = None) -> None:
         email = email.strip().lower()
         if self.mail and not EMAIL.fullmatch(email):
             raise StoreError(400, "BAD_EMAIL", "请填写单个有效的邮箱地址")
@@ -233,6 +248,7 @@ class Teams:
             pending = _pending(db, team_id)
             active = {e for e, (_, link) in pending.items() if not link or not link.expired}
             invite, current = pending.get(email, (None, None))
+            _check_revision(expected, invite, current)
             if not self.mail and current:
                 raise StoreError(409, "AWAITING_CONFIRMATION", "请确认或取消已有的邮件邀请")
             count = _member_count(db, team_id)
@@ -272,21 +288,15 @@ class Teams:
 
     def _issue(self, db: Session, invite: Invite, current: InviteLink | None) -> str:
         token = secrets.token_urlsafe(32)
-        if current:
-            now = datetime.now(UTC)
-            if now < current.resend_at:
-                raise StoreError(429, "INVITE_RECENT", "请一分钟后再发送邀请")
-            current.digest = _digest(token)
-            current.created_at = now
-            current.lifetime_days = self.invite_days
-        else:
-            db.add(
-                InviteLink(
-                    invite_id=invite.id,
-                    digest=_digest(token),
-                    lifetime_days=self.invite_days,
-                )
-            )
+        now = datetime.now(UTC)
+        if current is None:
+            current = InviteLink(invite_id=invite.id)
+            db.add(current)
+        elif now < current.resend_at:
+            raise StoreError(429, "INVITE_RECENT", "请一分钟后再发送邀请")
+        current.digest = _digest(token)
+        current.created_at = now
+        current.lifetime_days = self.invite_days
         return token
 
     def accept(self, user: User, token: str) -> str:
@@ -331,13 +341,19 @@ class Teams:
                 raise StoreError(403, "INVITE_EMAIL", "请用收到邀请的邮箱登录")
             return name, link.expires_at
 
-    def cancel_invite(self, team_id: str, user_id: int, invite_id: int) -> None:
+    def cancel_invite(
+        self, team_id: str, user_id: int, invite_id: int, expected: str | None = None
+    ) -> None:
         with self.session.begin() as db:
             lock_team(db, team_id)
             self._owner(db, team_id, user_id)
             invite = db.get(Invite, invite_id)
             if invite and invite.team_id == team_id:
+                if expected is not None:
+                    _check_revision(expected, *_pending(db, team_id)[invite.email])
                 _clear(db, team_id, invite.email)
+            elif expected is not None:
+                raise StoreError(409, "INVITE_CHANGED", "邀请已变更，请核对后再试")
 
     def set_can_publish(self, team_id: str, user_id: int, member_id: int, allowed: bool) -> None:
         with self.session.begin() as db:

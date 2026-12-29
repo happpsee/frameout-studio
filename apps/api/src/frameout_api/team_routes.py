@@ -18,6 +18,7 @@ class TeamIn(BaseModel):
 
 
 class InviteIn(BaseModel):
+    expected: str | None = Field(default=None, pattern=r"^(new|[0-9a-f]{32})$")
     email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", max_length=254)
 
 
@@ -49,6 +50,7 @@ class MemberOut(BaseModel):
 
 
 class InviteOut(BaseModel):
+    revision: str
     id: int
     email: str
     expires_at: datetime | None
@@ -120,12 +122,13 @@ def team_routes(teams: Teams, signed_in: Callable[..., Any]) -> APIRouter:
 
     @router.post("/{team_id}/invites")
     def invite(team_id: str, body: InviteIn, me: Me) -> TeamDetail:
-        teams.invite(team_id, me[0].id, body.email)
+        teams.invite(team_id, me[0].id, body.email, body.expected)
         return detail(teams.view(team_id, me[0].id))
 
     @router.delete("/{team_id}/invites/{invite_id}")
-    def cancel(team_id: str, invite_id: int, me: Me) -> TeamDetail:
-        teams.cancel_invite(team_id, me[0].id, invite_id)
+    @router.delete("/{team_id}/invites/{invite_id}/{revision}")
+    def cancel(team_id: str, invite_id: int, me: Me, revision: str | None = None) -> TeamDetail:
+        teams.cancel_invite(team_id, me[0].id, invite_id, revision)
         return detail(teams.view(team_id, me[0].id))
 
     @router.patch("/{team_id}/members/{user_id}")

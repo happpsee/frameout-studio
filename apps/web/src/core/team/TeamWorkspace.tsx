@@ -9,9 +9,11 @@ import './series.css';
 
 export default function TeamWorkspace({
   team,
+  onReopenMembers,
   children,
 }: {
   team: TeamDetail;
+  onReopenMembers: () => void;
   children: ReactNode;
 }) {
   const [tab, setTab] = useState<'members' | 'episodes' | 'series' | 'notices'>('members');
@@ -47,7 +49,14 @@ export default function TeamWorkspace({
   return (
     <>
       <nav className="fo-cut-row fo-cut-tabs" aria-label={msg('团队工作区', 'Team workspace')}>
-        <button type="button" aria-pressed={tab === 'members'} onClick={() => setTab('members')}>
+        <button
+          type="button"
+          aria-pressed={tab === 'members'}
+          onClick={() => {
+            if (tab !== 'members') onReopenMembers();
+            setTab('members');
+          }}
+        >
           {msg('成员管理', 'Members')}
         </button>
         <button

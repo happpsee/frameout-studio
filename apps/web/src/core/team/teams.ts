@@ -19,17 +19,39 @@ export interface TeamMember {
   owner: boolean;
   canPublish: boolean;
 }
+export interface TeamInvite {
+  revision?: string;
+  id: number;
+  email: string;
+  // Absent on older servers. An explicit null means local registration, without a link.
+  expiresAt?: string | null;
+  resendAt?: string | null;
+  expired?: boolean;
+}
 export interface TeamDetail extends MyTeam {
   members: TeamMember[];
   mailInvites?: boolean;
-  invites: { id: number; email: string }[];
+  invites: TeamInvite[];
+  inviteDays?: number;
+  memberLimit?: number;
+  reserved?: number | null;
 }
 
 type RawTeam = { id: string; name: string; role: string; can_publish: boolean };
 type RawDetail = RawTeam & {
   mail_invites?: boolean;
+  invite_days?: number;
+  member_limit?: number;
+  reserved?: number | null;
   members: { user_id: number; email: string; role: string; can_publish: boolean }[];
-  invites: { id: number; email: string }[];
+  invites: {
+    id: number;
+    email: string;
+    revision?: string;
+    expires_at?: string | null;
+    resend_at?: string | null;
+    expired?: boolean;
+  }[];
 };
 function myTeam(raw: RawTeam): MyTeam {
   const team = cleanTeam(raw);
@@ -43,7 +65,13 @@ function detail(raw: RawDetail, expected?: string): TeamDetail {
     !Array.isArray(raw.members) ||
     !Array.isArray(raw.invites) ||
     raw.members.some(member => typeof member?.email !== 'string') ||
-    raw.invites.some(invite => typeof invite?.email !== 'string')
+    (raw.role === 'owner' &&
+      raw.invites.some(
+        invite =>
+          typeof invite?.email !== 'string' ||
+          !Number.isSafeInteger(invite.id) ||
+          (invite.revision !== undefined && !/^[a-f0-9]{32}$/.test(invite.revision)),
+      ))
   )
     throw new Error(msg('团队详情格式有误', 'Invalid team details'));
   return {
@@ -54,8 +82,21 @@ function detail(raw: RawDetail, expected?: string): TeamDetail {
       owner: member.role === 'owner',
       canPublish: member.can_publish,
     })),
-    invites: raw.invites,
-    mailInvites: raw.mail_invites,
+    invites:
+      raw.role === 'owner'
+        ? raw.invites.map(invite => ({
+            id: invite.id,
+            email: invite.email,
+            revision: invite.revision,
+            expiresAt: invite.expires_at,
+            resendAt: invite.resend_at,
+            expired: invite.expired,
+          }))
+        : [],
+    mailInvites: raw.mail_invites === true,
+    inviteDays: raw.invite_days,
+    memberLimit: raw.member_limit,
+    reserved: raw.reserved,
   };
 }
 
@@ -164,13 +205,20 @@ export async function teamDetail(id: string) {
   return readDetail(id);
 }
 
+// An in-place refresh must not race a later member edit and restore an older snapshot.
+export const refreshMembers = (id: string) => change(id, () => readDetail(id));
+
 const edit = (id: string, path: string, init: RequestInit) =>
   change(id, async () => detail(await accountCall<RawDetail>(`/teams/${id}${path}`, init), id));
 
-export const inviteToTeam = (id: string, email: string) =>
-  edit(id, '/invites', send('POST', { email }));
-export const cancelInvite = (id: string, invite: number) =>
-  edit(id, `/invites/${invite}`, send('DELETE'));
+export const inviteToTeam = (id: string, email: string, expected?: string) =>
+  edit(id, '/invites', send('POST', { email, expected }));
+export const cancelInvite = (id: string, invite: TeamInvite) =>
+  edit(
+    id,
+    `/invites/${invite.id}` + (invite.revision ? '/' + invite.revision : ''),
+    send('DELETE'),
+  );
 export const allowPublishing = (id: string, member: number, allowed: boolean) =>
   edit(id, `/members/${member}`, send('PATCH', { can_publish: allowed }));
 
