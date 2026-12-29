@@ -1,5 +1,6 @@
 // AI 拆分镜: a chat model reads a script and returns its shots, each with who is in it, and the
 // people, props and places of the story, matched to the world's assets where they are the same.
+import { readDirections, type Directions } from './shot-directions';
 import { msg } from '../../i18n';
 import type { AIConfig } from '../../types';
 import { askDirector, replyJson } from '../director/director-brain';
@@ -31,7 +32,7 @@ function densityRule(script: string, density: Density) {
   return `- ${how}，大约 ${target} 个镜头。`;
 }
 
-export interface AiShot {
+export interface AiShot extends Partial<Directions> {
   /** What the picture shows, written as an image prompt, naming people as the world does. */
   prompt: string;
   framing: string;
@@ -76,11 +77,13 @@ function request(
     );
   return [
     '把下面的剧本拆成分镜，只回复一个 JSON 对象，不要别的文字。格式：',
-    '{"shots":[{"prompt":"","framing":"","motion":"","seconds":5,"dialogue":"","who":[]}],',
+    '{"shots":[{"prompt":"","framing":"","angle":"","motion":"","lighting":"","grading":"","transition":"","music":"","effects":"","seconds":5,"dialogue":"","emotion":"","tone":"","who":[]}],',
     '"people":[{"name":"","aliases":[],"kind":"character","match":"","description":""}]}',
     '规则：',
-    '- 每个镜头一个画面，按剧本顺序；prompt 用剧本的语言写成生图提示词：景别、主体、动作、环境、光线，一两句话，写清楚谁在画面里。',
+    '- 每个镜头一个画面，按剧本顺序；prompt 用剧本的语言在一两句话里描述主体、动作、环境。镜头参数写在各自字段里，不要在 prompt 中重复。',
     '- framing 是景别（远景/全景/中景/近景/特写），motion 是运镜（固定/推进/拉远/摇镜/跟拍/手持），seconds 是 3 到 10 的整数。',
+    '- 为每个镜头建议 angle 机位、lighting 光线、grading 调色、transition 转场、music 配乐情绪、effects 音效。每项用简短词组，不适用的字段留空。',
+    '- 有台词时用 emotion 写说话人的情绪、tone 写语气，不要把表演说明写进台词。',
     '- dialogue 是这个镜头里的台词，写成“说话人：台词”，没有就留空；台词不要写进 prompt。',
     '- people 列出出场的人物、重要道具和场景，kind 只能是 character、prop、scene。',
     '- 已有设定里的同一个人/物，match 填它在设定里的名字，prompt 和 who 里也用这个名字；剧本里的别的叫法放进 aliases。',
@@ -116,8 +119,7 @@ export function readBreakdown(
       return [
         {
           prompt,
-          framing: text(item.framing, 12),
-          motion: text(item.motion, 12),
+          ...readDirections(item),
           seconds: seconds >= 1 && seconds <= 30 ? seconds : 5,
           dialogue: text(item.dialogue, 300),
           who: list(item.who),

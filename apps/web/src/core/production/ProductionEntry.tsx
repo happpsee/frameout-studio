@@ -75,7 +75,7 @@ function ProductionEditor({
       const lines: string[] = [];
       const settings = shots.map(s => {
         const product = book.products.find(p => p.id === s.productId);
-        lines.push(shotPrompt(s, book, product));
+        lines.push(shotPrompt(s, book, product, 'image'));
         const id = product?.imageId;
         if (id) {
           if (!supportsReferences(workflow.config.provider))
@@ -87,6 +87,7 @@ function ProductionEditor({
         return {
           duration: modelSeconds(s.seconds, workflow.config),
           lineAtGeneration: boardLine(episodeId, s),
+          ...(video && { videoPrompt: shotPrompt(s, book, product, 'video') }),
           references: id
             ? [...new Set([...referenceCards(project).map(c => c.id), id])]
             : undefined,

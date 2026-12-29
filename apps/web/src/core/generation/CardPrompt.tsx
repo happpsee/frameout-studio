@@ -13,6 +13,10 @@ import { usePromptOptimizer } from './PromptSuggestion';
 import { worldBrief } from '../director/director-brain';
 import { useWorldLibrary } from '../world/useWorldLibrary';
 import { failedImage } from './failed-image';
+import { DRAFT_LABEL } from '../canvas/card-links';
+import ShotEditor from '../storyboard/ShotEditor';
+import { shotDescription, shotText } from '../storyboard/shot-directions';
+import type { StoryboardShot } from '../storyboard/shot-cards';
 import './CardPrompt.css';
 
 type Props = {
@@ -22,6 +26,7 @@ type Props = {
   busy: boolean;
   onRun: (action: PromptAction, text: string) => void;
   onClose: () => void;
+  onSaveShot: (shot: StoryboardShot, description: string) => void;
   /** The reference images "生成图片" sends, in order; the first `global` are the project's. */
   references: { cards: Card[]; global: number; editable: boolean };
   /** Notes linked into the card: their words go before what is typed here. */
@@ -36,6 +41,16 @@ type Props = {
   /** The project's world: the cast the prompt names is shown under it. */
   world?: ProjectWorld;
 };
+
+function runPrompt(props: Props, text: string, action: PromptAction) {
+  const prompt = shotText(text, props.card.storyboard, action.kind === 'image' ? 'image' : 'video');
+  if (action.kind === 'redo' && action.unavailable) props.toast(action.unavailable);
+  else if (!prompt && !props.texts.length)
+    props.toast(
+      msg('先写下描述，或从文本拉线连到这里', 'Add a description or connect a text card first.'),
+    );
+  else props.onRun(action, prompt);
+}
 
 /** "优化" for a card's box: the targets its actions allow, and what the card gives as context. */
 function useCardOptimizer(
@@ -103,17 +118,10 @@ function useCardOptimizer(
  */
 export default function CardPrompt(props: Props) {
   const { card, plan, busy } = props;
-  const [text, setText] = useState(plan.text);
+  const [text, setText] = useState(() => shotDescription(plan.text, card.storyboard));
   const names = mentionNames(props.references.cards, card);
   const mentions = useMentions(text, setText, names, props.references.cards);
-  const run = (action: PromptAction) => {
-    if (action.kind === 'redo' && action.unavailable) props.toast(action.unavailable);
-    else if (!text.trim() && !props.texts.length)
-      props.toast(
-        msg('先写下描述，或从文本拉线连到这里', 'Add a description or connect a text card first.'),
-      );
-    else props.onRun(action, text.trim());
-  };
+  const run = (action: PromptAction) => runPrompt(props, text, action);
   const primary = plan.actions[0];
   // The hint and the price are for "生成图片": the card's video uses it as a first frame.
   const base = props.references.cards.length;
@@ -139,6 +147,18 @@ export default function CardPrompt(props: Props) {
         if (!busy) run(primary);
       }}
     >
+      {(card.storyboard || card.label === DRAFT_LABEL) && (
+        <ShotEditor
+          name={card.name}
+          description={text}
+          shot={card.storyboard}
+          disabled={busy}
+          onSave={(shot, description) => {
+            props.onSaveShot(shot, description);
+            setText(description);
+          }}
+        />
+      )}
       {plan.actions.some(action => action.kind === 'image') && (
         <ReferenceStrip
           cards={props.references.cards}

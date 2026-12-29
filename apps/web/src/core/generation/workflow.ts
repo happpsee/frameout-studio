@@ -7,6 +7,8 @@ import { readInput, stepDependencies } from './workflow-inputs';
 
 export type PlannedShot = {
   duration: number;
+  /** Movement, dialogue and audio instructions belong to the video only. */
+  videoPrompt?: string;
   references?: string[];
   lineAtGeneration?: WorkflowStep['lineAtGeneration'];
   /** The empty shot card the image fills. */
@@ -27,7 +29,8 @@ export function createWorkflow(
   const steps: WorkflowStep[] = [];
   if (settings && settings.length !== prompts.length) throw new Error('镜头描述与分镜数量不一致');
   for (const [index, prompt] of prompts.entries()) {
-    if (prompt.length > 4000)
+    const shot = settings?.[index];
+    if (prompt.length > 4000 || (withVideo && (shot?.videoPrompt?.length ?? 0) > 4000))
       throw new Error(
         msg(
           '每个镜头描述最多 4000 字',
@@ -35,7 +38,6 @@ export function createWorkflow(
         ),
       );
     const image: WorkflowStep = { id: uid(), prompt, mode: 'image', status: 'queued' };
-    const shot = settings?.[index];
     if (shot?.replace) image.replace = shot.replace;
     if (shot?.lineAtGeneration) image.lineAtGeneration = shot.lineAtGeneration;
     if (shot?.references?.length)
@@ -44,7 +46,7 @@ export function createWorkflow(
     if (withVideo)
       steps.push({
         id: uid(),
-        prompt,
+        prompt: shot?.videoPrompt ?? prompt,
         mode: 'video',
         status: 'queued',
         dependsOn: image.id,

@@ -726,6 +726,14 @@ export default function Studio({
                             plan={plan}
                             busy={active}
                             onRun={(action, text) => runPrompt(card, action, text)}
+                            onSaveShot={(shot, description) =>
+                              update(draft => {
+                                const target = draft.cards.find(item => item.id === card.id);
+                                if (!target) return;
+                                target.storyboard = shot;
+                                target.prompt = description;
+                              })
+                            }
                             onClose={() => prompts.close(card.id)}
                             toast={toast}
                             world={project.world}

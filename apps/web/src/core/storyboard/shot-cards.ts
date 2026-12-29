@@ -1,6 +1,7 @@
 // What an AI breakdown leaves behind once the user confirms it: the people kept in the world (new
 // assets, or other names of ones it has), the episode's cast, and one empty shot card per shot on
 // the canvas beside the script, each waiting to be generated.
+import { readDirections, shotText, type Directions } from './shot-directions';
 import { msg } from '../../i18n';
 import type { Card, Note, ProjectState } from '../../types';
 import { CARD_HEIGHT } from '../canvas/canvas-camera';
@@ -11,7 +12,8 @@ import type { CastEntry } from '../world/cast';
 import { createAsset, loadLibrary, updateAsset } from '../world/world-library';
 import type { AiPerson, AiShot } from './breakdown-ai';
 
-export interface StoryboardShot {
+export interface StoryboardShot extends Partial<Directions> {
+  manual?: boolean;
   seconds: number;
   framing: string;
   motion: string;
@@ -26,8 +28,8 @@ export function cleanStoryboard(raw: unknown): StoryboardShot | undefined {
   const seconds = Math.round(Number(value.seconds));
   return {
     seconds: seconds >= 1 && seconds <= 30 ? seconds : 5,
-    framing: str(value.framing, 12),
-    motion: str(value.motion, 12),
+    ...readDirections(value),
+    ...(value.manual === true && { manual: true }),
     dialogue: str(value.dialogue, 300),
   };
 }
@@ -129,8 +131,7 @@ export function placeShots(draft: ProjectState, note: Note, shots: AiShot[]): st
       noteId: note.id,
       storyboard: {
         seconds: shot.seconds,
-        framing: shot.framing,
-        motion: shot.motion,
+        ...readDirections(shot),
         dialogue: shot.dialogue,
       },
     };
@@ -142,5 +143,10 @@ export function placeShots(draft: ProjectState, note: Note, shots: AiShot[]): st
 /** Shot cards still waiting to be generated, in reading order. */
 export const waitingShots = (cards: Card[]) =>
   cards
-    .filter(card => card.label === DRAFT_LABEL && card.storyboard && card.prompt?.trim())
+    .filter(
+      card =>
+        card.label === DRAFT_LABEL &&
+        card.storyboard &&
+        shotText(card.prompt ?? '', card.storyboard, 'image'),
+    )
     .sort((a, b) => a.y - b.y || a.x - b.x);
