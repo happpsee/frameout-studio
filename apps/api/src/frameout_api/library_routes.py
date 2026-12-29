@@ -5,7 +5,8 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import Response
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import RedirectResponse, Response
 from pydantic import BaseModel, Field
 
 from .store import User
@@ -13,6 +14,11 @@ from .team_library import TeamLibrary, VersionView
 
 Id = Annotated[str, Field(pattern=r"^[\w-]{1,64}$")]
 Short = Annotated[str, Field(max_length=40)]
+
+
+class PictureAccess(BaseModel):
+    user_id: int
+    url: str | None
 
 
 class ImageIn(BaseModel):
@@ -91,15 +97,21 @@ def library_routes(library: TeamLibrary, signed_in: Callable[..., Any]) -> APIRo
     async def put_media(team_id: str, digest: str, request: Request, me: Me) -> Response:
         data = await request.body()
         kind = request.headers.get("content-type", "")
-        library.put_media(team_id, me[0].id, digest, data, kind)
+        await run_in_threadpool(library.put_media, team_id, me[0].id, digest, data, kind)
         return Response(status_code=204)
+
+    @router.get("/media/{digest}/access")
+    def access(team_id: str, digest: str, me: Me, response: Response) -> PictureAccess:
+        url, _ = library.media_access(team_id, me[0].id, digest)
+        response.headers["Cache-Control"] = "no-store"
+        return PictureAccess(user_id=me[0].id, url=url)
 
     @router.get("/media/{digest}")
     def media(team_id: str, digest: str, me: Me) -> Response:
-        data, kind = library.media(team_id, me[0].id, digest)
-        # Content never changes under a hash: the browser may keep it.
-        return Response(
-            data, media_type=kind, headers={"cache-control": "private, max-age=31536000, immutable"}
-        )
+        url, kind = library.media_access(team_id, me[0].id, digest)
+        headers = {"Cache-Control": "private, no-store"}
+        if url:
+            return RedirectResponse(url, status_code=302, headers=headers)
+        return Response(library.pictures.local(digest), media_type=kind, headers=headers)
 
     return router
