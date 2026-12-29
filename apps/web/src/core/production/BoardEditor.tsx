@@ -24,7 +24,7 @@ type Props = {
   config: AIConfig;
   busy: boolean;
   hasPlan: boolean;
-  onPlan: (shots: BoardShot[], video: boolean) => void;
+  onPlan: (shots: BoardShot[], video: boolean, episodeId: string) => void;
 };
 const FIELDS = [
   ['action', '画面描述'],
@@ -223,7 +223,7 @@ function EpisodeShots({
           type="button"
           className="fo-primary-button"
           disabled={busy || !picked.length}
-          onClick={() => onPlan(picked, video)}
+          onClick={() => onPlan(picked, video, ep.id)}
         >
           {hasPlan ? '替换并预览' : msg('预览', 'Preview')}所选 {picked.length} 镜计划
         </button>

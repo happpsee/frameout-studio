@@ -323,20 +323,20 @@ export function useWorkflow(options: Options) {
           await latest.current.generation.resume(existing);
         } else {
           const project = latest.current.projectRef.current;
-          const inputs = resolveStepInputs(step, workflow, project);
+          const { firstFrame, ...inputs } = resolveStepInputs(step, workflow, project);
           const index = workflow.templateName ? workflow.steps.indexOf(step) : imageIndex;
           const position = {
             x: (workflow.origin?.x || 0) + (index % 2) * columnWidth,
             y: (workflow.origin?.y || 0) + Math.floor(index / 2) * 280,
           };
-          await latest.current.generation.generate(inputs.firstFrame, {
+          await latest.current.generation.generate(firstFrame, {
             prompt: step.prompt,
             mode: step.mode,
             config: { ...config, key: activeConfig.key },
-            references: inputs.references,
-            lastFrame: inputs.lastFrame,
-            sounds: inputs.sounds,
-            ...{ textIds: step.textIds, replace: step.replace },
+            ...inputs,
+            textIds: step.textIds,
+            replace: step.replace,
+            lineAtGeneration: step.lineAtGeneration,
             position: workflow.templateName ? freeSpot(project.cards, position) : position,
             onCard: id =>
               latest.current.update(draft => {

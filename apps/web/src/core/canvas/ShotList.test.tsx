@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { Card, ProjectState } from '../../types';
+import { CanvasCard } from './CanvasCard';
 import ShotList from './ShotList';
 
 const card = (id: string, extra: Partial<Card> = {}): Card => ({
@@ -54,4 +55,43 @@ describe('ShotList', () => {
     fireEvent.click(within(rest).getByRole('button', { name: '加入成片' }));
     expect(onAddShot).toHaveBeenLastCalledWith('upload');
   });
+});
+
+it('shows which results are outdated on the canvas and in the list without requesting a remake', () => {
+  const update = vi.fn();
+  const picture = card('frame');
+  const take = card('take', { kind: 'video', sourceId: 'frame' });
+  const { unmount } = render(
+    <CanvasCard
+      card={picture}
+      outdated="cast"
+      selected={false}
+      dragging={false}
+      reference={false}
+      onSelect={vi.fn()}
+      onOpen={vi.fn()}
+      onDuration={vi.fn()}
+    />,
+  );
+  expect(screen.getByText('已过期').title).toBe('角色设定图或描述已更改');
+  unmount();
+  render(
+    <ShotList
+      update={update}
+      project={project({ cards: [picture, take, card('other')] })}
+      outdated={
+        new Map([
+          ['frame', 'cast'],
+          ['take', 'frame'],
+        ])
+      }
+      onPreview={vi.fn()}
+      onAddShot={vi.fn()}
+      onLocate={vi.fn()}
+    />,
+  );
+  expect(screen.getByRole('status').textContent).toContain('2 个已过期');
+  expect(screen.getAllByText('已过期')).toHaveLength(2);
+  expect(screen.getByTitle('引用的分镜图已过期')).toBeTruthy();
+  expect(update).not.toHaveBeenCalled();
 });

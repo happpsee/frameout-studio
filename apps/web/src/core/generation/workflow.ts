@@ -1,3 +1,4 @@
+import { readShotLine } from '../storyboard/input-versions';
 import { msg } from '../../i18n';
 import type { AIConfig, Workflow, WorkflowStep, WorkspaceSnapshot } from '../../types';
 import { scriptShots } from '../canvas/notes';
@@ -7,6 +8,7 @@ import { readInput, stepDependencies } from './workflow-inputs';
 export type PlannedShot = {
   duration: number;
   references?: string[];
+  lineAtGeneration?: WorkflowStep['lineAtGeneration'];
   /** The empty shot card the image fills. */
   replace?: string;
 };
@@ -35,6 +37,7 @@ export function createWorkflow(
     const image: WorkflowStep = { id: uid(), prompt, mode: 'image', status: 'queued' };
     const shot = settings?.[index];
     if (shot?.replace) image.replace = shot.replace;
+    if (shot?.lineAtGeneration) image.lineAtGeneration = shot.lineAtGeneration;
     if (shot?.references?.length)
       image.inputs = shot.references.map(id => ({ id, source: 'card', role: 'reference' }));
     steps.push(image);
@@ -45,6 +48,7 @@ export function createWorkflow(
         mode: 'video',
         status: 'queued',
         dependsOn: image.id,
+        ...(shot?.lineAtGeneration && { lineAtGeneration: shot.lineAtGeneration }),
         ...(shot ? { config: preferenceOnly({ ...config, duration: shot.duration }) } : {}),
       });
   }
@@ -116,6 +120,7 @@ export function restoreWorkflow(input: Workflow | undefined, recover = true): Wo
             ),
           }
         : {}),
+      ...(step.lineAtGeneration && { lineAtGeneration: readShotLine(step.lineAtGeneration) }),
       ...(typeof step.replace === 'string' ? { replace: step.replace } : {}),
       outputCardId: typeof step.outputCardId === 'string' ? step.outputCardId : undefined,
       error: typeof step.error === 'string' ? step.error.slice(0, 600) : undefined,

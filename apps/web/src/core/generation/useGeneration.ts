@@ -1,3 +1,4 @@
+import { frameLine } from '../storyboard/input-versions';
 import { isCastReference, pictureRoom, prepareCast, type CastEntry } from '../world/cast';
 import { shotVideoName, shotVideoSpot } from '../storyboard/shot-cards';
 import { displayProviderError } from './provider-error-text';
@@ -81,6 +82,7 @@ type GenerationRequest = {
   textIds?: string[];
   /** The cast a re-run keeps, in the looks the card was made with. */
   cast?: CastEntry[];
+  lineAtGeneration?: Card['lineAtGeneration'];
   onCard?: (id: string) => void;
 };
 function wait(ms: number, signal: AbortSignal): Promise<void> {
@@ -467,7 +469,13 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       });
       releaseCast = cast.release;
       const prompted = cast.prompt(withNotes(text, project.consistency?.notes), base.length + 1);
-      const castRecord = cast.record;
+      const input =
+        source ??
+        (request?.replace
+          ? project.cards.find(item => item.id === request.replace)
+          : request?.near);
+      const lineAtGeneration = request?.lineAtGeneration ?? frameLine(input);
+      const castRecord = { ...cast.record, ...(lineAtGeneration && { lineAtGeneration }) };
       if (!video) {
         const sources = [...base, ...cast.cards];
         const linked = base;
