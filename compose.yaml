@@ -65,6 +65,8 @@ services:
     environment:
       FRAMEOUT_DATABASE_URL: "postgresql+psycopg://frameout:${FRAMEOUT_DB_PASSWORD:?Set FRAMEOUT_DB_PASSWORD in deploy/.env}@db:5432/frameout"
       FRAMEOUT_INTERNAL_TOKEN: "${FRAMEOUT_INTERNAL_TOKEN:?Set FRAMEOUT_INTERNAL_TOKEN in deploy/.env}"
+      # Multipart uploads can exceed the 64 MiB tmpfs. Spool them on the writable volume.
+      TMPDIR: /data/media
       # Private team pictures share the S3 service, under a separate team-media/ prefix.
       FRAMEOUT_S3_BUCKET: "${FRAMEOUT_S3_BUCKET:-}"
       FRAMEOUT_S3_PREFIX: "${FRAMEOUT_S3_PREFIX:-frameout/}"

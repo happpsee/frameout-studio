@@ -175,7 +175,9 @@ export async function accountCall<T>(path: string, init: RequestInit = {}): Prom
   const response = await fetch(ACCOUNT_PATH + path, {
     ...init,
     headers: {
-      ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(init.body && !(init.body instanceof FormData)
+        ? { 'Content-Type': 'application/json' }
+        : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     credentials: 'omit',

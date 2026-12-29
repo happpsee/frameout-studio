@@ -28,6 +28,7 @@ import CustomVideoImport from './CustomVideoImport';
 import { isDesktop } from '../../platform';
 import { canRememberKeys } from './secrets';
 import ServiceKey from './ServiceKey';
+import FilmShares from './FilmShares';
 import TopUp from './TopUp';
 import { serverKeepsWork, usesServerStorage } from '../../core/project/server-storage';
 import { browserProjectsToUpload, uploadBrowserProjects } from '../../core/project/upload-local';
@@ -205,6 +206,7 @@ export default function AccountSection() {
         <SignIn />
       )}
       {signedIn && view && <TopUp />}
+      {signedIn && view && <FilmShares key={view.email} />}
       {serverKeepsWork() && (
         <small className="fo-account-storage">
           {usesServerStorage()

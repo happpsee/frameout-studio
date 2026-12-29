@@ -2,8 +2,14 @@
     encode zstd gzip
 
     # Match the backend's 16 MiB request limit, including JSON/base64 bytes.
-    request_body {
+    @regular not path /api/account/shares
+    request_body @regular {
         max_size 16777216
+    }
+
+    # Only exported movie uploads can be larger.
+    request_body /api/account/shares {
+        max_size 314572800
     }
 
     # Default upstream read/header timeouts are not shortened: image generation
