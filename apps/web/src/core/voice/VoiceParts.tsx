@@ -68,8 +68,8 @@ export function VoiceSection() {
       <strong id="fo-voice-heading">{msg('配音', 'Voices')}</strong>
       <span>
         {msg(
-          '给台词和旁白配音用火山引擎的豆包语音，约 3 元一万字。在豆包语音控制台开通“语音合成大模型 2.0”，再创建 API Key 填在这里。',
-          'Lines and narration are read by Volcengine Doubao Voice, about ¥3 per 10,000 characters. Turn on Speech Synthesis 2.0 in its console, then create an API key.',
+          '在火山引擎开通豆包语音合成 3.0，再填入 API Key。3.0 每万字符约 1.5 元，一个汉字计两个字符。旧项目可继续使用已开通的 2.0 音色。',
+          'Enable Doubao Speech Synthesis 3.0 in Volcengine, then add your API key. About ¥1.50 per 10,000 characters. Each Han character counts twice. Existing projects can still use enabled 2.0 voices.',
         )}
       </span>
       <VoiceKeyField />

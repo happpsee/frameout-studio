@@ -100,7 +100,7 @@ export default function DubDialog(props: Props) {
   );
   const [hasKey, setHasKey] = useState(() => Boolean(voiceKey()));
   const dubbing = useDubbing(props, voices);
-  const characters = lines.reduce((sum, item) => sum + item.line.length, 0);
+
   const working = dubbing.done !== null && !dubbing.error;
   // Over the whole studio, not inside the bar that opened it.
   return createPortal(
@@ -149,8 +149,8 @@ export default function DubDialog(props: Props) {
                 `Voicing ${dubbing.done}/${lines.length}`,
               )
             : msg(
-                `开始配音 ≈${formatYuan(voicePrice(characters))}`,
-                `Voice them ≈${formatYuan(voicePrice(characters))}`,
+                `开始配音 ≈${formatYuan(voicePrice(lines, voices))}`,
+                `Voice them ≈${formatYuan(voicePrice(lines, voices))}`,
               )}
         </button>
       </footer>
