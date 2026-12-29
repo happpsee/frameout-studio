@@ -1,7 +1,8 @@
 // 团队: make a team, invite people by email, see who is in it and who may publish to its asset
-// library. A team shares assets only; each member's projects and canvases stay their own.
+// library. A team shares published assets and delivered shots. each member's projects and canvases stay their own.
 import { type FormEvent, useEffect, useState, useSyncExternalStore } from 'react';
 import { msg } from '../../i18n';
+import TeamEpisodes from './TeamEpisodes';
 import Icon from '../../ui/Icon';
 import { SignIn } from '../../shell/settings/AccountSection';
 import { accountSnapshot, subscribeAccount } from '../../shell/settings/account';
@@ -229,6 +230,7 @@ function SignedOut() {
 export default function TeamsPage() {
   const { signedIn } = useSyncExternalStore(subscribeAccount, accountSnapshot);
   const teams = useSyncExternalStore(subscribeTeams, teamsSnapshot);
+  const [episodes, setEpisodes] = useState(false);
   const [teamId, setTeamId] = useState<string>();
   const [team, setTeam] = useState<TeamDetail>();
   const [error, setError] = useState('');
@@ -274,15 +276,32 @@ export default function TeamsPage() {
           <h1>{chosen.name}</h1>
           <p className="is-faint">
             {msg(
-              '成员共用这个团队的资产库；每个人的项目和画布只属于自己。“能发布”的成员可以往资产库发新版本。',
-              'Members share this team’s asset library; projects and canvases stay their own. Members who can publish add new versions to the library.',
+              '团队共享资产库和主动交付的镜头。个人项目和画布保持私有。“能发布”的成员可发布资产新版本。',
+              'Teams share published assets and delivered shots. Projects and canvases stay private. Publishers can add asset versions.',
             )}
           </p>
           {error && <small role="alert">{error}</small>}
           {team?.id === chosen.id && (
             <>
-              <Members team={team} onChange={setTeam} />
-              <Leave team={team} onLeft={() => setTeamId(undefined)} />
+              <nav
+                className="fo-cut-row fo-cut-tabs"
+                aria-label={msg('团队工作区', 'Team workspace')}
+              >
+                <button type="button" aria-pressed={!episodes} onClick={() => setEpisodes(false)}>
+                  {msg('成员管理', 'Members')}
+                </button>
+                <button type="button" aria-pressed={episodes} onClick={() => setEpisodes(true)}>
+                  {msg('分集成片', 'Episode cuts')}
+                </button>
+              </nav>
+              {episodes ? (
+                <TeamEpisodes key={team.id} team={team} />
+              ) : (
+                <>
+                  <Members team={team} onChange={setTeam} />
+                  <Leave team={team} onLeft={() => setTeamId(undefined)} />
+                </>
+              )}
             </>
           )}
         </section>

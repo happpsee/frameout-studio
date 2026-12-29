@@ -38,3 +38,46 @@ it('passes a signed GET through cloud and desktop without following it with inte
   expect(redirect.headers.get('cache-control')).toBe('no-store');
   expect(backend).toHaveBeenCalledTimes(2);
 });
+
+it('streams a team delivery and the private clip through desktop and cloud', async () => {
+  const team = '/teams/' + 'a'.repeat(16);
+  const delivery = team + '/episodes/' + 'b'.repeat(16) + '/deliver';
+  const clip = team + '/clips/' + 'c'.repeat(32) + '/video';
+  const messages: { url: string; auth: string | null; internal: string | null; data: string }[] =
+    [];
+  const backend = vi.fn(async (url: string, init: RequestInit) => {
+    const headers = new Headers(init.headers);
+    const data = init.body ? await new Response(init.body).text() : '';
+    messages.push({
+      url,
+      auth: headers.get('authorization'),
+      internal: headers.get('x-internal-token'),
+      data,
+    });
+    return url.endsWith('/video')
+      ? new Response('video bytes', { headers: { 'content-type': 'video/webm' } })
+      : Response.json({ ok: true }, { status: 201 });
+  });
+  const accountApi = { url: 'http://api.internal', token: 'internal' };
+  const cloudUrl = await serve(createApp(createSettings({ accountApi }), { fetch: backend }));
+  const desktop = (await serve(createApp(createSettings({ cloudUrl })))) + '/api/account';
+  const headers = { authorization: 'Bearer test' };
+  const form = new FormData();
+  form.append('video', new Blob(['video bytes'], { type: 'video/webm' }), 'clip.webm');
+  expect((await fetch(desktop + delivery, { method: 'POST', body: form, headers })).status).toBe(
+    201,
+  );
+  expect((await fetch(desktop + clip)).status).toBe(401);
+  const video = await fetch(desktop + clip, { headers });
+  expect(await video.text()).toBe('video bytes');
+  expect(video.headers.get('cache-control')).toContain('no-store');
+  expect(messages).toEqual([
+    {
+      url: accountApi.url + delivery,
+      auth: 'Bearer test',
+      internal: 'internal',
+      data: expect.stringContaining('video bytes'),
+    },
+    { url: accountApi.url + clip, auth: 'Bearer test', internal: 'internal', data: '' },
+  ]);
+});
