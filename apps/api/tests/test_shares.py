@@ -1,7 +1,10 @@
 """The movie is private even when the browser can seek. No cloud storage is contacted."""
 
+import sqlite3
 import threading
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import ClassVar
@@ -197,6 +200,91 @@ def test_no_bucket(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert api.post("/shares", headers=owner).status_code == 503
 
 
+@pytest.mark.parametrize("invalid", ["0", "-1", "1.5", "+2", "36501", "１", "private-value"])
+def test_invalid_share_policy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, invalid: str
+) -> None:
+    monkeypatch.setenv("FRAMEOUT_FILM_SHARE_MAX_DAYS", invalid)
+    with pytest.raises(ValueError, match="FRAMEOUT_FILM_SHARE_MAX_DAYS") as error:
+        create_app("sqlite://", "internal", tmp_path)
+    assert "private-value" not in str(error.value)
+
+
+def test_film_lifetime(
+    tmp_path: Path, bucket: type[PrivateBucket], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = f"sqlite:///{tmp_path}/share.sqlite"
+    monkeypatch.setenv("FRAMEOUT_FILM_SHARE_MAX_DAYS", " 007 ")
+    api = TestClient(create_app(url, "internal", tmp_path))
+    owner = register(api, "owner@x.co")
+    assert api.get("/shares/policy", headers=INTERNAL).status_code == 401
+    pat = api.post("/me/tokens", headers=owner, json={"name": "script"}).json()["token"]
+    script = {**INTERNAL, "Authorization": "Bearer " + pat}
+    assert api.get("/shares/policy", headers=script).status_code == 403
+    assert api.get("/shares/policy", headers=owner).json() == {"enabled": True, "max_days": 7}
+    for bad in ["", "-1", "0", "8", "1.5", "+2", "１", "1" * 100, ["1", "2"]]:
+        response = api.post(
+            "/shares", headers=owner, files=FILES, data={"title": "old", "expires_in_days": bad}
+        )
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == "SHARE_LIFETIME"
+    assert not bucket.objects
+    start = datetime(2027, 1, 1, tzinfo=UTC)
+    monkeypatch.setattr("frameout_api.shares._now", lambda: start)
+    data = {"title": "Full duration"}
+    full = api.post("/shares", headers=owner, files=FILES, data=data).json()
+    assert datetime.fromisoformat(full["expires_at"]) == start + timedelta(days=7)
+    data = {"title": "Short", "expires_in_days": "1"}
+    short = api.post("/shares", headers=owner, files=FILES, data=data).json()
+    assert not short["expired"] and datetime.fromisoformat(short["created_at"]) == start
+    assert datetime.fromisoformat(short["expires_at"]) == start + timedelta(days=1)
+    path = "/s/" + short["id"]
+    assert api.get(path, headers=INTERNAL).status_code == 200
+    # Pausing and clearing the limit must not extend existing links.
+    monkeypatch.setenv("FRAMEOUT_DISABLE_FILM_SHARING", "1")
+    paused = TestClient(create_app(url, "internal", tmp_path))
+    assert paused.get("/shares/policy", headers=owner).json() == {"enabled": False, "max_days": 7}
+    assert paused.get(path, headers=INTERNAL).status_code == 404
+    monkeypatch.setattr("frameout_api.shares._now", lambda: start + timedelta(days=1))
+    monkeypatch.delenv("FRAMEOUT_DISABLE_FILM_SHARING")
+    monkeypatch.delenv("FRAMEOUT_FILM_SHARE_MAX_DAYS")
+    api = TestClient(create_app(url, "internal", tmp_path))
+    assert api.get("/shares/policy", headers=owner).json() == {"enabled": True, "max_days": None}
+    assert api.get("/s/" + full["id"], headers=INTERNAL).status_code == 200
+    for suffix in ["", "/0", "/1", "/2"]:
+        assert api.get(path + suffix, headers=INTERNAL).status_code == 404
+        assert api.head(path + suffix, headers=INTERNAL).status_code == 404
+    assert api.get(path + "/0", headers={**INTERNAL, "Range": "bytes=0-"}).status_code == 404
+    assert not bucket.ranges
+    links = api.get("/shares", headers=owner).json()["shares"]
+    expired = next(link for link in links if link["id"] == short["id"])
+    assert expired == {**short, "url": "", "expired": True}
+    assert len(bucket.objects) == 6
+    assert api.delete("/shares/" + short["id"], headers=owner).status_code == 204
+    assert len(bucket.objects) == 3
+
+
+def test_existing_share_migrates_without_expiry(
+    tmp_path: Path, bucket: type[PrivateBucket], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db = tmp_path / "legacy.sqlite"
+    url = f"sqlite:///{db}"
+    monkeypatch.delenv("FRAMEOUT_FILM_SHARE_MAX_DAYS", raising=False)
+    api = TestClient(create_app(url, "internal", tmp_path))
+    owner = register(api, "owner@x.co")
+    old = api.post("/shares", headers=owner, files=FILES, data={"title": "old"}).json()
+    assert old["expires_at"] is None and not old["expired"]
+    with sqlite3.connect(db) as conn:
+        conn.execute("ALTER TABLE film_shares DROP COLUMN expires_at")
+    monkeypatch.setenv("FRAMEOUT_FILM_SHARE_MAX_DAYS", "1")
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        started = list(workers.map(lambda _: create_app(url, "internal", tmp_path), range(2)))
+    for app in started:
+        api = TestClient(app)
+        assert api.get("/shares", headers=owner).json()["shares"] == [old]
+        assert api.get("/s/" + old["id"] + "/0", headers=INTERNAL).content == FILM
+
+
 def test_invalid_and_clamped_ranges() -> None:
     for invalid in [
         "bytes=1-0",
@@ -241,6 +329,7 @@ def test_sharing_pause_stops_uploads_and_public_reads_but_allows_owner_revocatio
 
     monkeypatch.setenv(SHARING_POLICY, "1")
     paused = TestClient(create_app(db, "internal", tmp_path))
+    assert not paused.get("/shares/policy", headers=owner).json()["enabled"]
     listing = paused.get("/shares", headers=owner).json()
     assert listing["enabled"] is False
     assert sorted(listing["shares"], key=lambda link: link["id"]) == sorted(

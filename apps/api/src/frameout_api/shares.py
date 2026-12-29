@@ -6,13 +6,14 @@ import logging
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import BinaryIO
 
 from sqlalchemy import JSON, ForeignKey, String, select
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 from starlette.datastructures import FormData, UploadFile
 
+from .limits import optional_limit
 from .store import Base, StoreError
 from .video_store import VideoStore
 
@@ -21,6 +22,29 @@ MAX_FILM = 250 * 1024 * 1024
 MAX_STILL = 2 * 1024 * 1024
 MAX_BOARDS = 12
 MAX_CHARACTERS = 8
+MAX_DAYS = 36_500
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def lifetime(form: FormData, maximum: int | None) -> int | None:
+    fields = form.getlist("expires_in_days")
+    if not fields:
+        return maximum
+    days = fields[0]
+    limit = maximum or MAX_DAYS
+    if (
+        len(fields) != 1
+        or not isinstance(days, str)
+        or not days.isascii()
+        or not days.isdecimal()
+        or len(days) > 5
+        or not 1 <= int(days) <= limit
+    ):
+        raise StoreError(422, "SHARE_LIFETIME", f"分享有效期应在 1 到 {limit} 天之间")
+    return int(days)
 
 
 class FilmShare(Base):
@@ -30,11 +54,16 @@ class FilmShare(Base):
     folder: Mapped[str] = mapped_column(String(32))
     title: Mapped[str] = mapped_column(String(100))
     description: Mapped[str] = mapped_column(String(1000))
-    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+    created_at: Mapped[datetime]
+    expires_at: Mapped[datetime | None]
     # Part zero is always the film, followed by JPEG boards, then JPEG characters.
     sizes: Mapped[list[int]] = mapped_column(JSON)
     boards: Mapped[int]
     revoked: Mapped[bool] = mapped_column(default=False)
+
+    @property
+    def expired(self) -> bool:
+        return self.expires_at is not None and self.expires_at.replace(tzinfo=UTC) <= _now()
 
 
 @dataclass
@@ -83,6 +112,7 @@ class Shares:
     def __init__(self, session: sessionmaker[Session], storage: VideoStore) -> None:
         self.session = session
         self.storage = storage
+        self.max_days = optional_limit("FRAMEOUT_FILM_SHARE_MAX_DAYS", MAX_DAYS)
 
     def _clean(self, folder: str, count: int) -> None:
         for index in range(count):
@@ -93,6 +123,7 @@ class Shares:
                 logging.getLogger(__name__).warning("分享文件清理失败 %s/%d", folder, index)
 
     def create(self, owner: int, form: FormData) -> FilmShare:
+        days = lifetime(form, self.max_days)
         data = submission(form)
         folder = secrets.token_hex(16)
         share = FilmShare(
@@ -109,6 +140,10 @@ class Shares:
             for i, file in enumerate(data.files):
                 self.storage.put(f"{folder}/{i}", file, "image/jpeg" if i else "video/mp4")
                 uploaded += 1
+            # Start the clock after the private upload has completed.
+            share.created_at = _now()
+            if days is not None:
+                share.expires_at = share.created_at + timedelta(days=days)
             with self.session.begin() as db:
                 db.add(share)
                 db.flush()
@@ -131,7 +166,7 @@ class Shares:
     def shared(self, token: str) -> FilmShare:
         with self.session() as db:
             share = db.get(FilmShare, token)
-            if not share or share.revoked:
+            if not share or share.revoked or share.expired:
                 raise missing()
             return share
 

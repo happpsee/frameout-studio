@@ -33,7 +33,14 @@ class Link(BaseModel):
     id: str
     title: str
     created_at: datetime
+    expires_at: datetime | None
+    expired: bool
     url: str
+
+
+class SharePolicy(BaseModel):
+    enabled: bool
+    max_days: int | None
 
 
 class Links(BaseModel):
@@ -88,12 +95,19 @@ def share_routes(shares: Shares, signed_in: Callable[..., Any]) -> APIRouter:
         return shares.shared(token)
 
     def link(item: FilmShare) -> Link:
+        expired = item.expired
         return Link(
             id=item.token,
             title=item.title,
             created_at=item.created_at.replace(tzinfo=UTC),
-            url=f"{public}/s/{item.token}" if enabled else "",
+            expires_at=item.expires_at.replace(tzinfo=UTC) if item.expires_at else None,
+            expired=expired,
+            url=f"{public}/s/{item.token}" if enabled and not expired else "",
         )
+
+    @router.get("/shares/policy")
+    def policy(_owner: Owner) -> SharePolicy:
+        return SharePolicy(enabled=enabled, max_days=shares.max_days)
 
     @router.get("/shares")
     def mine(owner: Owner) -> Links:

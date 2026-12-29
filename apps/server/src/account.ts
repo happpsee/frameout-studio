@@ -68,8 +68,9 @@ const BACKEND: Record<string, { method: string; path: string }> = {
   'GET /entries': { method: 'GET', path: '/me/entries' },
   'GET /payment-channels': { method: 'GET', path: '/payments/channels' },
   'POST /orders': { method: 'POST', path: '/me/orders' },
-  // Personal API tokens, for the engine API and the agent plugin.
   'GET /shares': { method: 'GET', path: '/shares' },
+  'GET /shares/policy': { method: 'GET', path: '/shares/policy' },
+  // Personal API tokens, for the engine API and the agent plugin.
   'GET /tokens': { method: 'GET', path: '/me/tokens' },
   'POST /tokens': { method: 'POST', path: '/me/tokens' },
 };
