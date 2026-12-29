@@ -11,7 +11,7 @@ type Token = {
   used_at: string | null;
   expires_at?: string | null;
 };
-type TokenList = { tokens: Token[]; max_days?: number | null };
+type TokenList = { tokens: Token[]; max_days?: number | null; can_create?: boolean };
 const day = (iso: string) => new Date(iso).toLocaleDateString();
 
 function Expiry({ value, now }: { value?: string | null; now: number }) {
@@ -43,11 +43,12 @@ export default function ApiTokens() {
   }, []);
 
   // Older servers silently ignore unknown request fields. Offer an expiry only if supported.
+  const canCreate = list && list.can_create !== false;
   const max = list?.max_days;
   const limit = max ?? 36_500;
   const invalid = days !== '' && (!/^\d+$/.test(days) || Number(days) < 1 || Number(days) > limit);
   const create = async () => {
-    if (!list || busy || invalid) return;
+    if (!canCreate || busy || invalid) return;
     setBusy(true);
     setError('');
     try {
@@ -63,7 +64,9 @@ export default function ApiTokens() {
       setDays('');
       await load();
     } catch (problem) {
-      setError((problem as Error).message);
+      if ((problem as { code?: string })?.code === 'SELF_SERVICE_TOKENS_DISABLED')
+        setList(current => current && { ...current, can_create: false });
+      else setError((problem as Error).message);
     } finally {
       setBusy(false);
     }
@@ -88,6 +91,14 @@ export default function ApiTokens() {
           `Scripts and plugins can generate, render and edit your projects as you. API at ${location.origin}/api/v1, docs at /api/v1/openapi.json.`,
         )}
       </small>
+      {list && !canCreate && (
+        <small>
+          {msg(
+            '管理员已关闭自助创建 API 令牌。你仍可查看或删除已有令牌。如需新令牌，请联系管理员。',
+            'Self-service token creation is disabled. You can still view or delete existing tokens. Contact your administrator for a new token.',
+          )}
+        </small>
+      )}
       {made && (
         <div className="fo-account-token-made" role="status">
           <small>{msg('只显示这一次，请现在复制保存。', 'Shown only once. Copy it now.')}</small>
@@ -119,45 +130,47 @@ export default function ApiTokens() {
           ))}
         </ul>
       ) : null}
-      <div
-        className="fo-account-token-new"
-        onKeyDown={event => {
-          if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
-            event.preventDefault();
-            void create();
-          }
-        }}
-      >
-        <label>
-          {msg('令牌名称', 'Token name')}
-          <input
-            value={name}
-            maxLength={60}
-            placeholder={msg('如“剪辑脚本”', 'e.g. "Edit script"')}
-            onChange={event => setName(event.target.value)}
-          />
-        </label>
-        {max !== undefined && (
+      {canCreate && (
+        <div
+          className="fo-account-token-new"
+          onKeyDown={event => {
+            if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
+              event.preventDefault();
+              void create();
+            }
+          }}
+        >
           <label>
-            {msg('有效期（天）', 'Lifetime (days)')}
+            {msg('令牌名称', 'Token name')}
             <input
-              inputMode="numeric"
-              value={days}
-              aria-invalid={invalid}
-              placeholder={
-                max
-                  ? msg(`默认 ${max} 天（上限）`, `Default and max ${max}`)
-                  : msg('默认长期有效', 'No expiry by default')
-              }
-              onChange={event => setDays(event.target.value)}
+              value={name}
+              maxLength={60}
+              placeholder={msg('如“剪辑脚本”', 'e.g. "Edit script"')}
+              onChange={event => setName(event.target.value)}
             />
           </label>
-        )}
-        <button type="button" disabled={busy || invalid || !list} onClick={() => void create()}>
-          {msg('创建令牌', 'Create token')}
-        </button>
-      </div>
-      {invalid && (
+          {max !== undefined && (
+            <label>
+              {msg('有效期（天）', 'Lifetime (days)')}
+              <input
+                inputMode="numeric"
+                value={days}
+                aria-invalid={invalid}
+                placeholder={
+                  max
+                    ? msg(`默认 ${max} 天（上限）`, `Default and max ${max}`)
+                    : msg('默认长期有效', 'No expiry by default')
+                }
+                onChange={event => setDays(event.target.value)}
+              />
+            </label>
+          )}
+          <button type="button" disabled={busy || invalid} onClick={() => void create()}>
+            {msg('创建令牌', 'Create token')}
+          </button>
+        </div>
+      )}
+      {canCreate && invalid && (
         <small role="alert">
           {msg(`请输入 1 到 ${limit} 之间的整数。`, `Enter a whole number from 1 to ${limit}.`)}
         </small>

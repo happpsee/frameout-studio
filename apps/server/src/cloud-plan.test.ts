@@ -187,3 +187,13 @@ it('checks the account session duration independently of enterprise sign-in', ()
     expect(check).not.toThrow(/private-value/);
   }
 });
+
+it('validates the self-service token policy without requiring enterprise sign-in', () => {
+  for (const value of ['', '0', '1'])
+    expect(configure({ FRAMEOUT_DISABLE_SELF_SERVICE_TOKENS: value })).not.toThrow();
+  for (const value of ['true', '01', ' 1 ', 'private-value']) {
+    const check = configure({ FRAMEOUT_DISABLE_SELF_SERVICE_TOKENS: value });
+    expect(check).toThrow('FRAMEOUT_DISABLE_SELF_SERVICE_TOKENS');
+    expect(check).not.toThrow(/private-value/);
+  }
+});
