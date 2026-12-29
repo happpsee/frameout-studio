@@ -18,6 +18,7 @@ from sqlalchemy import ForeignKey, String, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
+from .limits import optional_limit
 from .store import Base, StoreError, User
 
 PREFIX = "fo_pat_"
@@ -27,21 +28,6 @@ MAX_DAYS = 36_500
 
 def _now() -> datetime:
     return datetime.now(UTC)
-
-
-def _limit(name: str, maximum: int) -> int | None:
-    value = os.environ.get(name, "").strip()
-    if not value:
-        return None
-    digits = value.lstrip("0")
-    if (
-        not digits.isascii()
-        or not digits.isdecimal()
-        or len(digits) > len(str(maximum))
-        or int(digits) > maximum
-    ):
-        raise ValueError(f"{name} 必须是 1 到 {maximum} 的整数或留空")
-    return int(digits)
 
 
 class EnterpriseIssue(Base):
@@ -75,8 +61,8 @@ def is_api_token(token: str) -> bool:
 class ApiTokens:
     def __init__(self, session: sessionmaker[Session]) -> None:
         self.session = session
-        self.max_days = _limit("FRAMEOUT_PAT_MAX_DAYS", MAX_DAYS)
-        self.max_tokens = _limit("FRAMEOUT_PAT_MAX_PER_USER", MAX_TOKENS) or MAX_TOKENS
+        self.max_days = optional_limit("FRAMEOUT_PAT_MAX_DAYS", MAX_DAYS)
+        self.max_tokens = optional_limit("FRAMEOUT_PAT_MAX_PER_USER", MAX_TOKENS) or MAX_TOKENS
 
     def create(
         self,

@@ -168,6 +168,16 @@ it('identifies broken integrations without echoing any submitted values', () => 
   }
 });
 
+it('accepts only blank or positive whole days up to the film link limit', () => {
+  for (const value of ['', ' 001 ', '30', '36500'])
+    expect(configure({ FRAMEOUT_FILM_SHARE_MAX_DAYS: value })).not.toThrow();
+  for (const value of ['0', '+1', '1.2', '1e3', '36501', 'private-value']) {
+    const check = configure({ FRAMEOUT_FILM_SHARE_MAX_DAYS: value });
+    expect(check).toThrow('FRAMEOUT_FILM_SHARE_MAX_DAYS');
+    expect(check).not.toThrow(/private-value/);
+  }
+});
+
 it('accepts only blank or positive whole days up to the personal token limit', () => {
   for (const value of ['', ' 001 ', '30', '36500'])
     expect(configure({ FRAMEOUT_PAT_MAX_DAYS: value })).not.toThrow();

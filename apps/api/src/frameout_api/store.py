@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import os
 import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -29,22 +28,14 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from .limits import optional_limit
+
 MAX_SESSION_MINUTES = 30 * 24 * 60
 
 
 def _session_lifetime() -> timedelta:
-    value = os.environ.get("FRAMEOUT_SESSION_MINUTES", "").strip()
-    if not value:
-        return timedelta(minutes=MAX_SESSION_MINUTES)
-    value = value.lstrip("0")
-    if not (
-        value.isascii()
-        and value.isdecimal()
-        and len(value) <= 5
-        and int(value) <= MAX_SESSION_MINUTES
-    ):
-        raise ValueError(f"FRAMEOUT_SESSION_MINUTES 必须是 1 到 {MAX_SESSION_MINUTES} 的整数或留空")
-    return timedelta(minutes=int(value))
+    minutes = optional_limit("FRAMEOUT_SESSION_MINUTES", MAX_SESSION_MINUTES)
+    return timedelta(minutes=minutes or MAX_SESSION_MINUTES)
 
 
 class Base(DeclarativeBase):
@@ -202,6 +193,28 @@ class Store:
                     db.execute(text("ALTER TABLE api_tokens ADD COLUMN expires_at TIMESTAMP"))
                 if "request_id" not in columns:
                     db.execute(text("ALTER TABLE api_tokens ADD COLUMN request_id VARCHAR(36)"))
+        # Older film links retain their original lifetime. A concurrent PostgreSQL
+        # worker may already have added the nullable column after inspection.
+        if "film_shares" in Base.metadata.tables:
+            columns = {c["name"] for c in inspect(self.engine).get_columns("film_shares")}
+            if "expires_at" not in columns:
+                with self.engine.begin() as db:
+                    if db.dialect.name == "postgresql":
+                        db.execute(
+                            text(
+                                "ALTER TABLE film_shares ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP"
+                            )
+                        )
+                    else:
+                        if db.dialect.name == "sqlite":
+                            # SQLite lacks ADD COLUMN IF NOT EXISTS. Serialize the recheck.
+                            db.exec_driver_sql("BEGIN IMMEDIATE")
+                        if "expires_at" not in {
+                            c["name"] for c in inspect(db).get_columns("film_shares")
+                        }:
+                            db.execute(
+                                text("ALTER TABLE film_shares ADD COLUMN expires_at TIMESTAMP")
+                            )
         self.session = sessionmaker(self.engine, expire_on_commit=False)
 
     # ---- 账号与登录

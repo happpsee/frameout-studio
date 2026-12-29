@@ -19,6 +19,8 @@ it('streams only signed-in multipart uploads from desktop through cloud', async 
   const upstream = vi.fn(async (url: string, init: RequestInit) => {
     expect(new Headers(init.headers).get('authorization')).toBe('Bearer user');
     expect(new Headers(init.headers).get('x-internal-token')).toBe('internal');
+    if (url === accountApi.url + '/shares/policy' && init.method === 'GET')
+      return Response.json({ enabled: true, max_days: 7 });
     if (init.method === 'DELETE') {
       expect(url).toBe(accountApi.url + '/shares/' + token);
       return new Response(null, { status: 204 });
@@ -34,6 +36,8 @@ it('streams only signed-in multipart uploads from desktop through cloud', async 
   const desktop = await serve(createApp(createSettings({ cloudUrl })));
   const endpoint = desktop + '/api/account/shares';
   const headers = { authorization: 'Bearer user' };
+  const policy = await fetch(endpoint + '/policy', { headers });
+  expect(await policy.json()).toEqual({ enabled: true, max_days: 7 });
   const body = new FormData();
   body.append('title', '电影');
   body.append('film', new Blob(['movie'], { type: 'video/mp4' }), 'film.mp4');
@@ -44,7 +48,7 @@ it('streams only signed-in multipart uploads from desktop through cloud', async 
   expect(await result.json()).toEqual({ id: token });
   expect(await (await fetch(endpoint, { headers })).json()).toEqual({ shares: [] });
   expect((await fetch(endpoint + '/' + token, { method: 'DELETE', headers })).status).toBe(204);
-  expect(upstream).toHaveBeenCalledTimes(3);
+  expect(upstream).toHaveBeenCalledTimes(4);
 });
 
 it('proxies public seeks and HEAD without passing credentials or a storage URL to viewers', async () => {
