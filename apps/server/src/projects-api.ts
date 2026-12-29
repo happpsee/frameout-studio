@@ -2,7 +2,6 @@
 // read and edit the projects they keep on this server, and put media on their canvas. Edits use
 // the studio's own rules (the same operations as the agent tools), bundled from the web app.
 import { randomBytes } from 'node:crypto';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import express, { type Request, type Response, type Router } from 'express';
@@ -10,7 +9,7 @@ import { renderProject, type Timeline } from './render/project.ts';
 import type { Renders } from './render/renders.ts';
 import { shownRender } from './render/routes.ts';
 import { RelayError } from './relay.ts';
-import { storedFile, writeStored } from './storage.ts';
+import { hasStoredFile, readStored, storedFile, writeStored } from './storage.ts';
 
 type Project = { title: string } & Record<string, unknown>;
 /** What the server takes from the web app's project code (src/headless/project-ops.ts). */
@@ -40,7 +39,7 @@ export async function loadProjectOps(): Promise<ProjectOps> {
   ].filter(Boolean) as string[];
   let ops: ProjectOps | undefined;
   for (const file of files)
-    if (await fs.stat(file).catch(() => null)) {
+    if (await hasStoredFile(file)) {
       ops = (await import(pathToFileURL(file).href)) as ProjectOps;
       break;
     }
@@ -64,6 +63,24 @@ type Index = { version: 1; projects: Entry[] } & Record<string, unknown>;
 const notFound = () => new RelayError(404, 'NOT_FOUND', '找不到这个项目');
 const invalid = (message: string) => new RelayError(400, 'INVALID_REQUEST', message);
 
+const damaged = () =>
+  new RelayError(500, 'PROJECT_DATA_INVALID', '项目数据格式异常，请检查存储或备份');
+
+/** The studio can start with an empty canvas after an invalid restore. The API cannot
+ * safely write changes on top of that fallback. Keep unknown or damaged files intact. */
+async function readDocument(file: string): Promise<Record<string, unknown> | undefined> {
+  const data = await readStored(file);
+  if (data === null) return;
+  let value;
+  try {
+    value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data));
+  } catch {
+    throw damaged();
+  }
+  if (value?.version !== 1) throw damaged();
+  return value;
+}
+
 /** A person's projects in server storage, read and written one change at a time. */
 function projectFiles(root: string, ops: Promise<ProjectOps>) {
   // One change at a time per person, so two requests never write over each other's index.
@@ -76,16 +93,19 @@ function projectFiles(root: string, ops: Promise<ProjectOps>) {
     );
     return next;
   };
-  const read = async (user: number, key: string) =>
-    fs.readFile(storedFile(root, user, key), 'utf8').catch(() => null);
+  const read = (user: number, key: string) => readDocument(storedFile(root, user, key));
   const write = (user: number, key: string, value: unknown) =>
     writeStored(storedFile(root, user, key), JSON.stringify(value));
   const readIndex = async (user: number): Promise<Index> => {
-    const raw = await read(user, INDEX_KEY);
-    const index = raw ? (JSON.parse(raw) as Index) : null;
-    return index?.version === 1 && Array.isArray(index.projects)
-      ? index
-      : { version: 1, projects: [] };
+    const index = await read(user, INDEX_KEY);
+    if (!index) return { version: 1, projects: [] };
+    if (!Array.isArray(index.projects)) throw damaged();
+    const ids = new Set<string>();
+    for (const entry of index.projects) {
+      if (typeof entry?.id !== 'string' || !ID.test(entry.id) || ids.has(entry.id)) throw damaged();
+      ids.add(entry.id);
+    }
+    return index as Index;
   };
   /** The person's project, restored with the studio's rules. */
   const open = async (user: number, id: string) => {
@@ -93,14 +113,15 @@ function projectFiles(root: string, ops: Promise<ProjectOps>) {
     const entry = index.projects.find(item => item.id === id && !item.deletedAt);
     const raw = ID.test(id) && entry ? await read(user, `frameout-project-${id}`) : null;
     if (!entry || !raw) throw notFound();
-    const project = (await ops).restoreProject(JSON.parse(raw));
+    if (!Array.isArray(raw.cards) || !Array.isArray(raw.sequence)) throw damaged();
+    const project = (await ops).restoreProject(raw);
     // The page marks media as missing until it has loaded it; here, a file on the server is there.
     const cards = project.cards as { mediaId?: string; missingMedia?: boolean }[];
     for (const card of cards)
       if (
         card.missingMedia &&
         MEDIA_ID.test(card.mediaId ?? '') &&
-        (await fs.stat(storedFile(root, user, card.mediaId!)).catch(() => null))
+        (await hasStoredFile(storedFile(root, user, card.mediaId!)))
       )
         delete card.missingMedia;
     return { index, entry, project };
