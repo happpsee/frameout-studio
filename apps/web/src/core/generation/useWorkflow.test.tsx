@@ -169,8 +169,10 @@ describe('persisted creative workflow', () => {
         template,
         { [template.slots[0].id]: 'replacement' },
         {},
+        { x: 333, y: 777 },
       ),
     );
+    expect(hook.result.current.workspace.project.workflow?.origin).toEqual({ x: 333, y: 777 });
     expect(client.submitVideo).not.toHaveBeenCalled();
     await act(async () => hook.result.current.workflow.start());
     await act(() => vi.advanceTimersByTimeAsync(3500));

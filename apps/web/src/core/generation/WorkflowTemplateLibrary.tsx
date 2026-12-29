@@ -1,9 +1,12 @@
 import { msg } from '../../i18n';
+import { TEMPLATE_TYPE, type TemplateOrigin } from './template-drop';
 import { useState } from 'react';
 import type { Card, ProjectState, Workflow, WorkflowStep } from '../../types';
 import type { useWorkflow } from './useWorkflow';
 import {
   captureTemplate,
+  templateSources,
+  templatePrice,
   loadTemplates,
   slotChoices,
   storeTemplates,
@@ -31,6 +34,151 @@ function savedMessage(cards: Card[], selected: string[]) {
     : '模板已保存，可在其他项目打开';
 }
 
+function SaveSelection({
+  project,
+  selectedCardIds,
+  workflow,
+  busy,
+  setNotice,
+  onSaved,
+}: Props & {
+  setNotice: (value: string) => void;
+  onSaved: (templates: WorkflowTemplate[], id: string) => void;
+}) {
+  const [name, setName] = useState('');
+  const [inputIds, setInputs] = useState<string[]>([]);
+  const sources = templateSources(project.cards, selectedCardIds);
+  const marked = sources
+    .filter(item => item.optional && inputIds.includes(item.id))
+    .map(item => item.id);
+  const [saving, setSaving] = useState(false);
+  async function save() {
+    setSaving(true);
+    try {
+      const captured = captureTemplate(name, project, selectedCardIds, workflow.config, marked);
+      const next = [...loadTemplates(), captured];
+      await storeTemplates(next);
+      onSaved(next, captured.id);
+      setName('');
+      setInputs([]);
+      setNotice(savedMessage(project.cards, selectedCardIds));
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : '无法保存模板');
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <form
+      onSubmit={event => {
+        event.preventDefault();
+        void save();
+      }}
+    >
+      <label htmlFor="fo-template-name">将画布选区保存为模板</label>
+      <div className="fo-template-save">
+        <input
+          id="fo-template-name"
+          value={name}
+          maxLength={80}
+          onChange={event => setName(event.target.value)}
+          placeholder="模板名称"
+        />
+        <button
+          type="submit"
+          className="fo-plan-preview"
+          disabled={busy || saving || !selectedCardIds.length || !name.trim()}
+        >
+          保存选区
+        </button>
+      </div>
+      {sources.length > 0 && (
+        <fieldset className="fo-template-inputs">
+          <legend>{msg('可替换的输入', 'Replaceable inputs')}</legend>
+          {sources.map(item => (
+            <label key={item.id}>
+              <input
+                type="checkbox"
+                checked={!item.optional || marked.includes(item.id)}
+                disabled={!item.optional || saving}
+                onChange={event =>
+                  setInputs(
+                    event.target.checked
+                      ? [...marked, item.id]
+                      : marked.filter(id => id !== item.id),
+                  )
+                }
+              />
+              {item.name}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      <p className="fo-work-note">
+        {msg(
+          '勾选的卡片在复用时更换，不重新生成。选区外的素材和便签自动作为输入。',
+          'Checked cards become inputs instead of generation steps. Linked external media and notes are always inputs.',
+        )}
+      </p>
+    </form>
+  );
+}
+
+function TemplateHandle({
+  template,
+  origin,
+  busy,
+  workflow,
+  setOrigin,
+  setNotice,
+}: Pick<Props, 'busy' | 'workflow'> & {
+  template: WorkflowTemplate;
+  origin?: TemplateOrigin;
+  setOrigin: (point: TemplateOrigin) => void;
+  setNotice: (value: string) => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="fo-template-drag"
+      disabled={busy}
+      draggable={!busy}
+      onClick={() =>
+        setNotice(
+          msg(
+            '可拖到画布指定生成位置，也可直接预览。',
+            'Drag onto the canvas to choose a position or preview here.',
+          ),
+        )
+      }
+      onDragStart={event => {
+        event.dataTransfer.setData(TEMPLATE_TYPE, template.id);
+        event.dataTransfer.effectAllowed = 'copy';
+        workflow.dropTemplate.current = (id, point) => {
+          if (id !== template.id) return;
+          setOrigin(point);
+          setNotice(
+            msg(
+              '已设置画布落点。替换输入并预览后，再确认生成。',
+              'Drop position set. Bind inputs and preview before running.',
+            ),
+          );
+        };
+      }}
+      onDragEnd={() => {
+        workflow.dropTemplate.current = null;
+      }}
+    >
+      <strong>⠿ {template.name}</strong>
+      <span>
+        {origin
+          ? msg('已定位，可重新拖放', 'Placed. Drag to move')
+          : msg('拖到画布', 'Drag to canvas')}
+      </span>
+    </button>
+  );
+}
+
 export default function WorkflowTemplateLibrary({
   project,
   selectedCardIds,
@@ -38,34 +186,18 @@ export default function WorkflowTemplateLibrary({
   busy,
 }: Props) {
   const [templates, setTemplates] = useState<WorkflowTemplate[]>([]);
-  const [name, setName] = useState('');
   const [selected, setSelected] = useState('');
   const [bindings, setBindings] = useState<Record<string, string>>({});
   const [prompts, setPrompts] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState('');
-  const [saving, setSaving] = useState(false);
+  const [origin, setOrigin] = useState<TemplateOrigin>();
   const template = templates.find(item => item.id === selected);
   function choose(id: string) {
+    setOrigin(undefined);
     setSelected(id);
     setBindings({});
     setPrompts({});
     setNotice('');
-  }
-  async function save() {
-    setSaving(true);
-    try {
-      const captured = captureTemplate(name, project, selectedCardIds, workflow.config);
-      const next = [...loadTemplates(), captured];
-      await storeTemplates(next);
-      setTemplates(next);
-      choose(captured.id);
-      setName('');
-      setNotice(savedMessage(project.cards, selectedCardIds));
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : '无法保存模板');
-    } finally {
-      setSaving(false);
-    }
   }
   return (
     <details
@@ -80,33 +212,13 @@ export default function WorkflowTemplateLibrary({
       }}
     >
       <summary>{msg('工作流模板', 'Workflow templates')}</summary>
-      <form
-        onSubmit={event => {
-          event.preventDefault();
-          void save();
+      <SaveSelection
+        {...{ project, selectedCardIds, workflow, busy, setNotice }}
+        onSaved={(next, id) => {
+          setTemplates(next);
+          choose(id);
         }}
-      >
-        <label htmlFor="fo-template-name">将画布选区保存为模板</label>
-        <div className="fo-template-save">
-          <input
-            id="fo-template-name"
-            value={name}
-            maxLength={80}
-            onChange={event => setName(event.target.value)}
-            placeholder="模板名称"
-          />
-          <button
-            type="submit"
-            className="fo-plan-preview"
-            disabled={busy || saving || !selectedCardIds.length || !name.trim()}
-          >
-            保存选区
-          </button>
-        </div>
-        <p className="fo-work-note">
-          在画布多选生成步骤。连入选区的图片、声音和便签可在复用时更换。
-        </p>
-      </form>
+      />
       <label htmlFor="fo-template-picker">本机模板</label>
       <select
         id="fo-template-picker"
@@ -125,13 +237,15 @@ export default function WorkflowTemplateLibrary({
           onSubmit={event => {
             event.preventDefault();
             try {
-              workflow.prepareTemplate(template, bindings, prompts);
+              if (origin) workflow.prepareTemplate(template, bindings, prompts, origin);
+              else workflow.prepareTemplate(template, bindings, prompts);
               setNotice('计划已预览，请在下方核对费用和步骤后开始生成');
             } catch (error) {
               setNotice(error instanceof Error ? error.message : '模板无法使用');
             }
           }}
         >
+          <TemplateHandle {...{ template, origin, busy, workflow, setOrigin, setNotice }} />
           {template.slots.map(slot => (
             <label key={slot.id}>
               {slot.name} · {{ image: '图片输入', sound: '声音输入', note: '文字输入' }[slot.kind]}
@@ -161,6 +275,10 @@ export default function WorkflowTemplateLibrary({
               />
             </label>
           ))}
+          <strong>
+            {msg('预估总价', 'Estimated total')} ·{' '}
+            {templatePrice(template.steps.map(step => ({ ...step, status: 'queued' })))}
+          </strong>
           <button type="submit" className="fo-plan-preview" disabled={busy}>
             {project.workflow && project.workflow.status !== 'completed'
               ? '替换当前计划并预览'
