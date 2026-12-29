@@ -27,7 +27,21 @@ cp deploy/.env.example deploy/.env
 - `FRAMEOUT_INTERNAL_TOKEN`、`FRAMEOUT_DB_PASSWORD`：各用 `openssl rand -hex 32` 生成一个。
 - 不要放 API Key。
 
-然后运行：
+### 只检查配置
+
+在已安装 Node.js 22.18+、pnpm 和 Docker Compose v2 的开发机上执行 `pnpm cloud:check`。也可传入独立文件，例如 `pnpm cloud:check /private/path/studio.env`。它只读取 Compose 渲染的配置，不启动容器、不连接数据库、不申请证书。和实际启动一样，当前 shell 的同名环境变量会覆盖文件中的值。预检核对域名、两组独立的 64 位十六进制凭据、内网连接、端口、启动顺序和数据卷。保留已有部署的数据库密码，更改环境文件不会自动重置旧卷内的密码。
+
+账号服务将 PostgreSQL 会话固定为 UTC，保证登录和邀请有效期按统一时区计算。如果已有数据库曾在其他时区写入无时区时间列，先核对历史记录。连接设置不会自动转换旧数据。
+
+### 让 Web 和桌面端使用同一套账号
+
+- Web 版由同一域名提供页面和 `/api/account`，通过 Compose 内部网络访问 FastAPI。无需在前端写入后端地址或密钥。
+- 桌面安装包可用 `FRAMEOUT_DESKTOP_CLOUD_URL=https://studio.your-domain.com pnpm build:desktop` 指定默认账号站点。只填公开的 HTTPS 站点地址，禁止携带账号、路径、查询参数或片段。不要将服务端环境文件放入安装包。
+- 运行时的 `FRAMEOUT_CLOUD_URL` 优先于安装包内的地址。例如 `FRAMEOUT_CLOUD_URL=http://127.0.0.1:8100 pnpm desktop` 可连接本机的 `pnpm cloud:local`，明文 HTTP 仅允许回环地址。设置为空字符串可停用默认地址。开发用的独立 Web 服务也可在 `pnpm dev:server` 时指定这个变量。
+
+### 启动服务
+
+确认目标服务器与域名后，在服务器上运行：
 
 ```bash
 docker compose --env-file deploy/.env config --quiet
@@ -174,6 +188,8 @@ curl -H "Authorization: Bearer $FRAMEOUT_TOKEN" "https://$FRAMEOUT_DOMAIN/api/v1
 
 ## 发布后验收
 
+- 访问 `https://你的域名/api/ready`。返回 200 且 `status` 为 `ok` 说明 Web 服务可以用内部令牌访问账号后端并查询账号表。503 表示账号链路未就绪，检查 api、db 与共享令牌。未接内部账号后端的独立桌面服务只需检查 `/api/health`。
+- 用专用测试账号在 Web 建立团队并发布测试资产，再从桌面版登录同一账号核对团队和版本。重启后再次核对，完成后清理测试数据。无需购买模型调用或发送邀请。
 - 访问 `https://你的域名/api/health`，应返回 `{"status":"ok","service":"frameout-api"}`。
 - 打开首页，进入画布，上传图片或视频，试用镜头编排、缩放、返回首页再进入、刷新恢复。
 - 从手机移动网络打开，再从微信聊天中的实际 HTTPS 链接打开。

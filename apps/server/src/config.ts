@@ -1,6 +1,7 @@
 // Server configuration. Users' provider keys never come from here: only FRAMEOUT's own, in the
 // cloud, for calls paid from a 帧外账号.
 import path from 'node:path';
+import { cloudOrigin } from './cloud-origin.ts';
 import {
   officialCatalog,
   OFFICIAL_BASE_URLS,
@@ -104,7 +105,7 @@ export function settingsFromEnv(
         return key ? [[provider, key]] : [];
       }),
     ),
-    ...(env.FRAMEOUT_CLOUD_URL && { cloudUrl: env.FRAMEOUT_CLOUD_URL.replace(/\/+$/, '') }),
+    ...(env.FRAMEOUT_CLOUD_URL && { cloudUrl: cloudOrigin(env.FRAMEOUT_CLOUD_URL) }),
     sweepHolds: true,
     ...(Number(env.FRAMEOUT_MARKUP) >= 1 && { markup: Number(env.FRAMEOUT_MARKUP) }),
     // FRAMEOUT_ARK_BASE_URL and so on, and every *.json in FRAMEOUT_MANIFESTS_DIR.

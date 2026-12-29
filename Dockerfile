@@ -33,5 +33,5 @@ COPY --from=build --chown=10001:10001 /build/apps/web/dist ./frontend/dist
 USER 10001:10001
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD ["node", "-e", "fetch('http://127.0.0.1:8000/api/health').then(r => r.json()).then(j => process.exit(j.status === 'ok' ? 0 : 1), () => process.exit(1))"]
+  CMD ["node", "-e", "fetch('http://127.0.0.1:8000/api/' + (process.env.FRAMEOUT_ACCOUNT_API_URL ? 'ready' : 'health')).then(r => r.json()).then(j => process.exit(j.status === 'ok' ? 0 : 1), () => process.exit(1))"]
 CMD ["node", "server/index.cjs"]

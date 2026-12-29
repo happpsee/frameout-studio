@@ -13,6 +13,8 @@ from typing import Annotated, Literal
 from fastapi import Depends, FastAPI, Header, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 
 from .api_tokens import ApiTokens, api_token_routes, is_api_token
 from .enterprise_tokens import enterprise_routes
@@ -182,6 +184,15 @@ def create_app(
 
     @app.get("/health")
     def health() -> Health:
+        return Health(status="ok")
+
+    @app.get("/ready", dependencies=[Internal])
+    def ready() -> Health:
+        try:
+            with store.session() as db:
+                db.execute(select(User.id).limit(1))
+        except SQLAlchemyError as error:
+            raise StoreError(503, "NOT_READY", "账号服务暂不可用") from error
         return Health(status="ok")
 
     @app.post("/accounts", status_code=201, dependencies=[Internal])
