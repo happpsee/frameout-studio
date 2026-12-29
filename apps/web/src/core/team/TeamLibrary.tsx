@@ -12,7 +12,8 @@ import './teams.css';
 export function useTeamPicture(teamId: string, hash?: string) {
   const [url, setUrl] = useState('');
   useEffect(() => {
-    if (!hash) return setUrl('');
+    setUrl('');
+    if (!hash) return;
     let live = true;
     let src = '';
     teamPicture(teamId, hash).then(

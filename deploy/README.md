@@ -36,9 +36,22 @@ docker compose --env-file deploy/.env ps
 docker compose --env-file deploy/.env logs --tail=100 caddy app api
 ```
 
-域名解析和 80/443 入站正确后，Caddy 会申请证书并自动续期。证书保存在 `caddy_data` 卷，账号数据在 `db_data` 卷，团队图片在 `media` 卷；日常停止或更新不要使用 `down -v` 删除这些卷。
+域名解析和 80/443 入站正确后，Caddy 会申请证书并自动续期。证书保存在 `caddy_data` 卷，账号数据在 `db_data` 卷，未启用对象存储时团队图片在 `media` 卷；日常停止或更新不要使用 `down -v` 删除这些卷。
 
 镜像构建需要访问 Node、Python 基础镜像仓库与 npm、PyPI 包索引。如果服务器无法访问这些源，可以在能联网的机器构建同架构镜像，再传到服务器；不要直接使用来源不明的镜像代理。
+
+## 团队设定图对象存储
+
+在生产环境准备一个私有 S3 兼容桶。引擎结果和团队设定图共用 `FRAMEOUT_S3_*` 配置。团队图片保存在 `<前缀>team-media/<SHA-256>`，相同内容只存一份，数据库记录哪些团队有权使用这张图。
+
+1. 设置 `FRAMEOUT_S3_BUCKET`、`FRAMEOUT_S3_REGION`。自定义 S3 服务还需填写客户端和后端都能访问的 HTTPS 地址 `FRAMEOUT_S3_ENDPOINT`。默认路径形式为 `端点/桶/对象`，需要虚拟主机形式时设 `FRAMEOUT_S3_PATH_STYLE=0`。可选 `FRAMEOUT_S3_PREFIX` 默认为 `frameout/`，自定义目录前缀以 `/` 结尾。
+2. 通过实例角色或在部署环境注入 `FRAMEOUT_S3_ACCESS_KEY_ID`、`FRAMEOUT_S3_SECRET_ACCESS_KEY` 提供访问权限。团队图片需能 HEAD、读取和写入对象，允许在该前缀下列举对象，以便不存在的对象返回 404。存储服务需支持 `If-None-Match: *` 条件写入。启用引擎 API 时还需保留引擎结果的原有权限。
+3. 为桶配置 CORS，允许工作台来源发起无凭据的 GET。桌面工作台使用动态回环端口，如需支持这些来源，可为无凭据 GET 设置 `AllowedOrigins: ["*"]`。保持桶私有，不开放匿名读写。重新构建并启动 `app` 和 `api`。
+4. 由能发布的成员发布一张图，另一位成员打开团队资产库。网络面板应显示 `/api/account/teams/{team}/media/{hash}/access` 鉴权后从存储下载。签名 GET 有效 10 分钟，不要分享或记录完整地址。移除成员后无法再申请地址，已签发地址在到期前仍然有效。
+
+浏览器通过 Cache Storage、桌面端通过本机存储，按成员、团队和校验值缓存已校验的图片。再次读取时仍先向服务端验证成员资格，缓存命中可省去图片下载。清理浏览器站点数据会清除浏览器缓存。
+
+留空 `FRAMEOUT_S3_BUCKET` 继续使用 `media` 卷。启用对象存储时保留旧卷，历史设定图在第一次访问时校验并迁移，旧文件保留。新图只写入对象存储，存储异常时返回错误。备份时请同时保留数据库、桶及尚未迁移完的旧卷。要切回纯本机模式，先将桶中团队图片按哈希文件名恢复至 `FRAMEOUT_MEDIA_DIR`。
 
 ## 在其他机器构建后传入
 

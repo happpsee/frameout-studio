@@ -105,7 +105,7 @@ export function backend(
   });
 }
 
-/** A team picture, up or down, passed through as bytes: the backend checks who may. */
+/** Pass team pictures or a short-lived download location back to the member. */
 function mediaRoute(settings: Settings, fetchImpl: FetchImpl): express.RequestHandler {
   return async (req, res) => {
     const { team, hash } = req.params as { team: string; hash: string };
@@ -129,9 +129,19 @@ function mediaRoute(settings: Settings, fetchImpl: FetchImpl): express.RequestHa
         method: req.method,
         headers,
         body,
-        redirect: 'error',
+        redirect: upload ? 'error' : 'manual',
         signal: AbortSignal.timeout(60_000),
       });
+      // The cloud and the desktop must never follow a signed URL with account/internal headers.
+      if (answer.status === 302 && !upload) {
+        const location = answer.headers.get('location') ?? '';
+        if (!/^https?:\/\//i.test(location)) throw new Error('Invalid download URL');
+        return void res
+          .status(302)
+          .set('cache-control', 'no-store')
+          .set('location', location)
+          .end();
+      }
       res.status(answer.status);
       const type = answer.headers.get('content-type');
       if (type) res.type(type);

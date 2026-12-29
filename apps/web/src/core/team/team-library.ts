@@ -2,6 +2,7 @@
 // versions never change. Pictures go by the SHA-256 of their bytes, so each is sent only once.
 import { accountBytes, accountCall } from '../../shell/settings/account';
 import { getMedia } from '../project/media-store';
+import { sha256 } from './team-picture';
 import { markPublished, type AssetKind, type WorldAsset } from '../world/world-library';
 
 export interface TeamImage {
@@ -49,10 +50,7 @@ const version = (raw: RawVersion): TeamVersion => ({
   publishedAt: raw.published_at,
 });
 
-async function sha256(blob: Blob) {
-  const digest = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
-  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
-}
+export { teamPicture } from './team-picture';
 
 /** Each asset of the team at its newest version, newest first. */
 export const teamAssets = async (teamId: string) =>
@@ -63,10 +61,6 @@ export const assetVersions = async (teamId: string, assetId: string) =>
   (
     await accountCall<{ versions: RawVersion[] }>(`/teams/${teamId}/assets/${assetId}/versions`)
   ).versions.map(version);
-
-/** A team picture's bytes. */
-export const teamPicture = (teamId: string, hash: string) =>
-  accountBytes(`/teams/${teamId}/media/${hash}`);
 
 /**
  * Publishes `asset` to the team: a new version of the team asset it was published as before, or a
