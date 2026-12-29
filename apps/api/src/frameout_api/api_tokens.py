@@ -187,6 +187,8 @@ class TokenList(BaseModel):
     tokens: list[TokenOut]
     max_days: int | None
     can_create: bool
+    max_tokens: int | None = None
+    server_time: datetime | None = None
 
 
 def _out(row: ApiToken) -> TokenOut:
@@ -221,6 +223,8 @@ def api_token_routes(tokens: ApiTokens, signed_in: Callable[..., tuple[User, str
             tokens=[_out(row) for row in tokens.of(person(me).id)],
             max_days=tokens.max_days,
             can_create=can_create,
+            max_tokens=tokens.max_tokens,
+            server_time=_now(),
         )
 
     @router.post("", status_code=201)

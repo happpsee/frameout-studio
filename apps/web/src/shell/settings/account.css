@@ -214,6 +214,47 @@
 .fo-account-tokens small[role='alert'] {
   color: var(--fo-danger);
 }
+.fo-token-capacity {
+  padding-block: 2px;
+  font-size: var(--fo-t-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--fo-text-3);
+}
+.fo-token-capacity > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.fo-token-capacity .fo-token-usage {
+  flex: 1 1 48px;
+  height: 4px;
+  overflow: hidden;
+  background: var(--fo-line-3);
+  border-radius: 2px;
+}
+.fo-token-usage i {
+  display: block;
+  height: 100%;
+  background: var(--fo-lime-mark);
+  border-radius: inherit;
+}
+.fo-token-capacity.is-full {
+  color: var(--fo-warn);
+}
+.fo-token-capacity.is-full .fo-token-usage i {
+  background: currentColor;
+}
+.fo-token-capacity button {
+  padding: 4px 8px;
+  font-size: inherit;
+  margin-left: auto;
+}
+.fo-token-capacity small {
+  display: block;
+  margin-top: 3px;
+  color: var(--fo-text-4);
+}
 .fo-account-tokens ul {
   display: flex;
   flex-direction: column;
