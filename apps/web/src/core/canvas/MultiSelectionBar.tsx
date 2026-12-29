@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { msg } from '../../i18n';
 import { type EditorMessage, editorText as t } from '../editor-text';
 import { useHotkeys } from 'react-hotkeys-hook';
@@ -12,6 +13,7 @@ import './MultiSelectionBar.css';
 
 interface MultiSelectionBarProps {
   selection: MultiSelection;
+  children?: ReactNode;
   cards: Card[];
   /** The studio is on screen; keys are ignored otherwise. */
   enabled: boolean;
@@ -31,6 +33,7 @@ const ARRANGE: { mode: ArrangeMode; label: EditorMessage; icon: string }[] = [
 /** Actions for two or more selected cards: add them to the cut, delete them, or deselect. */
 export default function MultiSelectionBar({
   selection,
+  children,
   cards,
   enabled,
   busy,
@@ -69,6 +72,7 @@ export default function MultiSelectionBar({
         <Icon name="plus" />
         <span>{t('加入成片')}</span>
       </button>
+      {children}
       {ARRANGE.map(({ mode, label, icon }) => (
         <button
           key={mode}

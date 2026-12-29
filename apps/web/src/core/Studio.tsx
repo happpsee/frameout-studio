@@ -75,6 +75,7 @@ import { ReviewDialog } from './film/ShotReviews';
 import ShotList from './canvas/ShotList';
 import CanvasTools, { type PanelTab } from './canvas/CanvasTools';
 import SelectionActions from './canvas/SelectionActions';
+import ShotGrid from './storyboard/ShotGrid';
 import MultiSelectionBar from './canvas/MultiSelectionBar';
 import ZoomControl from './canvas/ZoomControl';
 import Composer from './generation/Composer';
@@ -906,7 +907,17 @@ export default function Studio({
                 toast={toast}
                 onAddShots={addToSequence}
                 onArrange={arrangeCards}
-              />
+              >
+                <ShotGrid
+                  ids={canvas.selection.ids}
+                  project={project}
+                  getProject={getProject}
+                  update={update}
+                  generation={generation}
+                  busy={active}
+                  toast={toast}
+                />
+              </MultiSelectionBar>
 
               {!desktop && composer}
               <ZoomControl

@@ -2,7 +2,7 @@ import { msg } from '../../../i18n';
 import { useState } from 'react';
 import type { Card, Shot } from '../../../types';
 
-export function boardPrompt(text: string, cols: number) {
+export function boardPrompt(text: string, cols: number, requestedRows?: number) {
   const shots = text
     .split(/\r?\n/)
     .map(s => s.trim())
@@ -10,7 +10,9 @@ export function boardPrompt(text: string, cols: number) {
   if (!shots.length) throw new Error('至少填写一个分镜。');
   if (!Number.isInteger(cols) || cols < 1 || cols > 8 || shots.length > cols * 8)
     throw new Error('每边最多 8 格，请调整列数或减少镜头。');
-  const rows = Math.ceil(shots.length / cols);
+  const rows = requestedRows ?? Math.ceil(shots.length / cols);
+  if (!Number.isInteger(rows) || rows < 1 || rows > 8 || rows * cols < shots.length)
+    throw new Error('宫格数量不足或行数无效。');
   const cells = Array.from(
     { length: rows * cols },
     (_, i) =>
