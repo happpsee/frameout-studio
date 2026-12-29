@@ -36,6 +36,33 @@ function takeCookie(req: Request, res: Response, name: string) {
   return readCookie(req, name);
 }
 
+/** The desktop sidecar has no browser callback on the company site. Mirror its password
+ * restrictions without forwarding local credentials or offering a redirect that cannot finish. */
+async function desktopPolicy(site: string | null, fetchImpl: FetchImpl) {
+  const off = { enabled: false, name: '', only: false };
+  if (!site) return off;
+  const answer = await fetchImpl(site + OIDC_PATH + '/config', {
+    method: 'GET',
+    redirect: 'error',
+    signal: AbortSignal.timeout(8_000),
+  });
+  if (answer.status === 404) return off;
+  if (!answer.ok) throw new Error('Sign-in settings unavailable');
+  const config = (await answer.json()) as {
+    enabled?: boolean;
+    only?: boolean;
+    password_disabled?: boolean;
+  };
+  if (typeof config?.enabled !== 'boolean') throw new Error('Invalid sign-in settings');
+  const strict = config.password_disabled === true;
+  return {
+    ...off,
+    only: strict || config.only === true,
+    password_disabled: strict,
+    ...(strict && { web_sign_in_url: site }),
+  };
+}
+
 export function oidcRoutes(settings: Settings, fetchImpl: FetchImpl): Router {
   const router = express.Router();
   const ask = (method: string, path: string, o?: { body?: unknown; authorization?: string }) =>
@@ -43,8 +70,9 @@ export function oidcRoutes(settings: Settings, fetchImpl: FetchImpl): Router {
 
   /** Whether the page shows 「用企业账号登录」, and whether sign-up with a password is off. */
   router.get('/config', async (_req, res) => {
-    if (!settings.accountApi) return void res.json({ enabled: false, name: '', only: false });
     try {
+      if (!settings.accountApi)
+        return void res.json(await desktopPolicy(settings.cloudUrl, fetchImpl));
       const answer = await ask('GET', '/oidc/config');
       res.status(answer.status).json(await answer.json());
     } catch {

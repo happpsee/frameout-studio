@@ -5,6 +5,7 @@
 import { ACCOUNT_KEY_PREFIX, PROVIDERS } from '@frameout/shared';
 import { giveKey } from '../../core/generation/engine-tasks';
 import { msg } from '../../i18n';
+import { ACCOUNT_PATH } from './oidc';
 import type { AIConfig } from '../../types';
 import { readStoredValue, writeStoredValue } from '../../core/project/desktop-storage';
 import { canRememberKeys, rememberedKey, rememberKey } from './secrets';
@@ -67,7 +68,6 @@ export const accountVideoLabel = (service: AccountVideoService) =>
     minimax: msg('海螺', 'Hailuo'),
     vidu: 'Vidu',
   })[service];
-const ACCOUNT_PATH = '/api/account';
 
 let token = '';
 /** The 百炼 key for this session, when it is not remembered in the keychain. */
@@ -171,23 +171,6 @@ function backFromOidc() {
     });
   return true;
 }
-
-export interface OidcConfig {
-  enabled: boolean;
-  name: string;
-  /** Sign-up with email and password is off: only the company account. */
-  only: boolean;
-}
-let oidcConfigLoad: Promise<OidcConfig> | null = null;
-/** Whether this server signs in with a company account; asked once. */
-export function oidcConfig(): Promise<OidcConfig> {
-  const off: OidcConfig = { enabled: false, name: '', only: false };
-  oidcConfigLoad ??= fetch(ACCOUNT_PATH + '/oidc/config', { credentials: 'omit' })
-    .then(response => (response.ok ? (response.json() as Promise<OidcConfig>) : off))
-    .catch(() => off);
-  return oidcConfigLoad;
-}
-export const startOidc = () => window.location.assign(ACCOUNT_PATH + '/oidc/start');
 
 /** A request to the 帧外账号 service as the signed-in user. */
 export async function accountCall<T>(path: string, init: RequestInit = {}): Promise<T> {

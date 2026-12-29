@@ -11,10 +11,13 @@ function checkIdentity(api: Env) {
   const issuer = api.FRAMEOUT_OIDC_ISSUER;
   const client = api.FRAMEOUT_OIDC_CLIENT_ID;
   const secret = api.FRAMEOUT_OIDC_CLIENT_SECRET;
-  const only = api.FRAMEOUT_OIDC_ONLY || '0';
+  const flags = ['FRAMEOUT_OIDC_ONLY', 'FRAMEOUT_OIDC_DISABLE_PASSWORD'];
+  for (const flag of flags) {
+    if (!['0', '1'].includes(api[flag] || '0')) throw new Error(flag + ' 只能留空或填 0、1');
+  }
+  const restricted = flags.some(flag => api[flag] === '1');
   const operator = api.FRAMEOUT_TOKEN_OPERATOR;
-  if (only !== '0' && only !== '1') throw new Error('FRAMEOUT_OIDC_ONLY 只能留空或填 0、1');
-  if (!issuer && !client && !secret && !api.FRAMEOUT_OIDC_NAME && only === '0' && !operator) return;
+  if (!issuer && !client && !secret && !api.FRAMEOUT_OIDC_NAME && !restricted && !operator) return;
   if (!issuer || !client?.trim() || !secret?.trim())
     throw new Error(
       '启用企业登录或企业代发时需同时设置 FRAMEOUT_OIDC_ISSUER、FRAMEOUT_OIDC_CLIENT_ID 和 FRAMEOUT_OIDC_CLIENT_SECRET',

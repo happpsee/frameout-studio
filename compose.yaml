@@ -91,6 +91,7 @@ services:
       FRAMEOUT_OIDC_CLIENT_SECRET: "${FRAMEOUT_OIDC_CLIENT_SECRET:-}"
       FRAMEOUT_OIDC_NAME: "${FRAMEOUT_OIDC_NAME:-}"
       FRAMEOUT_OIDC_ONLY: "${FRAMEOUT_OIDC_ONLY:-}"
+      FRAMEOUT_OIDC_DISABLE_PASSWORD: "${FRAMEOUT_OIDC_DISABLE_PASSWORD:-}"
     depends_on:
       db:
         condition: service_healthy

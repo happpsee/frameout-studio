@@ -125,6 +125,8 @@ it('allows all optional services off, instance roles, static keys and authentica
 it('identifies broken integrations without echoing any submitted values', () => {
   for (const [api, app, name] of [
     [{ FRAMEOUT_OIDC_ONLY: '1' }, {}, 'OIDC'],
+    [{ FRAMEOUT_OIDC_DISABLE_PASSWORD: '1' }, {}, 'OIDC'],
+    [{ ...oidc, FRAMEOUT_OIDC_DISABLE_PASSWORD: 'yes' }, {}, 'OIDC_DISABLE_PASSWORD'],
     [{ FRAMEOUT_OIDC_ONLY: 'true', ...oidc }, {}, 'OIDC_ONLY'],
     [{ ...oidc, FRAMEOUT_OIDC_ISSUER: 'https://private-value@id.example.test' }, {}, 'OIDC_ISSUER'],
     [{ FRAMEOUT_OIDC_CLIENT_SECRET: 'private-value' }, {}, 'OIDC'],

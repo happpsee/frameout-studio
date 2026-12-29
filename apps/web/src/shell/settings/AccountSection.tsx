@@ -12,17 +12,15 @@ import {
   customVideoOf,
   login,
   logout,
-  oidcConfig,
-  type OidcConfig,
   refreshAccount,
   register,
   setAccountVideo,
   setSource,
   sourcesOf,
-  startOidc,
   subscribeAccount,
   type Source,
 } from './account';
+import { oidcConfig, startOidc, type OidcConfig } from './oidc';
 import ApiTokens from './ApiTokens';
 import CustomVideoImport from './CustomVideoImport';
 import { isDesktop } from '../../platform';
@@ -58,14 +56,18 @@ export function SignIn() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const { problem } = useSyncExternalStore(subscribeAccount, accountSnapshot);
-  const [oidc, setOidc] = useState<OidcConfig | null>(null);
+  const [oidc, setOidc] = useState<OidcConfig | null | undefined>(undefined);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
-    void oidcConfig().then(found => live && setOidc(found));
+    void oidcConfig().then(
+      found => live && setOidc(found),
+      () => live && setOidc(null),
+    );
     return () => {
       live = false;
     };
-  }, []);
+  }, [attempt]);
   const ready = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()) && password.length >= 8;
   const go = (action: typeof login) => {
     setBusy(true);
@@ -81,12 +83,43 @@ export function SignIn() {
       className="fo-account-sign"
       onKeyDown={event => {
         // This sits inside the settings form: Enter signs in, it does not save the settings.
-        if (event.key === 'Enter') {
+        if (
+          event.key === 'Enter' &&
+          event.target instanceof HTMLInputElement &&
+          !event.nativeEvent.isComposing
+        ) {
           event.preventDefault();
           if (ready && !busy) go(login);
         }
       }}
     >
+      {oidc === undefined && (
+        <small role="status">{msg('正在获取登录方式…', 'Checking sign-in options…')}</small>
+      )}
+      {oidc === null && (
+        <div className="fo-account-actions">
+          <small role="alert">
+            {msg('暂时无法获取登录方式。', 'Sign-in options are unavailable.')}
+          </small>
+          <button
+            type="button"
+            onClick={() => {
+              setOidc(undefined);
+              setAttempt(value => value + 1);
+            }}
+          >
+            {msg('重试', 'Retry')}
+          </button>
+        </div>
+      )}
+      {oidc?.password_disabled && oidc.web_sign_in_url && (
+        <small role="status" className="fo-account-web-login">
+          {msg(
+            `此站点仅支持企业账号登录。请在浏览器中打开 ${oidc.web_sign_in_url} 使用网页版。`,
+            `This site requires company sign-in. Open ${oidc.web_sign_in_url} in a browser to use the web app.`,
+          )}
+        </small>
+      )}
       {oidc?.enabled && (
         <div className="fo-account-actions">
           <button type="button" className="is-primary" onClick={startOidc}>
@@ -95,45 +128,53 @@ export function SignIn() {
           </button>
         </div>
       )}
-      <label>
-        <span>{msg('邮箱', 'Email')}</span>
-        <input
-          type="email"
-          autoComplete="email"
-          value={email}
-          onChange={e => setEmail(e.target.value)}
-        />
-      </label>
-      <label>
-        <span>{msg('密码（至少 8 位）', 'Password (8 characters or more)')}</span>
-        <input
-          type="password"
-          autoComplete="current-password"
-          value={password}
-          onChange={e => setPassword(e.target.value)}
-        />
-      </label>
-      {canRememberKeys() && (
-        <label className="fo-account-remember">
-          <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />
-          {msg('在这台电脑上保持登录', 'Stay signed in on this computer')}
-        </label>
+      {oidc && !oidc.password_disabled && (
+        <>
+          <label>
+            <span>{msg('邮箱', 'Email')}</span>
+            <input
+              type="email"
+              autoComplete="email"
+              value={email}
+              onChange={e => setEmail(e.target.value)}
+            />
+          </label>
+          <label>
+            <span>{msg('密码（至少 8 位）', 'Password (8 characters or more)')}</span>
+            <input
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={e => setPassword(e.target.value)}
+            />
+          </label>
+          {canRememberKeys() && (
+            <label className="fo-account-remember">
+              <input
+                type="checkbox"
+                checked={remember}
+                onChange={e => setRemember(e.target.checked)}
+              />
+              {msg('在这台电脑上保持登录', 'Stay signed in on this computer')}
+            </label>
+          )}
+          <div className="fo-account-actions">
+            <button
+              type="button"
+              className={oidc?.enabled ? undefined : 'is-primary'}
+              disabled={!ready || busy}
+              onClick={() => go(login)}
+            >
+              {busy ? msg('请稍候…', 'Please wait…') : msg('登录', 'Sign in')}
+            </button>
+            {!oidc?.only && (
+              <button type="button" disabled={!ready || busy} onClick={() => go(register)}>
+                {msg('注册新账号', 'Create an account')}
+              </button>
+            )}
+          </div>
+        </>
       )}
-      <div className="fo-account-actions">
-        <button
-          type="button"
-          className={oidc?.enabled ? undefined : 'is-primary'}
-          disabled={!ready || busy}
-          onClick={() => go(login)}
-        >
-          {busy ? msg('请稍候…', 'Please wait…') : msg('登录', 'Sign in')}
-        </button>
-        {!oidc?.only && (
-          <button type="button" disabled={!ready || busy} onClick={() => go(register)}>
-            {msg('注册新账号', 'Create an account')}
-          </button>
-        )}
-      </div>
       {(error || problem) && <small role="alert">{error || problem}</small>}
     </div>
   );

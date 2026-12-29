@@ -137,6 +137,12 @@ curl -H "Authorization: Bearer $FRAMEOUT_TOKEN" "https://$FRAMEOUT_DOMAIN/api/v1
 2. 在 `deploy/.env` 填 `FRAMEOUT_OIDC_ISSUER`（签发方地址，帧外会读它的 `/.well-known/openid-configuration`）、`FRAMEOUT_OIDC_CLIENT_ID`、`FRAMEOUT_OIDC_CLIENT_SECRET`；可选 `FRAMEOUT_OIDC_NAME`（按钮上的名字）和 `FRAMEOUT_OIDC_ONLY=1`（关掉邮箱密码注册）。
 3. 重新执行 `up -d`。登录框会出现「用企业账号登录」。
 
+默认保留密码登录和注册。将 `FRAMEOUT_OIDC_ONLY=1` 用于迁移期，此时仅关闭注册，已有账号仍能用密码登录。若要求所有新登录都走企业身份提供方，请先用测试账号验证登录与回调，再单独设置 `FRAMEOUT_OIDC_DISABLE_PASSWORD=1` 并重建账号服务。该开关同时禁止密码注册和密码登录。刷新页面后登录表单只显示企业登录按钮。已有会话和 API 令牌继续遵循各自的到期和撤销规则。
+
+企业登录回调目前由 Web 站点接收。严格模式下，连接该站点的桌面端会显示 Web 站点地址，无法在桌面应用内新登录。需要桌面端密码登录时请保留迁移模式。
+
+限制模式要求填写签发方、客户端 ID、密钥和站点地址。缺少配置或开关值错误时，账号服务会停止启动。需要恢复密码登录时将 `FRAMEOUT_OIDC_DISABLE_PASSWORD` 清空并重建账号服务。
+
 第一次登录时按邮箱建账号；身份提供方标明邮箱已验证时，会关联到同邮箱的已有账号。
 
 ### 企业后台代发个人令牌

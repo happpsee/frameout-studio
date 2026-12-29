@@ -69,6 +69,11 @@
 .fo-account button:disabled {
   opacity: 0.45;
 }
+.fo-account-web-login {
+  grid-column: 1 / -1;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
 .fo-account-sign small[role='alert'] {
   grid-column: 1 / -1;
   color: var(--fo-danger);

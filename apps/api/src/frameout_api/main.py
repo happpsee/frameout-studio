@@ -206,7 +206,7 @@ def create_app(
 
     @app.post("/accounts", status_code=201, dependencies=[Internal])
     def register(body: Credentials) -> Signed:
-        if oidc and oidc.settings.only:
+        if oidc and oidc.settings.registration_disabled:
             raise StoreError(403, "OIDC_ONLY", "这台帧外只能用企业账号登录")
         user, token = store.register(body.email, body.password)
         teams.join_invited(user)
@@ -214,6 +214,8 @@ def create_app(
 
     @app.post("/sessions", dependencies=[Internal])
     def login(body: Credentials) -> Signed:
+        if oidc and oidc.settings.password_disabled:
+            raise StoreError(403, "OIDC_ONLY", "这台帧外只能用企业账号登录")
         user, token = store.login(body.email, body.password)
         return Signed(account=account(user), token=token)
 
