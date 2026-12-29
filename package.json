@@ -6,7 +6,8 @@
   "packageManager": "pnpm@11.21.0",
   "scripts": {
     "build": "turbo run build",
-    "check": "pnpm format:check && eslint tools eslint.config.mjs && turbo run lint typecheck test",
+    "check:cache": "turbo run build test typecheck --dry=json | node tools/check-cache.mts",
+    "check": "pnpm format:check && eslint tools eslint.config.mjs && pnpm check:cache && turbo run lint typecheck test",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",

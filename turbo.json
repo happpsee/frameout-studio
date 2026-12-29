@@ -1,21 +1,52 @@
 {
   "$schema": "https://turborepo.com/schema.json",
   "tasks": {
+    "sources": {
+      "dependsOn": ["^sources"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tsconfig.base.json"]
+    },
+    "@frameout/web#sources": {
+      "dependsOn": ["^sources"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/tsconfig.base.json",
+        "$TURBO_ROOT$/plugins/frameout/skills/frameout-prompt/rules.md"
+      ]
+    },
+    "@frameout/server#sources": {
+      "dependsOn": ["^sources", "@frameout/web#sources"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tsconfig.base.json"]
+    },
     "build": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["^build", "sources"],
       "env": ["FRAMEOUT_DESKTOP_CLOUD_URL"],
       "outputs": ["dist/**"]
     },
     "@frameout/mcp#build": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["^build", "sources"],
       "outputs": ["$TURBO_ROOT$/plugins/frameout/server/frameout-mcp.mjs"]
     },
     "@frameout/mcp#test": {
+      "dependsOn": ["sources"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/plugins/frameout/.mcp.json", "$TURBO_ROOT$/turbo.json"]
     },
-    "lint": {},
-    "typecheck": {},
-    "test": {},
+    "@frameout/server#test": {
+      "dependsOn": ["sources"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tools/*.mts"]
+    },
+    "@frameout/server#typecheck": {
+      "dependsOn": ["sources"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tools/*.mts"]
+    },
+    "lint": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/eslint.config.mjs"]
+    },
+    "typecheck": {
+      "dependsOn": ["sources"]
+    },
+    "test": {
+      "dependsOn": ["sources"]
+    },
     "dev": {
       "cache": false,
       "persistent": true

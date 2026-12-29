@@ -26,7 +26,9 @@ pnpm dev:web      # 终端 2，前端 http://127.0.0.1:5173
 pnpm check
 ```
 
-它依次跑格式检查、ESLint / ruff、类型检查和全部测试，CI 跑的是同一个命令，必须通过。
+它会跑格式检查、ESLint / ruff、缓存依赖检查、类型检查和全部测试，CI 跑的是同一个命令，必须通过。
+
+跨包读取源码、插件规则或根目录脚本时，在 `turbo.json` 中声明依赖。这里的 `sources` 只传递输入文件的哈希，无需执行构建。可用 `pnpm check:cache` 单独检查 Turbo 实际识别的依赖。
 
 - 格式问题用 `pnpm format` 修，Python 用 `pnpm --filter @frameout/api format`。
 - lint 报错信息里写了该怎么改，照做；不要用注释关掉规则，确实需要豁免时写明理由（`-- 理由`）。
