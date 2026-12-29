@@ -10,7 +10,6 @@ import {
 } from './desktop-storage';
 import { initialState } from './project';
 import {
-  DAMAGED_INDEX_KEY,
   DELETED_PROJECT_RETENTION_MS,
   createProject,
   deleteProject,
@@ -113,12 +112,11 @@ describe('moving the single workspace into projects', () => {
     expect(localStorage.getItem(PROJECT_STORAGE_KEY)).toBe(legacy);
   });
 
-  it('keeps a damaged list aside instead of overwriting it', () => {
+  it('leaves a damaged list in place instead of starting a new library', () => {
     localStorage.setItem(PROJECTS_INDEX_KEY, '{damaged');
-    expect(listProjects()).toEqual([]);
-    createProject('重新开始');
-    expect(localStorage.getItem(DAMAGED_INDEX_KEY)).toBe('{damaged');
-    expect(listProjects().map(project => project.title)).toEqual(['重新开始']);
+    expect(() => listProjects()).toThrow(/项目列表/);
+    expect(() => createProject('重新开始')).toThrow(/项目列表/);
+    expect(localStorage.getItem(PROJECTS_INDEX_KEY)).toBe('{damaged');
   });
 });
 

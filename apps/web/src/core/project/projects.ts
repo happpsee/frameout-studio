@@ -1,6 +1,8 @@
 import type { ProjectWorld } from '../world/cast';
 import { cleanTeam, type Team } from '../team/teams';
 import { readProject } from './read-project';
+import { InvalidProjectIndexError, parseProjectIndex } from './merge-index';
+import { projectIndexProblem } from './index-problem';
 import type { Note, ProjectState } from '../../types';
 import {
   CHECKPOINTS_STORAGE_KEY,
@@ -58,9 +60,6 @@ interface ProjectIndex {
 
 /** Deleted projects are kept this long before purgeDeletedProjects drops them. */
 export const DELETED_PROJECT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
-/** A damaged index is copied here before a new one replaces it. */
-export const DAMAGED_INDEX_KEY = 'frameout-projects-v1-damaged';
-const ID = /^[a-z0-9]{1,40}$/;
 const SUMMARY_FIELDS = [
   'title',
   'cardCount',
@@ -84,67 +83,27 @@ export function projectDataKeys(id: string): { project: string; checkpoints: str
   return { project: `frameout-project-${id}`, checkpoints: `frameout-checkpoints-${id}` };
 }
 
-const finite = (value: unknown, fallback = 0) =>
-  typeof value === 'number' && Number.isFinite(value) ? value : fallback;
-
-function cleanEntry(value: unknown): StoredProject | null {
-  if (!value || typeof value !== 'object') return null;
-  const raw = value as Record<string, unknown>;
-  if (typeof raw.id !== 'string' || !ID.test(raw.id)) return null;
-  const entry: StoredProject = {
-    id: raw.id,
-    title: typeof raw.title === 'string' && raw.title ? raw.title : DEFAULT_PROJECT_TITLE,
-    createdAt: finite(raw.createdAt),
-    updatedAt: finite(raw.updatedAt),
-    cardCount: finite(raw.cardCount),
-    shotCount: finite(raw.shotCount),
-    durationSeconds: finite(raw.durationSeconds),
-  };
-  if (typeof raw.coverMediaId === 'string') entry.coverMediaId = raw.coverMediaId;
-  if (typeof raw.coverSrc === 'string') entry.coverSrc = raw.coverSrc;
-  if (raw.coverKind === 'image' || raw.coverKind === 'video') entry.coverKind = raw.coverKind;
-  if (typeof raw.deletedAt === 'number' && Number.isFinite(raw.deletedAt))
-    entry.deletedAt = raw.deletedAt;
-  if (raw.storage === 'legacy') entry.storage = 'legacy';
-  if (cleanTeam(raw.team)) entry.team = cleanTeam(raw.team);
-  const payer = raw.teamWalletUser;
-  if (entry.team && typeof payer === 'number' && Number.isSafeInteger(payer) && payer > 0)
-    entry.teamWalletUser = payer;
-  return entry;
-}
-
 function parseIndex(raw: string): ProjectIndex {
-  let saved: unknown;
-  try {
-    saved = JSON.parse(raw);
-  } catch {
-    return { version: 1, projects: [] };
-  }
-  const value = saved as Partial<ProjectIndex> | null;
-  const seen = new Set<string>();
-  const projects = (Array.isArray(value?.projects) ? value.projects : [])
-    .map(cleanEntry)
-    .filter((entry): entry is StoredProject => {
-      if (!entry || seen.has(entry.id)) return false;
-      seen.add(entry.id);
-      return true;
-    });
-  const index: ProjectIndex = { version: 1, projects };
-  if (typeof value?.lastOpenedId === 'string') index.lastOpenedId = value.lastOpenedId;
-  return index;
-}
-
-function isDamaged(raw: string): boolean {
-  try {
-    const value = JSON.parse(raw);
-    return !value || typeof value !== 'object' || !Array.isArray(value.projects);
-  } catch {
-    return true;
-  }
+  const index = parseProjectIndex(raw);
+  // Sparse v1 rows predate some summary fields. Keep all other fields in place for the next save.
+  const projects = index.projects.map(row => {
+    const team = cleanTeam(row.team);
+    return {
+      ...row,
+      title: row.title || DEFAULT_PROJECT_TITLE,
+      createdAt: row.createdAt ?? 0,
+      updatedAt: row.updatedAt ?? 0,
+      cardCount: row.cardCount ?? 0,
+      shotCount: row.shotCount ?? 0,
+      durationSeconds: row.durationSeconds ?? 0,
+      ...(team && { team: { ...row.team, ...team } }),
+    } as StoredProject;
+  });
+  return { ...index, projects };
 }
 
 function readIndex() {
-  const raw = readStoredValue(PROJECTS_INDEX_KEY) || memoryIndex || migrateLegacyWorkspace();
+  const raw = readStoredValue(PROJECTS_INDEX_KEY) ?? memoryIndex ?? migrateLegacyWorkspace();
   if (cache?.raw !== raw) {
     const index = parseIndex(raw);
     cache = {
@@ -164,17 +123,11 @@ function readIndex() {
 const findStored = (id: string) => readIndex().index.projects.find(entry => entry.id === id);
 
 function storeIndex(raw: string, after?: Promise<unknown>) {
-  const previous = readStoredValue(PROJECTS_INDEX_KEY);
-  try {
-    if (previous && isDamaged(previous))
-      void writeStoredValue(DAMAGED_INDEX_KEY, previous)?.catch(() => {});
-  } catch {
-    /* Best effort: the damaged index could not be read anyway. */
-  }
   try {
     void writeStoredValue(PROJECTS_INDEX_KEY, raw, after)?.catch(() => {});
     memoryIndex = null;
-  } catch {
+  } catch (error) {
+    if (error instanceof InvalidProjectIndexError || projectIndexProblem()) throw error;
     memoryIndex = raw;
   }
 }
@@ -260,6 +213,8 @@ export function listDeletedProjects(): ProjectSummary[] {
 
 /** The project with this id, including deleted ones. */
 export function findProject(id: string): ProjectSummary | undefined {
+  // The editor can remain mounted while a second tab's unreadable list is being repaired.
+  if (projectIndexProblem()) return undefined;
   return findStored(id);
 }
 
@@ -398,7 +353,8 @@ export function purgeDeletedProjects(now = Date.now()): void {
 export function subscribeProjects(listener: () => void): () => void {
   listeners.add(listener);
   const onStorage = (event: StorageEvent) => {
-    if (event.key === PROJECTS_INDEX_KEY || event.key === null) listener();
+    if ((event.key === PROJECTS_INDEX_KEY || event.key === null) && !projectIndexProblem())
+      listener();
   };
   window.addEventListener('storage', onStorage);
   return () => {

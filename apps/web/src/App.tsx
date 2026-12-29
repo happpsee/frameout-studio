@@ -1,4 +1,5 @@
 import { JoinInvitation, invitation } from './core/team/JoinInvitation';
+import IndexGuard from './core/project/IndexGuard';
 import { msg, useLocale } from './i18n';
 import ProjectLoadFailure from './shell/ProjectLoadFailure';
 import { useEffect, useState } from 'react';
@@ -33,7 +34,7 @@ function LastProject() {
   return <Navigate to={`/studio/${defaultProjectId()}`} replace />;
 }
 
-function Pages() {
+function Pages({ blocked }: { blocked: boolean }) {
   const locale = useLocale();
   const {
     view,
@@ -50,7 +51,7 @@ function Pages() {
     showLobby,
     showIntro,
     leaveIntro,
-  } = useProjectRoute();
+  } = useProjectRoute(blocked);
   // An agent can list projects and open one (docs/architecture/agent-plugin.md).
   useAppCommands(openProject);
   useEffect(() => {
@@ -90,15 +91,17 @@ function Pages() {
   );
   return (
     <>
-      <Routes>
-        <Route path="/" element={startsWithIntro ? landing : lobby} />
-        <Route path="/intro" element={landing} />
-        <Route path="/projects" element={lobby} />
-        <Route path="/studio" element={<LastProject />} />
-        {/* The studio is drawn below, outside the routes, so it can stay mounted while hidden. */}
-        <Route path="/studio/:projectId" element={null} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      {!blocked && (
+        <Routes>
+          <Route path="/" element={startsWithIntro ? landing : lobby} />
+          <Route path="/intro" element={landing} />
+          <Route path="/projects" element={lobby} />
+          <Route path="/studio" element={<LastProject />} />
+          {/* The studio is drawn below, outside the routes, so it can stay mounted while hidden. */}
+          <Route path="/studio/:projectId" element={null} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      )}
       {view === 'studio' &&
         !studioActive &&
         (waitingForEditor ? (
@@ -126,7 +129,7 @@ function Pages() {
           beforeLeave={beforeLeave}
           reviewShot={review?.project === kept.id ? review.shot : undefined}
           onCloseReview={() => setReview(undefined)}
-          active={studioActive}
+          active={!blocked && studioActive}
           onClose={showLobby}
           onShowIntro={() => showIntro(kept.id)}
         />
@@ -145,20 +148,11 @@ function Pages() {
 }
 
 export default function App() {
+  const pages = <IndexGuard>{blocked => <Pages blocked={blocked} />}</IndexGuard>;
   // The desktop app has no address bar, so its pages live in memory.
-  if (isDesktop()) {
-    return (
-      <MemoryRouter>
-        <Pages />
-      </MemoryRouter>
-    );
-  }
+  if (isDesktop()) return <MemoryRouter>{pages}</MemoryRouter>;
   const link = invitation();
   if (link) return <JoinInvitation token={link} />;
   upgradeOldAddress();
-  return (
-    <HashRouter>
-      <Pages />
-    </HashRouter>
-  );
+  return <HashRouter>{pages}</HashRouter>;
 }
