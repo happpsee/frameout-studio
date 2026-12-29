@@ -1,19 +1,12 @@
 // Packages the built desktop app and web UI for the host OS and architecture.
 // Run `pnpm build:desktop` from the repository root, which builds everything first.
 import { execFileSync } from 'node:child_process';
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { packager } from '@electron/packager';
+import { stageDesktop, stageFrontend } from './stage.ts';
 
 const { platform, arch } = process;
 if (platform !== 'darwin' && platform !== 'win32')
@@ -40,7 +33,7 @@ function createMacIcon(work: string): string {
   const iconset = path.join(work, 'Frameout.iconset');
   const icon = path.join(work, 'Frameout.icns');
   mkdirSync(iconset);
-  const svg = path.join(web, 'public/assets/favicon.svg');
+  const svg = path.join(work, 'frontend/assets/favicon.svg');
   for (const size of [16, 32, 128, 256, 512]) {
     for (const scale of [1, 2]) {
       const pixels = String(size * scale);
@@ -62,24 +55,17 @@ function createMacIcon(work: string): string {
   return icon;
 }
 
-for (const file of ['dist/main.cjs', 'dist/preload.cjs', 'dist/server.cjs']) {
-  if (!existsSync(path.join(root, file)))
-    throw new Error(`缺少 ${file}，请先运行 pnpm build:desktop`);
-}
-if (!existsSync(path.join(web, 'dist/index.html')))
-  throw new Error('缺少已构建的前端文件，请先运行 pnpm build:desktop');
-
 const work = mkdtempSync(path.join(tmpdir(), 'frameout-desktop-'));
 try {
   // dist/ holds self-contained bundles, so the app ships no node_modules.
   const appDir = path.join(work, 'app');
   mkdirSync(appDir);
-  cpSync(path.join(root, 'dist'), path.join(appDir, 'dist'), { recursive: true });
+  stageDesktop(path.join(root, 'dist'), path.join(appDir, 'dist'));
   writeFileSync(
     path.join(appDir, 'package.json'),
     JSON.stringify({ name: 'frameout', version, main }),
   );
-  cpSync(path.join(web, 'dist'), path.join(work, 'frontend'), { recursive: true });
+  stageFrontend(path.join(web, 'dist'), path.join(work, 'frontend'));
 
   const bundles = await packager({
     dir: appDir,
