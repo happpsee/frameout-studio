@@ -1,3 +1,4 @@
+import { JoinInvitation, invitation } from './core/team/JoinInvitation';
 import { useLocale } from './i18n';
 import { useEffect, useState } from 'react';
 import { HashRouter, MemoryRouter, Navigate, Route, Routes } from 'react-router';
@@ -127,6 +128,8 @@ export default function App() {
       </MemoryRouter>
     );
   }
+  const link = invitation();
+  if (link) return <JoinInvitation token={link} />;
   upgradeOldAddress();
   return (
     <HashRouter>
