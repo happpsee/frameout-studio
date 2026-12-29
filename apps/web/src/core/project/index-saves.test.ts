@@ -194,3 +194,25 @@ it('keeps the freshly fetched server list when copying from an old unversioned h
     { ...item, id: 'r' },
   ]);
 });
+
+it('keeps extensions in the local baseline when navigating before moving a row to trash', async () => {
+  const original = { ...item, future: { notes: 'initial' } };
+  const s = await connect(json(original));
+  await writeStoredValue(
+    PROJECTS_INDEX_KEY,
+    JSON.stringify({ version: 1, projects: [item], lastOpenedId: item.id }),
+  );
+  await save({ ...item, deletedAt: 123 });
+  expect(s.read()).toEqual([{ ...original, deletedAt: 123 }]);
+  expect(guarded()).toBe(false);
+});
+
+it('still blocks trash if a second window actually changed an extension', async () => {
+  const s = await connect(json({ ...item, future: 1 }));
+  await save(item);
+  const changed = { ...item, future: 2 };
+  s.change(json(changed));
+  await expect(save({ ...item, deletedAt: 123 })).rejects.toThrow();
+  expect(s.read()).toEqual([changed]);
+  expect(guarded()).toBe(true);
+});

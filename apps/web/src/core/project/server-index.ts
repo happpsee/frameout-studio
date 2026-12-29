@@ -23,11 +23,14 @@ export function serverIndex(
   let latest = initial;
   return async (bytes: ArrayBuffer) => {
     const local = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    // The lobby omits unknown fields on every write. Remember those from our own snapshot
+    // so a later trash operation can distinguish them from a concurrent server update.
+    const nextSeen = mergeIndex(seen, local, seen);
     // Retry only a definite stale revision, never a timeout or an ambiguous write failure.
     for (let attempt = 0; attempt < 3; attempt++) {
       let merged;
       try {
-        merged = mergeIndex(seen, local, latest.text);
+        merged = latest.text === seen ? nextSeen : mergeIndex(seen, local, latest.text);
       } catch (error) {
         if (error instanceof Error && error.name === 'ProjectIndexConflictError') throw conflict();
         throw error;
@@ -56,7 +59,7 @@ export function serverIndex(
           );
         latest = check;
       }
-      seen = local;
+      seen = nextSeen;
       return;
     }
     throw conflict();
