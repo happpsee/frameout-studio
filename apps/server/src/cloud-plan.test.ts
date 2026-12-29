@@ -177,3 +177,13 @@ it('accepts only blank or positive whole days up to the personal token limit', (
     expect(check).not.toThrow(/private-value/);
   }
 });
+
+it('checks the account session duration independently of enterprise sign-in', () => {
+  for (const value of ['', ' 0480 ', '1', '43200'])
+    expect(configure({ FRAMEOUT_SESSION_MINUTES: value })).not.toThrow();
+  for (const value of ['0', '-1', '1.5', '+9', '1e2', '７', '43201', 'private-value']) {
+    const check = configure({ FRAMEOUT_SESSION_MINUTES: value });
+    expect(check).toThrow('FRAMEOUT_SESSION_MINUTES');
+    expect(check).not.toThrow(/private-value/);
+  }
+});

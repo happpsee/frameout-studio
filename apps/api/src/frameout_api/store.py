@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import os
 import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -28,7 +29,22 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 from sqlalchemy.pool import StaticPool
 
-SESSION_DAYS = 30
+MAX_SESSION_MINUTES = 30 * 24 * 60
+
+
+def _session_lifetime() -> timedelta:
+    value = os.environ.get("FRAMEOUT_SESSION_MINUTES", "").strip()
+    if not value:
+        return timedelta(minutes=MAX_SESSION_MINUTES)
+    value = value.lstrip("0")
+    if not (
+        value.isascii()
+        and value.isdecimal()
+        and len(value) <= 5
+        and int(value) <= MAX_SESSION_MINUTES
+    ):
+        raise ValueError(f"FRAMEOUT_SESSION_MINUTES 必须是 1 到 {MAX_SESSION_MINUTES} 的整数或留空")
+    return timedelta(minutes=int(value))
 
 
 class Base(DeclarativeBase):
@@ -158,6 +174,7 @@ def _token_hash(token: str) -> str:
 
 class Store:
     def __init__(self, url: str) -> None:
+        self._session_lifetime = _session_lifetime()
         if url.startswith("sqlite"):
             # One shared connection for an in-memory database (tests), else one per thread.
             memory = url in ("sqlite://", "sqlite:///:memory:")
@@ -233,7 +250,7 @@ class Store:
 
     def _login(self, db: Session, user: User) -> str:
         token = secrets.token_urlsafe(32)
-        expires = datetime.now(UTC) + timedelta(days=SESSION_DAYS)
+        expires = datetime.now(UTC) + self._session_lifetime
         db.add(Login(token_hash=_token_hash(token), user_id=user.id, expires_at=expires))
         return token
 
@@ -253,7 +270,7 @@ class Store:
     def user_of(self, token: str) -> User:
         with self.session() as db:
             login = db.get(Login, _token_hash(token))
-            if not login or login.expires_at.replace(tzinfo=UTC) < datetime.now(UTC):
+            if not login or login.expires_at.replace(tzinfo=UTC) <= datetime.now(UTC):
                 raise StoreError(401, "SIGNED_OUT", "登录已过期，请重新登录帧外账号")
             user = db.get(User, login.user_id)
             if not user:
