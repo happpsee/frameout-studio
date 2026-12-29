@@ -9,42 +9,58 @@
   width: fit-content;
   padding-block: 4px;
 }
+.fo-film-shares > p[role='status'] {
+  color: var(--fo-text-3);
+  margin-block: 8px;
+  line-height: 1.6;
+}
 .fo-share-link {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  gap: 8px;
   padding-block: 14px;
   border-bottom: 1px solid var(--fo-line);
+  overflow-wrap: anywhere;
   font-size: var(--fo-t-xs);
+  line-height: 1.5;
 }
-.fo-share-link-head,
+.fo-share-link > strong {
+  font-size: var(--fo-t-sm);
+  color: var(--fo-text-1);
+}
+.fo-share-dates,
 .fo-share-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 10px;
 }
-.fo-share-link-head strong {
-  margin-right: auto;
-  font-size: var(--fo-t-sm);
-  overflow-wrap: anywhere;
+.fo-share-dates {
+  color: var(--fo-text-4);
+  gap: 4px 18px;
+  font-variant-numeric: tabular-nums;
 }
-.fo-share-link-head time {
-  color: var(--fo-text-3);
+.fo-share-dates .is-expired,
+.fo-film-shares [role='alert'] {
+  color: var(--fo-danger);
 }
 .fo-share-link a {
   color: var(--fo-accent);
-  overflow-wrap: anywhere;
   user-select: text;
 }
-.fo-share-actions button {
+.fo-film-shares > .fo-share-actions {
+  margin-top: 10px;
+}
+.fo-film-shares .fo-share-actions button {
   padding: 6px 10px;
-  font-size: inherit;
-  border: 1px solid var(--fo-line);
+  font-size: var(--fo-t-xs);
+  min-height: 32px;
+  border: 1px solid var(--fo-line-3);
   border-radius: var(--fo-radius-m);
   color: var(--fo-text-2);
+  background: transparent;
 }
-.fo-share-actions button:hover {
+.fo-share-actions button:not(:disabled):hover {
   background: var(--fo-field);
 }
 .fo-share-actions button.fo-share-danger {
