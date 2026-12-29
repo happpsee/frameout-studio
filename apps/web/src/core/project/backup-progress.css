@@ -1,0 +1,53 @@
+.fo-backup-progress {
+  margin-top: 20px;
+  font-size: var(--fo-t-sm);
+}
+.fo-backup-progress > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--fo-text-2);
+}
+.fo-backup-progress strong {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+.fo-backup-progress progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin: 10px 0;
+  border: 0;
+  overflow: hidden;
+  border-radius: 4px;
+  appearance: none;
+  background: var(--fo-line-3);
+}
+.fo-backup-progress progress::-webkit-progress-bar {
+  background: var(--fo-line-3);
+}
+.fo-backup-progress progress::-webkit-progress-value {
+  background: var(--fo-lime-mark);
+}
+.fo-backup-progress progress::-moz-progress-bar {
+  background: var(--fo-lime-mark);
+}
+.fo-backup-progress small {
+  display: block;
+  color: var(--fo-text-5);
+  font-size: var(--fo-t-xs);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fo-studio .fo-backup-cancel {
+  padding: 9px 15px;
+  border: 1px solid var(--fo-line-3);
+  border-radius: var(--fo-radius-s);
+  background: var(--fo-field);
+  color: var(--fo-text-2);
+  font-size: var(--fo-t-sm);
+}
+.fo-studio .fo-backup-cancel:hover {
+  background: var(--fo-field-hover);
+}
