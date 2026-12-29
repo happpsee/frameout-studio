@@ -1,5 +1,5 @@
 // Who a bearer token belongs to: a 帧外账号 sign-in or a personal API token (fo_pat_…), both
-// checked by the account backend. Kept for a minute, so each request does not ask it.
+// checked by the account backend. Only cache sessions. Revoked personal tokens must stop working immediately.
 import { createHash } from 'node:crypto';
 import { backend } from './account.ts';
 import type { Settings } from './config.ts';
@@ -18,6 +18,7 @@ export function whoIs(settings: Settings, fetchImpl: FetchImpl) {
     if (!answer.ok) return null;
     const { id } = (await answer.json()) as { id?: unknown };
     if (typeof id !== 'number') return null;
+    if (authorization.slice('Bearer '.length).trim().startsWith(PERSONAL_TOKEN_PREFIX)) return id;
     if (seen.size > 10_000) seen.clear();
     seen.set(hash, { id, until: Date.now() + 60_000 });
     return id;

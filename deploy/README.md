@@ -94,6 +94,17 @@ curl -H "Authorization: Bearer $FRAMEOUT_TOKEN" "https://$FRAMEOUT_DOMAIN/api/v1
 
 第一次登录时按邮箱建账号；身份提供方标明邮箱已验证时，会关联到同邮箱的已有账号。
 
+### 企业后台代发个人令牌
+
+须先完成企业登录配置。另用 `openssl rand -hex 32` 生成专用的 `FRAMEOUT_TOKEN_OPERATOR`，填入部署环境后重建 api 服务。留空则关闭。它能代表本签发方下的任何已绑定用户，请仅存放在受信任的企业后台，禁止写入浏览器、桌面设置、URL 或日志。建议用反向代理限制该路径的来源地址。
+
+企业后台验证当前用户身份后，从可信的登录会话读取帧外所用 OIDC 客户端对应的 `sub`，通过 HTTPS 直连云端，携带 `Authorization: Bearer <专用运维令牌>` 和 `Content-Type: application/json`。请勿直接采用前端传入的用户 ID。
+
+- `POST /api/account/enterprise/tokens`，请求体 `{"subject":"员工的 sub","name":"剪辑助手"}`。201 响应只在这一次返回 `token` 明文，请保留 `id` 用于撤销。响应不确定时先让用户在帧外账号设置检查已有令牌，避免重复签发。
+- `POST /api/account/enterprise/tokens/revoke`，请求体 `{"subject":"员工的 sub","token_id":123}`。204 表示令牌已撤销。用户也可在帧外账号设置中自行撤销。
+
+只认本机配置的签发方和已通过企业登录绑定的用户。未绑定的身份或不属于该用户的令牌返回 404。代发和个人创建共用每人 20 个令牌的上限，超限返回 409。运维令牌本身不能访问用户项目，创建的个人令牌与用户自己创建的权限相同。
+
 ## 自定义视频服务清单
 
 桌面版可在「API 设置」导入。自托管服务可把 JSON 放进 `FRAMEOUT_MANIFESTS_DIR` 指向的目录。清单描述提交和轮询请求、返回状态与结果，凭据在设置里另填。每个服务使用不同的 `baseUrl`。
