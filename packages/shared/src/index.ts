@@ -1,3 +1,4 @@
+export { isVoice3, billedCharacters, voiceYuan } from './voice.ts';
 export { isAppLocale, LOCALE_KEY, systemLocale, type AppLocale } from './locale.ts';
 export { AIError, createClient, PROVIDERS, validateBaseUrl } from './ai-client.ts';
 export type { ImageResult, VideoResult, VideoStatus } from './ai-client.ts';

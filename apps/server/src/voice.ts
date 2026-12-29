@@ -1,6 +1,8 @@
 // 配音: a line of text read aloud by a 豆包语音 voice, with the user's own 豆包语音 key. The page
 // sends the key in a header (it is used for this call and never kept); this calls the speech
 // service, gathers the audio it streams back and answers with one MP3.
+import { isVoice3 } from '@frameout/shared';
+import { synthesizeV3 } from './voice-v3.ts';
 import express, { type Router } from 'express';
 import { failure, send, type FetchImpl } from './relay.ts';
 import { MAX_RECORDING, transcribe } from './transcribe.ts';
@@ -77,6 +79,11 @@ export function voiceRoutes(fetchImpl: FetchImpl): Router {
       ? Math.max(-50, Math.min(100, Math.round(speed as number)))
       : 0;
     try {
+      if (isVoice3(voice)) {
+        const result = await synthesizeV3(fetchImpl, key, voice, text.trim(), rate);
+        if (!Buffer.isBuffer(result)) return send(res, result);
+        return res.status(200).type('audio/mpeg').send(result);
+      }
       const upstream = await fetchImpl(UPSTREAM, {
         method: 'POST',
         headers: {

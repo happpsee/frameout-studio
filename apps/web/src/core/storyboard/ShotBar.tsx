@@ -260,7 +260,7 @@ function Lines({ props }: { props: Props }) {
     />
   );
   if (!captions.length && !unvoiced.length) return dialog || null;
-  const characters = unvoiced.reduce((sum, item) => sum + item.line.length, 0);
+
   return (
     <div className="fo-shot-bar" role="status">
       <strong>
@@ -291,7 +291,7 @@ function Lines({ props }: { props: Props }) {
       {unvoiced.length > 0 && (
         <button type="button" className="fo-shot-bar-go" onClick={() => setDubbing(true)}>
           {msg('给台词配音', 'Voice the lines')}
-          {cost(voicePrice(characters))}
+          {cost(voicePrice(unvoiced, props.project.voices))}
         </button>
       )}
       {dialog}
