@@ -3,6 +3,9 @@
   "version": "2.0.0",
   "private": true,
   "type": "module",
+  "exports": {
+    "./http": "./src/http.ts"
+  },
   "scripts": {
     "build": "node scripts/build.ts",
     "typecheck": "tsc",

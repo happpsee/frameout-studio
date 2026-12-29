@@ -8,6 +8,7 @@ import { createVideoExecutor } from './engine/execute-video.ts';
 import { createFileStore } from './engine/file-store.ts';
 import { taskRoutes } from './engine/routes.ts';
 import { agentRoutes } from './agent/routes.ts';
+import { mcpRoutes } from './mcp.ts';
 import { failure, relay, send, type FetchImpl } from './relay.ts';
 import { MEDIAKIT_PROXY, mediakitRoutes } from './mediakit.ts';
 import { ACCOUNT_PATH, accountRelay, accountRoutes, backend } from './account.ts';
@@ -131,6 +132,8 @@ export function createApp(
         },
         publicApiRoutes(engine, directory, settings, objectStore, fetchImpl),
       );
+    if (!settings.allowedHosts && settings.accountApi && settings.storageDirectory)
+      app.use('/api/mcp', mcpRoutes(settings, fetchImpl));
   }
   if (settings.agentToken) app.use('/api/agent', agentRoutes(settings.agentToken));
   // 精剪: clips and edits go to AI MediaKit with the user's own key.

@@ -27,7 +27,7 @@ export function registerEngineProjectTools(
   server: McpServer,
   safely: Safely,
   api: EngineApi,
-  mediaType: (file: string) => string | undefined,
+  mediaType?: (file: string) => string | undefined,
 ) {
   const call = async (route: string, init?: RequestInit) =>
     (await (await engineCall(api, route, init)).json()) as unknown;
@@ -61,7 +61,7 @@ export function registerEngineProjectTools(
       title: '读服务器上的项目',
       description:
         '读服务器上的一个项目：卡片、连线、笔记、成片和音轨，和 get_project 的格式相同；修改时要带上返回的 version。',
-      inputSchema: { projectId: z.string() },
+      inputSchema: { projectId: z.string().regex(/^[a-z0-9]{1,40}$/) },
       annotations: { readOnlyHint: true },
     },
     safely(async ({ projectId }: { projectId: string }) =>
@@ -76,7 +76,7 @@ export function registerEngineProjectTools(
       description: `整批修改服务器上的项目，要么全部生效、要么一处都不改。必须带上 engine_get_project 返回的 version；项目在那之后被改过会返回 VERSION_CONFLICT，重新读取再改。用户正开着这个项目时，页面的自动保存可能盖掉这次修改，最好在用户没打开时改。
 ${OPERATIONS}`,
       inputSchema: {
-        projectId: z.string(),
+        projectId: z.string().regex(/^[a-z0-9]{1,40}$/),
         version: z.string(),
         operations: z.array(z.object({ op: z.string() }).passthrough()),
       },
@@ -93,6 +93,7 @@ ${OPERATIONS}`,
     ),
   );
 
+  if (!mediaType) return;
   server.registerTool(
     'engine_import_media',
     {
@@ -100,7 +101,7 @@ ${OPERATIONS}`,
       description:
         '把一个成功的生成任务的结果（taskId，api_ 开头）或本机文件（path）放到服务器上的项目画布里，成为一张新卡片，返回 cardId 和新的 version。',
       inputSchema: {
-        projectId: z.string(),
+        projectId: z.string().regex(/^[a-z0-9]{1,40}$/),
         taskId: z.string().optional(),
         path: z.string().optional().describe('本机图片、视频或音频的绝对路径'),
         name: z.string().optional().describe('卡片名'),

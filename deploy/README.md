@@ -172,3 +172,30 @@ docker compose --env-file deploy/.env down
 接口只接受来自本站页面的请求，不需要另外配置允许的来源。更换主机名后需同时修改 DNS 和 `deploy/.env`，并重新执行 `up -d`。
 
 参考：[Docker 多阶段构建](https://docs.docker.com/build/building/multi-stage/)、[Caddy 自动 HTTPS](https://caddyserver.com/docs/automatic-https)、[Caddy reverse_proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)。
+
+## 远程 MCP 服务
+
+其他智能体平台可以通过 [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) 直接连接 `https://你的域名/api/mcp`，使用服务器上的项目和任务。无需启动桌面版或安装本机插件。
+
+### 配置连接
+
+1. 按上文构建并启动整套 Compose 服务。MCP 随 `app` 提供，沿用同一个域名和 HTTPS 端口。自行部署时，Express 服务要同时配置 `FRAMEOUT_TASKS_DIR`、`FRAMEOUT_STORAGE_DIR`、`FRAMEOUT_ACCOUNT_API_URL` 和 `FRAMEOUT_INTERNAL_TOKEN`。缺少其中任何一项，接口返回 404。仅要读写项目和渲染时无需配置模型 Key。
+2. 登录自托管的帧外，在「帧外账号 → API 令牌」为该平台创建一个个人令牌。将只显示一次的 `fo_pat_…` 保存到平台的密钥管理中。每个平台使用单独的令牌，便于撤销。令牌允许读写所属账号的服务器项目，请只交给可信平台。
+3. 在平台选择 Streamable HTTP，填写上面的 URL，并让每个请求携带 `Authorization: Bearer <个人令牌>`。不要把令牌放进 URL、工具参数或提示词。服务只接受个人令牌，登录凭证和运维配置的静态引擎令牌都不能用于连接。仅支持 OAuth 登录的平台无法直接接入。
+4. 让客户端列出工具，再调用 `engine_list_projects`，参数为 `{}`。新账号会得到空项目列表，这一步不触发模型调用。服务器按请求验证身份，若平台停用，在「API 令牌」中删除对应令牌即可阻止下一次 MCP 请求。
+
+服务按请求返回 JSON，不保留会话。平台需要转发 `Authorization`、`Content-Type`、`Accept` 和 `MCP-Protocol-Version` 请求头。跨站浏览器请求会被拒绝，建议由智能体平台的服务端发起请求。连接失败时，401 表示凭据缺失或无效，403 表示来源不允许，503 表示账号服务不可用。已认证的 GET 或 DELETE 返回 405，工具调用走 POST。
+
+### 工具与文件传输
+
+远程服务提供本机插件的 10 个 `engine_*` 工具，只操作调用者在服务器上的数据。远程文件工具不接受本机或服务器路径，原来的本机插件仍可用 `path`。
+
+| 工具 | 调用方式 |
+| --- | --- |
+| `engine_list_projects`、`engine_create_project`、`engine_get_project`、`engine_edit_project` | 列出、新建、读取、修改服务器项目。编辑时带上刚读到的 `version`，出现 `VERSION_CONFLICT` 时重新读取后再决定如何修改。 |
+| `engine_generate`、`engine_status` | 生成图片或视频，按返回的 `id` 查询生成或渲染进度。生成需运维配置对应的 `FRAMEOUT_PLATFORM_<服务商>_KEY`，使用该 Key 可能产生费用。请先确认费用，若提交超时先核对任务再决定是否重试。 |
+| `engine_upload`、`engine_render` | 上传 `{ "mimeType": "image/png", "base64": "…" }`，返回文件 ID。渲染示例为 `{ "spec": { "clips": [{ "source": { "file": "file_…" }, "duration": 2 }] } }`。也可以用 `{ "task": "api_…" }` 引用生成结果。 |
+| `engine_import_media` | 将生成结果放上画布，传 `{ "projectId": "…", "taskId": "api_…" }`。也可用 `mimeType` 和 `base64` 两个字段代替 `taskId`。 |
+| `engine_download` | 传 `{ "id": "render_…" }` 或生成任务 ID，得到 `mimeType` 和 `base64`。大文件返回 `downloadPath`，用同一个人令牌向帧外同一站点 GET 该相对路径，若重定向到对象存储，勿向其他站点转发令牌。 |
+
+内嵌文件按解码后大小计算，上限为 8 MiB。Base64 采用标准编码，不含 data URL 前缀。较大的上传可通过引擎 API 的 `POST /api/v1/files` 直接提交原始字节，并按需调整反向代理的请求体上限。已在服务端生成的素材可以直接传任务 ID 导入项目，单个项目素材上限为 100 MiB。
