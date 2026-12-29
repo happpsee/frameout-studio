@@ -168,6 +168,16 @@ it('identifies broken integrations without echoing any submitted values', () => 
   }
 });
 
+it('checks the team size independently of mail delivery', () => {
+  for (const value of ['', ' 001 ', '12', '50'])
+    expect(configure({ FRAMEOUT_TEAM_MEMBER_LIMIT: value })).not.toThrow();
+  for (const value of ['0', '-1', '+1', '1.2', '1e0', '51', '２', 'private-value']) {
+    const check = configure({ ...mail, FRAMEOUT_TEAM_MEMBER_LIMIT: value });
+    expect(check).toThrow('FRAMEOUT_TEAM_MEMBER_LIMIT');
+    expect(check).not.toThrow(/private-value/);
+  }
+});
+
 it('limits email invitations to one through seven days even with SMTP off', () => {
   for (const value of ['', ' 001 ', '3', '7'])
     expect(configure({ ...mail, FRAMEOUT_INVITE_DAYS: value })).not.toThrow();

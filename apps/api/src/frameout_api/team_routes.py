@@ -61,6 +61,8 @@ class TeamDetail(TeamOut):
     invites: list[InviteOut]
     mail_invites: bool
     invite_days: int
+    member_limit: int
+    reserved: int | None
 
 
 class TeamList(BaseModel):
@@ -76,6 +78,8 @@ def detail(view: TeamView) -> TeamDetail:
         members=[MemberOut(**vars(member)) for member in view.members],
         mail_invites=view.mail_invites,
         invite_days=view.invite_days,
+        member_limit=view.member_limit,
+        reserved=view.reserved,
         invites=[InviteOut(**vars(invite)) for invite in view.invites],
     )
 
