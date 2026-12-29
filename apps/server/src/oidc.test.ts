@@ -48,3 +48,42 @@ it('finishes a sign-in only in the browser that started it, and hands the page i
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+it('respects the configured site policy on desktop without forwarding credentials or starting a local redirect', async () => {
+  const cloudUrl = 'https://studio.example.test';
+  let policy: Response;
+  const request = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => policy);
+  const server = http.createServer(createApp(createSettings({ cloudUrl }), { fetch: request }));
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const config = async () => {
+    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/account/oidc/config`;
+    return fetch(url, {
+      headers: { authorization: 'Bearer local-fixture', cookie: 'local=fixture' },
+    });
+  };
+  try {
+    policy = Response.json({ enabled: true, only: true, password_disabled: true, name: 'Studio' });
+    expect(await (await config()).json()).toEqual({
+      enabled: false,
+      name: '',
+      only: true,
+      password_disabled: true,
+      web_sign_in_url: cloudUrl,
+    });
+    expect(request.mock.calls[0][0]).toBe(cloudUrl + '/api/account/oidc/config');
+    expect(request.mock.calls[0][1].headers).toBeUndefined();
+    policy = Response.json({ enabled: true, only: true, name: 'Studio' });
+    expect(await (await config()).json()).toMatchObject({
+      enabled: false,
+      only: true,
+      password_disabled: false,
+    });
+    policy = new Response(null, { status: 404 });
+    expect(await (await config()).json()).toMatchObject({ enabled: false, only: false });
+    policy = new Response(null, { status: 503 });
+    expect((await config()).status).toBe(502);
+  } finally {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
+});

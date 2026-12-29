@@ -38,6 +38,18 @@ class OidcSettings:
     redirect_uri: str
     name: str = ""
     only: bool = False
+    password_disabled: bool = False
+
+    @property
+    def registration_disabled(self) -> bool:
+        return self.only or self.password_disabled
+
+
+def _flag(env: Mapping[str, str], name: str) -> bool:
+    value = env.get(name, "")
+    if value not in {"", "0", "1"}:
+        raise ValueError(f"{name} 只能留空或填 0、1")
+    return value == "1"
 
 
 def oidc_from_env(env: Mapping[str, str] | None = None) -> OidcSettings | None:
@@ -47,7 +59,11 @@ def oidc_from_env(env: Mapping[str, str] | None = None) -> OidcSettings | None:
     client_id = env.get("FRAMEOUT_OIDC_CLIENT_ID", "")
     secret = env.get("FRAMEOUT_OIDC_CLIENT_SECRET", "")
     public = env.get("FRAMEOUT_PUBLIC_URL", "").rstrip("/")
-    if not (issuer and client_id and secret and public):
+    only = _flag(env, "FRAMEOUT_OIDC_ONLY")
+    password_disabled = _flag(env, "FRAMEOUT_OIDC_DISABLE_PASSWORD")
+    if not all(item.strip() for item in (issuer, client_id, secret, public)):
+        if only or password_disabled:
+            raise ValueError("限制密码登录或注册时需完整配置 FRAMEOUT_OIDC 和 FRAMEOUT_PUBLIC_URL")
         return None
     return OidcSettings(
         issuer=issuer,
@@ -55,7 +71,8 @@ def oidc_from_env(env: Mapping[str, str] | None = None) -> OidcSettings | None:
         client_secret=secret,
         redirect_uri=public + CALLBACK_PATH,
         name=env.get("FRAMEOUT_OIDC_NAME", ""),
-        only=env.get("FRAMEOUT_OIDC_ONLY", "") == "1",
+        only=only,
+        password_disabled=password_disabled,
     )
 
 
@@ -155,6 +172,7 @@ class OidcConfig(BaseModel):
     enabled: bool
     name: str
     only: bool
+    password_disabled: bool = False
 
 
 def oidc_routes(
@@ -176,7 +194,12 @@ def oidc_routes(
     def config() -> OidcConfig:
         if oidc is None:
             return OidcConfig(enabled=False, name="", only=False)
-        return OidcConfig(enabled=True, name=oidc.settings.name, only=oidc.settings.only)
+        return OidcConfig(
+            enabled=True,
+            name=oidc.settings.name,
+            only=oidc.settings.registration_disabled,
+            password_disabled=oidc.settings.password_disabled,
+        )
 
     @router.post("/start")
     def start(provider: Provider) -> Started:
