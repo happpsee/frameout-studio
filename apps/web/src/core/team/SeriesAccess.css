@@ -1,0 +1,65 @@
+.fo-series-controls input {
+  flex: 1 1 180px;
+}
+.fo-series-controls select {
+  flex: 1 1 130px;
+}
+.fo-series-unsaved {
+  font-size: var(--fo-t-xs);
+  color: var(--fo-text-5);
+}
+.fo-team .fo-series-review[role='alert'] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  border: 1px solid var(--fo-line-3);
+  border-left: 3px solid var(--fo-warn);
+  border-radius: var(--fo-radius-l);
+  padding: 18px;
+  line-height: 1.6;
+  color: var(--fo-text-1);
+  background: var(--fo-panel);
+}
+.fo-series-review strong {
+  font-weight: 500;
+  color: var(--fo-warn);
+}
+.fo-series .fo-series-review table {
+  table-layout: fixed;
+}
+.fo-series .fo-series-review th,
+.fo-series .fo-series-review td {
+  padding: 9px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.fo-series .fo-series-review thead {
+  background: var(--fo-hover);
+}
+.fo-series .fo-series-review td:last-child {
+  background: var(--fo-field);
+}
+@media (max-width: 640px) {
+  .fo-series .fo-series-controls > * {
+    flex: 1 1 45%;
+  }
+  .fo-series .fo-series-controls select,
+  .fo-series .fo-series-controls input {
+    max-width: 100%;
+    flex-basis: 100%;
+  }
+  .fo-team .fo-series-review[role='alert'] {
+    gap: 9px;
+    padding: 12px;
+  }
+  .fo-series .fo-series-review th,
+  .fo-series .fo-series-review td,
+  .fo-series > table th,
+  .fo-series > table td {
+    padding: 10px 4px;
+    font-size: var(--fo-t-xs);
+  }
+  .fo-series-review .fo-cut-row button {
+    flex-basis: 100%;
+  }
+}

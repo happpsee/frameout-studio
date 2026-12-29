@@ -1,11 +1,58 @@
 import { type ReactNode, useEffect, useState } from 'react';
-import { accountCall } from '../../shell/settings/account';
+import { accountSnapshot } from '../../shell/settings/account';
 import { msg } from '../../i18n';
 import TeamInbox, { type Notice, useInbox } from './TeamInbox';
 import TeamEpisodes from './TeamEpisodes';
-import SeriesAccess, { type Series } from './SeriesAccess';
-import type { TeamDetail } from './teams';
+import SeriesAccess from './SeriesAccess';
+import { loadSeries, type Series } from './series-access';
+import { refreshMembers, type TeamDetail } from './teams';
 import './series.css';
+
+type Tab = 'members' | 'episodes' | 'series' | 'notices';
+type View = { tab: Tab; target?: Notice };
+type Editor = { team: TeamDetail; series: Series[] };
+
+function useSeries(team: TeamDetail, view: View) {
+  const [editor, setEditor] = useState<Editor>();
+  const [cuts, setCuts] = useState<Series[]>([]);
+  const [result, setResult] = useState<{ view: View; failed: boolean }>();
+  useEffect(() => {
+    if (view.tab !== 'series' && view.tab !== 'episodes') return;
+    let active = true;
+    const { sessionId } = accountSnapshot();
+    const current = () => active && accountSnapshot().sessionId === sessionId;
+    async function load() {
+      try {
+        const [items, people] = await Promise.all([
+          loadSeries(team.id),
+          view.tab === 'series' ? refreshMembers(team.id) : undefined,
+        ]);
+        if (!current()) return;
+        if (people && !people.owner) {
+          setEditor(undefined);
+          setResult({ view, failed: true });
+          return;
+        }
+        if (people) setEditor({ team: people, series: items });
+        else setCuts(items);
+        setResult({ view, failed: false });
+      } catch (error) {
+        if (!current()) return;
+        const { status } = (error ?? {}) as { status?: number };
+        if (status === 401 || status === 403 || status === 404) setEditor(undefined);
+        setResult({ view, failed: true });
+      }
+    }
+    void load();
+    return () => void (active = false);
+  }, [view, team.id]);
+  return {
+    editor,
+    cuts,
+    status: result?.view !== view ? 'loading' : result.failed ? 'error' : 'ready',
+    change: (series: Series[]) => setEditor(prev => prev && { ...prev, series }),
+  };
+}
 
 export default function TeamWorkspace({
   team,
@@ -16,69 +63,52 @@ export default function TeamWorkspace({
   onReopenMembers: () => void;
   children: ReactNode;
 }) {
-  const [tab, setTab] = useState<'members' | 'episodes' | 'series' | 'notices'>('members');
-  const [target, setTarget] = useState<Notice>();
-  const [series, setSeries] = useState<Series[]>([]);
-  const [error, setError] = useState('');
-  const [ready, setReady] = useState(false);
+  const [view, open] = useState<View>({ tab: 'members' });
+  const { tab, target } = view;
+  const [saving, setSaving] = useState(false);
+  const { editor, cuts, status, change } = useSeries(team, view);
   const inbox = useInbox(team.id);
-  useEffect(() => {
-    if (tab !== 'episodes' && tab !== 'series') return;
-    let active = true;
-    setReady(false);
-    accountCall<Series[]>('/teams/' + team.id + '/series').then(
-      items => {
-        if (active) {
-          setSeries(items);
-          setError('');
-          setReady(true);
-        }
-      },
-      (e: Error) => {
-        if (active) {
-          setSeries([]);
-          setError(e.message);
-          setReady(true);
-        }
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [tab, team.id]);
+  const retry = () => open({ ...view });
   return (
     <>
       <nav className="fo-cut-row fo-cut-tabs" aria-label={msg('团队工作区', 'Team workspace')}>
         <button
           type="button"
+          disabled={saving}
           aria-pressed={tab === 'members'}
           onClick={() => {
             if (tab !== 'members') onReopenMembers();
-            setTab('members');
+            open({ tab: 'members' });
           }}
         >
           {msg('成员管理', 'Members')}
         </button>
         <button
           type="button"
+          disabled={saving}
           aria-pressed={tab === 'episodes'}
           onClick={() => {
-            setTarget(undefined);
-            setTab('episodes');
+            if (tab !== 'episodes') open({ tab: 'episodes' });
           }}
         >
           {msg('分集成片', 'Episode cuts')}
         </button>
         {team.owner && (
-          <button type="button" aria-pressed={tab === 'series'} onClick={() => setTab('series')}>
+          <button
+            type="button"
+            disabled={saving}
+            aria-pressed={tab === 'series'}
+            onClick={() => open({ tab: 'series' })}
+          >
             {msg('剧集权限', 'Series access')}
           </button>
         )}
         <button
           type="button"
+          disabled={saving}
           aria-pressed={tab === 'notices'}
           onClick={() => {
-            setTab('notices');
+            open({ tab: 'notices' });
             void inbox.load();
           }}
         >
@@ -91,18 +121,36 @@ export default function TeamWorkspace({
         <TeamInbox
           team={team}
           inbox={inbox}
-          open={note => {
-            setTarget(note);
-            setTab('episodes');
-          }}
+          open={note => open({ tab: 'episodes', target: note })}
         />
       )}
-      {(tab === 'episodes' || tab === 'series') && error && <small role="alert">{error}</small>}
-      {tab === 'series' && team.owner && ready && !error && (
-        <SeriesAccess team={team} series={series} onChange={setSeries} />
+      {(tab === 'episodes' || tab === 'series') &&
+        status !== 'ready' &&
+        (status === 'loading' ? (
+          <span role="status">{msg('正在读取剧集…', 'Loading series…')}</span>
+        ) : (
+          <div className="fo-cut fo-series">
+            <div className="fo-cut-row">
+              <span role="alert">
+                {msg(
+                  '无法读取剧集或成员，请检查网络和团队权限。',
+                  'Could not load the series or members. Check your connection and team access.',
+                )}
+              </span>
+              <button type="button" onClick={retry}>
+                {msg('重试', 'Retry')}
+              </button>
+            </div>
+          </div>
+        ))}
+      {/* A tab switch or transient read error must not unmount the owner's private drafts. */}
+      {editor && team.owner && (
+        <div hidden={tab !== 'series' || status !== 'ready'}>
+          <SeriesAccess {...editor} onChange={change} onReload={retry} onSaving={setSaving} />
+        </div>
       )}
-      {tab === 'episodes' && ready && !error && (
-        <TeamEpisodes key={target?.id} team={team} target={target} series={series} />
+      {tab === 'episodes' && status === 'ready' && (
+        <TeamEpisodes key={target?.id} team={team} target={target} series={cuts} />
       )}
     </>
   );

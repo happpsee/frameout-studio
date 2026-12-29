@@ -1,6 +1,6 @@
 // 团队: make a team, invite people by email, see who is in it and who may publish to its asset
 // library. A team shares published assets and delivered shots. each member's projects and canvases stay their own.
-import { type FormEvent, useEffect, useState, useSyncExternalStore } from 'react';
+import { type FormEvent, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { msg } from '../../i18n';
 import TeamWorkspace from './TeamWorkspace';
 import TeamReadStatus from './TeamReadStatus';
@@ -167,6 +167,27 @@ function SignedOut() {
 function TeamPanel({ id, onLeft }: { id: string; onLeft: () => void }) {
   const [team, setTeam] = useState<TeamDetail | null>();
   const [attempt, setAttempt] = useState(0);
+  const [members, setMembers] = useState<'loading' | 'error' | 'ready'>('ready');
+  const latest = useRef(0);
+  // A temporary failure belongs to the members tab. Keep the workspace and its drafts.
+  const reopen = () => {
+    const request = ++latest.current;
+    setMembers('loading');
+    void refreshMembers(id).then(
+      next => {
+        if (request !== latest.current) return;
+        setTeam(next);
+        setMembers('ready');
+      },
+      error => {
+        if (request !== latest.current) return;
+        if ([401, 403, 404].includes(error?.status)) {
+          setMembers('ready');
+          setTeam(null);
+        } else setMembers('error');
+      },
+    );
+  };
   useEffect(() => {
     let current = true;
     teamDetail(id).then(
@@ -186,14 +207,15 @@ function TeamPanel({ id, onLeft }: { id: string; onLeft: () => void }) {
       />
     );
   return (
-    <TeamWorkspace
-      team={team}
-      onReopenMembers={() => {
-        void refreshMembers(id).then(setTeam, () => setTeam(null));
-      }}
-    >
-      <Members team={team} onChange={setTeam} />
-      <Leave team={team} onLeft={onLeft} />
+    <TeamWorkspace team={team} onReopenMembers={reopen}>
+      {members === 'ready' ? (
+        <>
+          <Members team={team} onChange={setTeam} />
+          <Leave team={team} onLeft={onLeft} />
+        </>
+      ) : (
+        <TeamReadStatus loading={members === 'loading'} retryDetail={reopen} />
+      )}
     </TeamWorkspace>
   );
 }

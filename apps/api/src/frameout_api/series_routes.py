@@ -2,10 +2,22 @@ from collections.abc import Callable
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Path
+from pydantic import BaseModel
 
 from .store import User
 from .team_notices import Inbox, Notices
 from .team_series import SeriesIn, SeriesLibrary, SeriesOut
+
+
+class CreateSeries(SeriesIn):
+    # Older clients expect the bare list. New clients can select by the committed ID
+    # even if a second writer creates a series between our commit and the listing read.
+    include_created: bool = False
+
+
+class CreatedSeries(BaseModel):
+    created_id: str
+    series: list[SeriesOut]
 
 
 def series_routes(
@@ -19,9 +31,10 @@ def series_routes(
         return series.listing(team_id, me[0].id)
 
     @router.post("/series", status_code=201)
-    def create(team_id: str, body: SeriesIn, me: Me) -> list[SeriesOut]:
-        series.save(team_id, me[0].id, body)
-        return series.listing(team_id, me[0].id)
+    def create(team_id: str, body: CreateSeries, me: Me) -> list[SeriesOut] | CreatedSeries:
+        sid = series.save(team_id, me[0].id, body)
+        items = series.listing(team_id, me[0].id)
+        return CreatedSeries(created_id=sid, series=items) if body.include_created else items
 
     @router.patch("/series/{sid}")
     def update(team_id: str, sid: str, body: SeriesIn, me: Me) -> list[SeriesOut]:
