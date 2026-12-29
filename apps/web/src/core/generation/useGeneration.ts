@@ -1,3 +1,4 @@
+import type { ComparisonVideo } from '../storyboard/model-comparison';
 import { frameLine } from '../storyboard/input-versions';
 import { isCastReference, pictureRoom, prepareCast, type CastEntry } from '../world/cast';
 import { shotVideoName, shotVideoSpot } from '../storyboard/shot-cards';
@@ -49,7 +50,7 @@ type Options = {
   /** Desktop: generations go to the local task engine (useEngineTasks) instead of running here. */
   engine?: EngineTasks | null;
 };
-type ActiveTask = { controller: AbortController; cardId?: string };
+type ActiveTask = { controller: AbortController; cardId?: string; children?: Set<ActiveTask> };
 type EngineTasks = {
   run: (request: EngineImageRequest, signal: AbortSignal) => Promise<EngineOutcome>;
   runVideo: (request: EngineVideoRequest, signal: AbortSignal) => Promise<EngineOutcome>;
@@ -141,9 +142,10 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
     task.controller.abort();
     taskRef.current = null;
     setActive(false);
-    if (task.cardId)
+    for (const child of task.children ?? [task]) {
+      if (!child.cardId) continue;
       latest.current.update(draft => {
-        const job = draft.cards.find(c => c.id === task.cardId)?.job;
+        const job = draft.cards.find(c => c.id === child.cardId)?.job;
         if (job && job.status !== 'succeeded' && job.status !== 'failed') {
           job.status = 'paused';
           job.error = job.id
@@ -151,6 +153,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
             : '未取得任务号，请先到供应商后台核对';
         }
       }, false);
+    }
     latest.current.toast(
       msg(
         '已停止本页等待；已提交请求仍可能在供应商执行或计费',
@@ -186,19 +189,25 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
     };
   }, []);
   function current(task: ActiveTask) {
-    return mounted.current && taskRef.current === task && !task.controller.signal.aborted;
+    return mounted.current && ownsTask(task) && !task.controller.signal.aborted;
   }
   function ownsTask(task: ActiveTask): boolean {
-    return taskRef.current === task;
+    return taskRef.current === task || Boolean(taskRef.current?.children?.has(task));
   }
-  function start(): ActiveTask | null {
-    if (taskRef.current) return null;
+  function start(group?: ActiveTask): ActiveTask | null {
+    if (group && group === taskRef.current && group.children) {
+      const child = { controller: group.controller };
+      group.children.add(child);
+      return child;
+    }
+    if (group || taskRef.current) return null;
     const task = { controller: new AbortController() };
     taskRef.current = task;
     setActive(true);
     return task;
   }
   function finish(task: ActiveTask) {
+    taskRef.current?.children?.delete(task);
     if (taskRef.current === task) {
       taskRef.current = null;
       if (mounted.current) setActive(false);
@@ -409,13 +418,44 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
     }
   }
   async function generate(source?: Card, request?: GenerationRequest): Promise<void> {
-    if (taskRef.current) return;
+    return generateOne(source, request);
+  }
+  /** Only one batch runs. The models for one shot run together, then the next shot starts. */
+  async function compare(rows: ComparisonVideo[][]) {
+    if (
+      !rows.length ||
+      rows.some(row => row.length < 2 || row.length > 3 || row.some(item => !item.config.key))
+    )
+      return;
+    const group = start();
+    if (!group) return;
+    group.children = new Set();
+    try {
+      for (const row of rows) {
+        if (!current(group)) return;
+        await Promise.allSettled(
+          row.map(item =>
+            generateOne(item.source, { mode: 'video', prompt: item.prompt }, { group, item }),
+          ),
+        );
+      }
+    } finally {
+      finish(group);
+    }
+  }
+  async function generateOne(
+    source?: Card,
+    request?: GenerationRequest,
+    comparison?: { group: ActiveTask; item: ComparisonVideo },
+  ): Promise<void> {
+    if (taskRef.current && comparison?.group !== taskRef.current) return;
     const video = Boolean(source) || (request?.mode ?? mode) === 'video';
     // The user's own key, or the 帧外账号, as chosen for images and for videos.
     const generationConfig =
-      request?.template && request.config
+      comparison?.item.config ??
+      (request?.template && request.config
         ? request.config
-        : sourced(request?.config ?? config, video ? 'video' : 'image');
+        : sourced(request?.config ?? config, video ? 'video' : 'image'));
     const text = (request?.prompt ?? prompt).trim();
     if (!text) {
       toast(
@@ -429,7 +469,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       return;
     }
     const previous = request?.near ?? source;
-    const takeGroupId = previous && takeGroup(previous);
+    const takeGroupId = comparison?.item.source.id ?? (previous && takeGroup(previous));
     if (!generationConfig.key) {
       needSettings(
         msg(
@@ -448,8 +488,8 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       );
       return;
     }
-    if (video) askNotificationPermission();
-    const task = start();
+    if (video && !comparison) askNotificationPermission();
+    const task = start(comparison?.group);
     if (!task) return;
     // Set once the submission is handed to the client, so earlier failures are known not to be sent.
     let sent = false;
@@ -562,11 +602,12 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       const referenceImages = [...base, ...cast.cards];
       // A storyboard shot's video goes under its picture; others where asked, or beside the source.
       const videoSpot =
-        request?.template && request.position
+        comparison?.item.at ??
+        (request?.template && request.position
           ? request.position
           : source?.storyboard
             ? shotVideoSpot(source, getProject().cards)
-            : (request?.position ?? position(request?.near ?? source));
+            : (request?.position ?? position(request?.near ?? source)));
       const soundClips = request?.sounds ?? [];
       const images = referenceImages.length
         ? await Promise.all(
@@ -610,6 +651,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
             takeGroupId,
             config: generationConfig,
             at: videoSpot,
+            name: comparison?.item.name,
             onCard: request?.onCard,
           },
           task.controller.signal,
@@ -627,7 +669,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       const card: Card = {
         id,
         ...videoSpot,
-        name: shotVideoName(source, text),
+        name: comparison?.item.name ?? shotVideoName(source, text),
         prompt: text,
         sourceId: source?.id ?? '',
         ...videoInputs,
@@ -812,6 +854,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
     config,
     setConfig,
     generate,
+    compare,
     stop,
     resume,
     regenerate,

@@ -75,6 +75,7 @@ import { ReviewDialog } from './film/ShotReviews';
 import ShotList from './canvas/ShotList';
 import CanvasTools, { type PanelTab } from './canvas/CanvasTools';
 import SelectionActions from './canvas/SelectionActions';
+import CompareModels from './storyboard/CompareModels';
 import ShotGrid from './storyboard/ShotGrid';
 import MultiSelectionBar from './canvas/MultiSelectionBar';
 import ZoomControl from './canvas/ZoomControl';
@@ -909,6 +910,13 @@ export default function Studio({
                 onAddShots={addToSequence}
                 onArrange={arrangeCards}
               >
+                <CompareModels
+                  ids={canvas.selection.ids}
+                  cards={project.cards}
+                  generation={generation}
+                  busy={active}
+                  settings={() => openSettings()}
+                />
                 <ShotGrid
                   ids={canvas.selection.ids}
                   project={project}

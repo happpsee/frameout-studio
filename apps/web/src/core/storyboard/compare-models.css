@@ -1,0 +1,86 @@
+.fo-studio .fo-compare-models {
+  width: min(560px, calc(100vw - 28px));
+  max-height: calc(100dvh - 44px);
+  background: var(--fo-panel);
+  color: var(--fo-text-1);
+  font-size: var(--fo-t-sm);
+  padding: 22px;
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-m);
+  white-space: normal;
+  line-height: 1.6;
+}
+.fo-compare-models h2 {
+  font-size: var(--fo-t-lg);
+  margin: 0;
+}
+.fo-compare-models p {
+  color: var(--fo-text-2);
+  margin: 12px 0;
+}
+.fo-model-choices {
+  display: grid;
+  gap: 6px;
+}
+.fo-model-choices label,
+.fo-compare-total,
+.fo-compare-models footer {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.fo-model-choices label {
+  cursor: pointer;
+  padding: 10px 12px;
+  border: 1px solid var(--fo-line-2);
+  border-radius: var(--fo-radius-s);
+  color: var(--fo-text-2);
+}
+.fo-model-choices label[data-active='true'] {
+  border-color: var(--fo-line-4);
+  background: var(--fo-field);
+  color: var(--fo-text-1);
+}
+.fo-model-choices label:has(input:disabled) {
+  cursor: default;
+  opacity: 0.65;
+}
+.fo-model-choices span,
+.fo-compare-total span {
+  flex: 1;
+  min-width: 0;
+}
+.fo-model-choices small {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: var(--fo-t-xs);
+  color: var(--fo-text-5);
+}
+.fo-model-choices input {
+  margin: 0;
+  accent-color: var(--fo-lime);
+}
+.fo-compare-total {
+  padding: 14px 0;
+  border-top: 1px solid var(--fo-line-2);
+}
+.fo-compare-total strong {
+  font-size: var(--fo-t-md);
+}
+.fo-compare-models footer {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.fo-compare-models button:not(.fo-primary-button) {
+  padding: 7px 12px;
+  border: 1px solid var(--fo-line-2);
+  background: none;
+  color: var(--fo-text-1);
+  border-radius: var(--fo-radius-s);
+  cursor: pointer;
+}
+.fo-compare-models button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
