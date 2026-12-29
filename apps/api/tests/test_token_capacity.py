@@ -132,3 +132,21 @@ def test_bad_cap_stops_startup_without_echoing_it(
     with pytest.raises(ValueError, match=LIMIT) as error:
         create_app("sqlite://", "internal")
     assert "private-value" not in str(error.value)
+
+
+@pytest.mark.parametrize("configured,expected", [("", 20), ("3", 3)])
+def test_list_includes_policy_and_server_time_even_when_creation_is_disabled(
+    monkeypatch: pytest.MonkeyPatch, configured: str, expected: int
+) -> None:
+    monkeypatch.setenv(LIMIT, configured)
+    monkeypatch.setenv("FRAMEOUT_DISABLE_SELF_SERVICE_TOKENS", "1")
+    now = datetime(2026, 2, 3, 12, 30, tzinfo=UTC)
+    monkeypatch.setattr(api_tokens, "_now", lambda: now)
+    app = create_app("sqlite://", "internal")
+    me = auth(app.state.store.register("producer@example.org", "test-only")[1])
+    response = TestClient(app).get(PERSONAL, headers=me)
+    assert response.status_code == 200
+    listing = response.json()
+    assert listing["tokens"] == [] and listing["can_create"] is False
+    assert listing["max_tokens"] == expected
+    assert datetime.fromisoformat(listing["server_time"]) == now
