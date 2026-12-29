@@ -6,7 +6,7 @@
 // - After a restart, a `running` task becomes `interrupted`, unless the provider's job id was saved:
 //   then it waits for its key and polls that job. Nothing is ever resubmitted automatically.
 // - Only a queued task can be cancelled.
-import { queue, isAccountKey, type ProviderId } from '@frameout/shared';
+import { queue, isAccountKey, type TeamBilling, type ProviderId } from '@frameout/shared';
 import {
   canMove,
   EngineError,
@@ -36,10 +36,10 @@ const keyId = (provider: ProviderId, baseUrl: string) =>
   `${provider}\n${baseUrl.replace(/\/+$/, '')}`;
 
 // A queued team task must never inherit a provider key or someone else's session.
+const teamKey = (billing: TeamBilling) =>
+  ['team', billing.team_id, billing.user_id, billing.project_id].join(':');
 const paymentKey = (task: NewTask) =>
-  task.teamBilling
-    ? 'team:' + task.teamBilling.team_id + ':' + task.teamBilling.user_id
-    : keyId(task.provider, task.baseUrl);
+  task.teamBilling ? teamKey(task.teamBilling) : keyId(task.provider, task.baseUrl);
 
 export class Engine {
   /** Insertion order is queue order. */
@@ -95,6 +95,12 @@ export class Engine {
   setKey(provider: ProviderId, baseUrl: string, key: string | null): void {
     if (key) this.#keys.set(keyId(provider, baseUrl), key);
     else this.#keys.delete(keyId(provider, baseUrl));
+    this.#pump();
+  }
+
+  restoreTeamSession(billing: TeamBilling, key: string): void {
+    if (!isAccountKey(key)) throw new EngineError('INVALID_TASK', '团队付款需要帧外账号');
+    this.#keys.set(teamKey(billing), key);
     this.#pump();
   }
 

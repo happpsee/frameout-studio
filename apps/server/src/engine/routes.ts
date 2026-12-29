@@ -99,14 +99,14 @@ export function taskRoutes(
   });
 
   router.post(
-    '/',
+    ['/', '/team'],
     handle(async (req, res) => {
       const body: unknown = req.body;
       if (!isObject(body)) throw invalid('请求格式不正确');
       const { provider, base, scheme } = endpointOf(body, catalog);
       const apiKey = apiKeyOf(body, scheme);
       const { id, model, context, teamBilling } = body;
-      if (teamBilling !== undefined && !isTeamBilling(teamBilling))
+      if ((req.path !== '/' || teamBilling !== undefined) && !isTeamBilling(teamBilling))
         throw invalid('项目付款信息无效');
       const kind = body.kind === 'video' ? 'video' : 'image';
       if (typeof model !== 'string' || !model || model.length > 200) throw invalid('模型名无效');

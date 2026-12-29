@@ -1,11 +1,12 @@
 import path from 'node:path';
 import express, { type ErrorRequestHandler, type RequestHandler, type Response } from 'express';
-import { PROVIDERS_PATH, RELAY_PATH } from '@frameout/shared';
+import { PROVIDERS_PATH, RELAY_PATH, isTeamBilling } from '@frameout/shared';
 import type { Settings } from './config.ts';
 import { Engine } from './engine/engine.ts';
 import { createImageExecutor } from './engine/execute-image.ts';
 import { createVideoExecutor } from './engine/execute-video.ts';
 import { createFileStore } from './engine/file-store.ts';
+import { teamSession } from './engine/team-session.ts';
 import { taskRoutes } from './engine/routes.ts';
 import { agentRoutes } from './agent/routes.ts';
 import { mcpRoutes } from './mcp.ts';
@@ -61,16 +62,22 @@ export function createApp(
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok', service: 'frameout-api' });
   });
-  app.post(RELAY_PATH, express.json({ limit: settings.requestLimit }), async (req, res) => {
-    // A call paid from a 帧外账号 carries the user's sign-in instead of a key.
-    const paidByAccount = (req.body as { account?: unknown } | undefined)?.account === true;
-    send(
-      res,
-      paidByAccount
-        ? await accountRelay(req.body, req.headers.authorization, settings, fetchImpl)
-        : await relay(req.body, settings, fetchImpl),
-    );
-  });
+  app.post(
+    [RELAY_PATH, RELAY_PATH + '/team'],
+    express.json({ limit: settings.requestLimit }),
+    async (req, res) => {
+      // A call paid from a 帧外账号 carries the user's sign-in instead of a key.
+      const paidByAccount = (req.body as { account?: unknown } | undefined)?.account === true;
+      if (/\/team\/?$/i.test(req.path) && (!paidByAccount || !isTeamBilling(req.body?.teamBilling)))
+        return send(res, failure(400, 'BAD_TEAM_BILLING', '请重新选择项目付款来源'));
+      send(
+        res,
+        paidByAccount
+          ? await accountRelay(req.body, req.headers.authorization, settings, fetchImpl)
+          : await relay(req.body, settings, fetchImpl),
+      );
+    },
+  );
   app.use(OIDC_PATH, oidcRoutes(settings, fetchImpl));
   let taskEngine: Engine | undefined;
   app.use(
@@ -114,12 +121,18 @@ export function createApp(
     // A video with reference images and audio may send up to Ark's 64 MB.
     const limit = Math.max(settings.requestLimit, 64 * 1024 * 1024);
     // The page's own task routes take keys and have no sign-in: only on the user's computer.
-    if (settings.allowedHosts)
+    if (settings.allowedHosts) {
+      app.post(
+        '/api/tasks/team-session',
+        express.json({ limit: '2kb' }),
+        teamSession(engine, settings.cloudUrl, fetchImpl),
+      );
       app.use(
         '/api/tasks',
         express.json({ limit }),
         taskRoutes(engine, directory, started, settings.catalog),
       );
+    }
     // For the operator's callers, or for people's own tokens when accounts keep their work here.
     if (
       Object.keys(settings.apiTokens).length ||

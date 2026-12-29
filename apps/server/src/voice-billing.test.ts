@@ -111,7 +111,7 @@ it('a desktop forwards the quote and account authorization only to its cloud', a
 it('carries the project and actor through the quote to its team hold', async () => {
   const teamBilling = { user_id: 2, team_id: 'studio', project_id: 'one', project_title: '第一集' };
   const backend = vi.fn(async (url: string, _init: RequestInit) =>
-    url.endsWith('/holds') ? hold() : Response.json({}),
+    url.endsWith('/holds/team') ? hold() : Response.json({}),
   );
   const synth = vi.fn(async () => Buffer.from('ID3'));
   const billing = voiceBilling(cloud, backend);

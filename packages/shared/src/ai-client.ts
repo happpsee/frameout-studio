@@ -407,7 +407,8 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
         throw new AIError('视频请求超出服务清单的地址范围', { code: 'INVALID_OPERATION' });
       let url: string;
       if (transport === 'proxy') {
-        url = proxyPath;
+        // Old relays must reject a team payment, never silently debit a personal balance.
+        url = account && config.teamBilling ? proxyPath + '/team' : proxyPath;
         init.method = 'POST';
         init.headers = { 'Content-Type': 'application/json' };
         if (account)

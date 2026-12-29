@@ -97,7 +97,7 @@ it('remembers the payer per project, keeps it out of saved model preferences, an
   expect(findProject(project.id)?.teamWalletUser).toBe(2);
   expect(findProject(other.id)?.teamWalletUser).toBeUndefined();
   await user.click(screen.getByRole('button', { name: '第一集' }));
-  const request = calls.mock.calls.find(([url]) => url === '/api/ai');
+  const request = calls.mock.calls.find(([url]) => url === '/api/ai/team');
   expect(JSON.parse(String(request?.[1].body))).toMatchObject({
     account: true,
     teamBilling: { user_id: 2, team_id: 'team', project_id: project.id, project_title: '第一集' },

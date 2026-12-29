@@ -147,6 +147,7 @@ export async function speak(
           quoted: voiceFen(text, voice, markup),
         }),
         signal,
+        !!teamBilling,
       )
     : await fetch('/api/voice', {
         method: 'POST',

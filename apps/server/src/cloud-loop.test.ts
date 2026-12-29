@@ -180,7 +180,11 @@ it.skipIf(!hasUv)(
       project_title: '第一集',
     };
     const teamCall = (envelope: object) =>
-      post(RELAY_PATH, { account: true, provider: 'ark', teamBilling, ...envelope }, member);
+      post(
+        RELAY_PATH + '/team',
+        { account: true, provider: 'ark', teamBilling, ...envelope },
+        member,
+      );
     const shot = {
       path: '/images/generations',
       method: 'POST',

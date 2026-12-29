@@ -51,12 +51,14 @@ def test_wallet(tmp_path: Path) -> None:
     )
     bill = {"team_id": team, "project_id": "p1", "project_title": "第一集", "user_id": uid}
     charge = {"amount_fen": 150, "detail": "生成视频", "team_billing": bill}
-    assert api.post("/holds", headers=ann, json=charge).json()["error"]["code"] == "TEAM_LIMIT"
+    assert api.post("/holds", headers=ann, json=charge).status_code == 422
+    assert api.post("/holds/team", headers=ann, json={"amount_fen": 100}).status_code == 422
+    assert api.post("/holds/team", headers=ann, json=charge).json()["error"]["code"] == "TEAM_LIMIT"
     assert api.patch(limits, headers=owner, json=budget).status_code == 200
-    held = api.post("/holds", headers=ann, json=charge).json()
+    held = api.post("/holds/team", headers=ann, json=charge).json()
     assert held["balance_fen"] == 650
     assert api.get("/me", headers=ann).json()["balance_fen"] == 0
-    assert api.post("/holds", headers=ann, json=charge).status_code == 402
+    assert api.post("/holds/team", headers=ann, json=charge).status_code == 402
     assert api.get(wallet, headers=ann).json()["members"][0]["held_fen"] == 150
     assert api.post(
         f"/holds/{held['hold_id']}/task", headers=INTERNAL, json={"task": "video/1"}
@@ -75,9 +77,9 @@ def test_wallet(tmp_path: Path) -> None:
         "amount_fen": 50,
         "team_billing": {**bill, "project_id": "p2", "project_title": "第二集"},
     }
-    pending = api.post("/holds", headers=ann, json=second).json()["hold_id"]
+    pending = api.post("/holds/team", headers=ann, json=second).json()["hold_id"]
     assert api.post(f"/holds/{pending}/void", headers=INTERNAL).is_success
-    pending = api.post("/holds", headers=ann, json=second).json()["hold_id"]
+    pending = api.post("/holds/team", headers=ann, json=second).json()["hold_id"]
     assert (
         api.post(f"/holds/{pending}/settle", headers=INTERNAL, json={"amount_fen": 30}).json()[
             "balance_fen"
@@ -96,17 +98,17 @@ def test_wallet(tmp_path: Path) -> None:
         {"user_id": uid, "email": "ann@x.co", "limit_fen": 200, "spent_fen": 180, "held_fen": 0}
     ]
     assert all(row["email"] == "ann@x.co" for row in mine["entries"])
-    assert api.post("/holds", headers=owner, json=charge).status_code == 403
+    assert api.post("/holds/team", headers=owner, json=charge).status_code == 403
     pat = api.post("/me/tokens", headers=owner, json={"name": "script"}).json()["token"]
     personal = {**INTERNAL, "Authorization": "Bearer " + pat}
     assert api.get(wallet, headers=personal).status_code == 403
     assert api.post(transfers, headers=personal, json=amount).status_code == 403
     assert api.patch(limits, headers=personal, json=budget).status_code == 403
-    assert api.post("/holds", headers=personal, json=charge).status_code == 403
+    assert api.post("/holds/team", headers=personal, json=charge).status_code == 403
     assert api.delete(path + f"/members/{uid}", headers=owner).is_success
-    assert api.post("/holds", headers=ann, json=charge).status_code == 404
+    assert api.post("/holds/team", headers=ann, json=charge).status_code == 404
     assert api.post(path + "/invites", headers=owner, json={"email": "ann@x.co"}).is_success
-    assert api.post("/holds", headers=ann, json={**charge, "amount_fen": 1}).status_code == 402
+    assert api.post("/holds/team", headers=ann, json={**charge, "amount_fen": 1}).status_code == 402
     assert len(api.get(wallet, headers=owner).json()["projects"]) == 2
 
 

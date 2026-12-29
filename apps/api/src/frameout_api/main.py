@@ -65,9 +65,13 @@ class EntryOut(BaseModel):
 
 
 class HoldIn(BaseModel):
-    team_billing: TeamBilling | None = None
+    model_config = {"extra": "forbid"}
     amount_fen: int = Field(ge=0, le=100_000)
     detail: str = Field(default="", max_length=200)
+
+
+class TeamHoldIn(HoldIn):
+    team_billing: TeamBilling
 
 
 class HoldOut(BaseModel):
@@ -218,13 +222,15 @@ def create_app(
             for e in store.history(me[0].id)
         ]
 
+    @app.post("/holds/team", status_code=201, dependencies=[Internal])
+    def team_hold(body: TeamHoldIn, me: Me) -> HoldOut:
+        hold_id, available = wallet.reserve(
+            person(me), body.team_billing, body.amount_fen, body.detail
+        )
+        return HoldOut(hold_id=hold_id, balance_fen=available)
+
     @app.post("/holds", status_code=201, dependencies=[Internal])
     def hold(body: HoldIn, me: Me) -> HoldOut:
-        if body.team_billing:
-            hold_id, available = wallet.reserve(
-                person(me), body.team_billing, body.amount_fen, body.detail
-            )
-            return HoldOut(hold_id=hold_id, balance_fen=available)
         held = store.hold(me[0].id, body.amount_fen, body.detail)
         return HoldOut(hold_id=held.id, balance_fen=store.balance(me[0].id))
 

@@ -24,6 +24,7 @@ export interface EngineTask {
   progress?: number;
   error?: { code: string; message: string };
   context?: ImageTaskContext;
+  teamBilling?: TeamBilling;
   needsKey: boolean;
 }
 
@@ -67,7 +68,8 @@ export interface ImageTaskInput {
   teamBilling?: TeamBilling;
 }
 
-export const addImageTask = (input: ImageTaskInput) => call('', input).then(() => undefined);
+export const addImageTask = (input: ImageTaskInput) =>
+  call(input.teamBilling ? '/team' : '', input).then(() => undefined);
 
 export interface VideoTaskInput extends Omit<ImageTaskInput, 'request'> {
   request: {
@@ -83,7 +85,7 @@ export interface VideoTaskInput extends Omit<ImageTaskInput, 'request'> {
 }
 
 export const addVideoTask = (input: VideoTaskInput) =>
-  call('', { ...input, kind: 'video' }).then(() => undefined);
+  call(input.teamBilling ? '/team' : '', { ...input, kind: 'video' }).then(() => undefined);
 
 /** After a restart the engine has no keys; queued tasks wait until the page hands them back. */
 export const giveKey = (provider: ProviderId, baseUrl: string, apiKey: string) =>

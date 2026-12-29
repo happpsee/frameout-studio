@@ -140,7 +140,10 @@ test('a team task can resume only with an account session for that team and acto
   );
   await tick();
   assert.deepEqual(started(), ['other']);
-  await engine.add({ ...task('new'), teamBilling }, 'frameout-account:session');
+  engine.restoreTeamSession({ ...teamBilling, project_id: 'another' }, 'frameout-account:session');
+  await tick();
+  assert.deepEqual(started(), ['other']);
+  engine.restoreTeamSession(teamBilling, 'frameout-account:session');
   await tick();
   assert.deepEqual(started(), ['other', 'held']);
   assert.equal(JSON.stringify([...saved.values()]).includes('frameout-account:'), false);

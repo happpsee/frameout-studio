@@ -47,7 +47,7 @@ export function voiceBilling(settings: Settings, fetchImpl: FetchImpl) {
     if (!accountApi) {
       if (!cloudUrl) return missing();
       try {
-        const reply = await fetchImpl(cloudUrl + '/api/voice', {
+        const reply = await fetchImpl(cloudUrl + (teamBilling ? '/api/voice/team' : '/api/voice'), {
           method: 'POST',
           headers: { authorization, 'content-type': 'application/json' },
           body: JSON.stringify({
@@ -75,14 +75,20 @@ export function voiceBilling(settings: Settings, fetchImpl: FetchImpl) {
     if (quoted !== fen || !Number.isSafeInteger(fen) || fen < 1)
       return failure(409, 'VOICE_PRICE_CHANGED', '配音价格有变化，请重新打开配音窗口确认');
     const chars = billedCharacters(line.text, line.voice);
-    const held = await backend(settings, fetchImpl, 'POST', '/holds', {
-      authorization,
-      body: {
-        amount_fen: fen,
-        team_billing: teamBilling,
-        detail: '配音 · ' + chars + ' 个计费字符',
+    const held = await backend(
+      settings,
+      fetchImpl,
+      'POST',
+      teamBilling ? '/holds/team' : '/holds',
+      {
+        authorization,
+        body: {
+          amount_fen: fen,
+          team_billing: teamBilling,
+          detail: '配音 · ' + chars + ' 个计费字符',
+        },
       },
-    });
+    );
     if (!held.ok) return { status: held.status, body: await held.text() };
     const { hold_id: id } = (await held.json()) as { hold_id: number };
     if (!Number.isSafeInteger(id) || id < 1) return uncertain();

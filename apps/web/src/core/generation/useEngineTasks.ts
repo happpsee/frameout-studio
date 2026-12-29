@@ -1,3 +1,4 @@
+import { restoreTeamJobs } from './restore-team-jobs';
 import { frameLine } from '../storyboard/input-versions';
 import type { CastEntry } from '../world/cast';
 import { displayProviderError } from './provider-error-text';
@@ -244,10 +245,7 @@ export function useEngineTasks({ projectId, update }: Options) {
       if (isEnded(task.status)) void settle(task);
       else if (task.status === 'running') updateRunningTask(latestUpdate.current, task);
     };
-    return watchTasks(event => {
-      if (event.type === 'snapshot') event.tasks.forEach(seen);
-      if (event.type === 'task') seen(event.task);
-    });
+    return restoreTeamJobs(projectId, seen, watchTasks);
   }, [enabled, projectId]);
 
   /** Hands the task to the engine and waits until its result is on the canvas. */
