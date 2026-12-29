@@ -52,7 +52,7 @@ flowchart LR
 | 入口 | 身份与数据范围 | 实现 |
 | --- | --- | --- |
 | Web 企业登录 | 登录回调由站点接收，账号服务完成身份绑定 | [Express 回调](apps/server/src/oidc.ts) → [FastAPI OIDC](apps/api/src/frameout_api/oidc.py) |
-| 个人令牌 | 自助创建和企业代发共用有效期策略 | [个人令牌](apps/api/src/frameout_api/api_tokens.py) · [代发与撤销](apps/api/src/frameout_api/enterprise_tokens.py) |
+| 个人令牌 | 自助和代发共用数量与有效期限制，支持按请求编号核对和撤销企业代发 | [个人令牌](apps/api/src/frameout_api/api_tokens.py) · [代发与撤销](apps/api/src/frameout_api/enterprise_tokens.py) |
 | 桌面 Agent | 操作桌面应用当前打开的工程 | [本机插件](apps/mcp/src/index.ts) → [Agent 通道](apps/server/src/agent/bridge.ts) → [页面命令](apps/web/src/core/agent/agent-bridge.ts) |
 | 远程 MCP | 个人令牌所属账号在服务器上的项目和任务 | [请求鉴权](apps/server/src/mcp.ts) → [HTTP 工具](apps/mcp/src/http.ts) → [引擎 API](apps/server/src/public-api.ts) |
 

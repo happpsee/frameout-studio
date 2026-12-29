@@ -194,12 +194,14 @@ class Store:
         if "task" not in {c["name"] for c in inspect(self.engine).get_columns("holds")}:
             with self.engine.begin() as db:
                 db.execute(text("ALTER TABLE holds ADD COLUMN task VARCHAR(200)"))
-        # Existing personal tokens have no expiry. A new policy only affects future issues.
-        if "api_tokens" in Base.metadata.tables and "expires_at" not in {
-            c["name"] for c in inspect(self.engine).get_columns("api_tokens")
-        }:
+        # Existing personal tokens have no expiry or enterprise issuance receipt.
+        if "api_tokens" in Base.metadata.tables:
+            columns = {c["name"] for c in inspect(self.engine).get_columns("api_tokens")}
             with self.engine.begin() as db:
-                db.execute(text("ALTER TABLE api_tokens ADD COLUMN expires_at TIMESTAMP"))
+                if "expires_at" not in columns:
+                    db.execute(text("ALTER TABLE api_tokens ADD COLUMN expires_at TIMESTAMP"))
+                if "request_id" not in columns:
+                    db.execute(text("ALTER TABLE api_tokens ADD COLUMN request_id VARCHAR(36)"))
         self.session = sessionmaker(self.engine, expire_on_commit=False)
 
     # ---- 账号与登录

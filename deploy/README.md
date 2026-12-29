@@ -175,6 +175,26 @@ curl -H "Authorization: Bearer $FRAMEOUT_TOKEN" "https://$FRAMEOUT_DOMAIN/api/v1
 
 此操作保留账号及其身份绑定、项目、余额和团队成员关系，不会取消已提交的任务或阻止后续计费，也不会吊销静态引擎令牌、运维令牌或身份提供方的会话。仍可用的密码和企业身份可以再次登录，运维后台也可再次代发令牌。请在执行前停用其他登录途径及后台自动签发。若有已通过鉴权的登录或签发请求仍在处理，等待它们结束后再撤销一次。
 
+### 按请求编号代发与核对
+
+企业后台需要在超时后核对结果时，使用以下三条接口。它们沿用上述企业运维授权，只能直连站点。先升级账号服务和 Web 代理，再启用新流程。旧接口仍可使用，旧接口的签发无法通过请求编号查询。
+
+1. 在后台生成全站唯一的小写 UUID v4，并把编号与员工身份、签发参数一起持久保存。不要放入工号、邮箱或凭据。向 `POST /api/account/enterprise/tokens/issue-once` 提交下方 JSON。成功时返回 201，明文令牌只在首次成功响应中出现，名称和有效期限制沿用常规代发规则。
+2. 超时或收到 409 `REQUEST_ALREADY_USED` 时，向 `POST /api/account/enterprise/tokens/status` 提交相同的 `subject` 和 `request_id`，只提交这两个字段。响应只有 `state` 和 `expires_at`。状态为 `active`、`expired` 或 `revoked`，到期时间为 UTC，长期有效或已撤销时为 `null`。
+3. 请求还在处理时也可能暂时查不到。先核对接口与身份绑定，仍未确认时仅使用原编号和原参数重试。不要自动换号、退回普通代发或按名称猜测令牌。已用编号再次签发会被拒绝。若首次请求因名额已满返回 409 `TOO_MANY_TOKENS`，释放名额后可用原编号重试。
+4. 如果令牌已签发但未能妥善接收明文，向 `POST /api/account/enterprise/tokens/revoke-request` 提交同样两个字段。204 表示该次签发已撤销，可重复调用。确认后再用新编号申请替代令牌。未找到本身份的签发记录时，查询和撤销均返回 404。
+
+```json
+{
+  "subject": "员工的 sub",
+  "request_id": "610cd62d-0ac8-4a91-b822-356434beea68",
+  "name": "剪辑助手",
+  "expires_in_days": 7
+}
+```
+
+请求必须使用 `application/json`，不接受查询参数或重复字段。首次升级旧库时请先启动一个账号服务实例补齐表结构。为防止撤销后重放，数据库会长期保留已签发的请求编号与身份绑定记录，撤销时删除令牌本身。清理或恢复数据库时请一并保留 `enterprise_issues` 表。
+
 ### 关闭用户自助创建 API 令牌
 
 在 `deploy/.env` 设置 `FRAMEOUT_DISABLE_SELF_SERVICE_TOKENS=1`，更新所有 `api` 实例并刷新设置页。无需启用企业登录。留空或填 `0` 时允许用户自助创建。其他值会使 `pnpm cloud:check` 和账号服务启动检查失败。
