@@ -5,22 +5,22 @@
 DeepWiki 的索引可能晚于代码更新。下面的链接都指向正在浏览的分支或提交。第一次读项目，建议从 [Studio](apps/web/src/core/Studio.tsx) 打开一个镜头，沿着它的卡片 ID 追到成片。
 
 ```mermaid
-flowchart LR
+flowchart TB
     Lobby["项目大厅"] --> Studio["React 工作台"]
+    DesktopAgent["本机 Agent"] -->|桌面通道| Studio
     Studio --> Canvas["画布与分镜"]
     Canvas --> Film["时间线与本机导出"]
-    Studio --> Storage{"项目保存位置"}
-    Storage --> Browser["本机浏览器"]
-    Storage --> Electron["桌面数据目录"]
-    Storage -->|登录并启用服务端存储| Files["服务器项目目录"]
+    Studio --> Storage{"项目存储"}
+    Storage --> Browser["浏览器"]
+    Storage --> Electron["桌面目录"]
+    Storage -->|自托管| Files["服务器目录"]
     Studio -->|生成与查询| App["Express 服务"]
+    RemoteAgent["远程 MCP"] --> App
     App --> Engine["任务引擎"]
-    Engine --> Providers["模型供应商或网关"]
+    Engine --> Providers["供应商或网关"]
     App -->|转发| Providers
     App -->|账号与团队| API["FastAPI"]
     API --> Database["SQLite 或 PostgreSQL"]
-    DesktopAgent["本机 Agent"] -->|桌面通道| Studio
-    RemoteAgent["远程 MCP"] --> App
 ```
 
 ## 从操作找到源码
@@ -32,6 +32,8 @@ flowchart LR
 | 调整参考图和提示词 | [画布](apps/web/src/core/canvas/useCanvas.ts) | [卡片连线](apps/web/src/core/canvas/card-links.ts) → [组装生成请求](apps/web/src/core/generation/useGeneration.ts) → [供应商客户端](packages/shared/src/ai-client.ts) |
 | 一张宫格图填回多张分镜 | [宫格预览](apps/web/src/core/storyboard/ShotGrid.tsx) | [布局及输入版本](apps/web/src/core/storyboard/pending-grid.ts) → [桌面任务结果](apps/web/src/core/generation/place-engine-result.ts) → [切分与写回](apps/web/src/core/storyboard/shot-grid.ts) |
 | 调整剪辑并导出 | [useFilm](apps/web/src/core/film/useFilm.ts) | [时间线计划](apps/web/src/core/film/film-plan.ts) → [浏览器导出](apps/web/src/core/film/export-video.ts) 或 [服务端项目渲染](apps/server/src/render/project.ts) |
+| 分享和撤回成片 | [导出完成后的表单](apps/web/src/core/film/ShareFilm.tsx) · [我的成片分享](apps/web/src/shell/settings/FilmShares.tsx) | [读取分享限制](apps/web/src/core/film/sharing-policy.ts) → [账号转发](apps/server/src/account.ts) → [创建、查看和撤回](apps/api/src/frameout_api/share_routes.py) |
+| 导出项目用量明细 | [用量报告](apps/web/src/shell/lobby/UsageReport.tsx) | [按项目归集并生成 CSV](apps/web/src/shell/lobby/usage-report.ts) · [用量记录去重](apps/web/src/core/generation/usage-history.ts) |
 | 给团队成员分配权限 | [分剧访问设置](apps/web/src/core/team/SeriesAccess.tsx) | [团队接口](apps/api/src/frameout_api/team_routes.py) → [剧集权限](apps/api/src/frameout_api/team_series.py) |
 | 查调用额度和付费来源 | [项目付款设置](apps/web/src/core/team/ProjectPayment.tsx) | [账号转发](apps/server/src/account.ts) · [团队钱包](apps/api/src/frameout_api/wallet.py) · [引擎调用限额](apps/server/src/api-usage.ts) |
 
@@ -40,6 +42,30 @@ flowchart LR
 - **本机浏览器**使用浏览器存储保存项目，素材进入 IndexedDB。清除站点数据前先[备份工程](apps/web/src/core/project/project-backup.ts)。
 - **桌面端**通过 [Electron 预加载桥接](apps/desktop/src/preload.ts) 读写[本机文件](apps/desktop/src/storage.ts)。桌面端连接账号服务后仍使用本机项目目录。
 - **自托管 Web** 在登录且服务端启用存储时，使用 [服务器存储适配器](apps/web/src/core/project/server-storage.ts) 访问 [Express 存储接口](apps/server/src/storage.ts)。首次登录前已有的本机项目可由用户[主动复制](apps/web/src/core/project/upload-local.ts)。退出登录后，页面重新显示本机项目。
+
+### 打不开或保存不了项目
+
+| 现象 | 先查哪里 | 数据如何保留 |
+| --- | --- | --- |
+| 进不了项目大厅 | [列表读取与重试](apps/web/src/core/project/IndexGuard.tsx) → [索引校验](packages/shared/src/project-index.ts) | 空文件、损坏或高版本列表会阻止写入。可下载列表原件，修复后重试。原件只含目录信息，画布和素材须另外备份。 |
+| 列表正常，单个项目打不开 | [路由预读](apps/web/src/shell/useProjectRoute.ts) → [检查画布和版本记录](apps/web/src/core/project/read-project.ts) → [返回或重试](apps/web/src/shell/ProjectLoadFailure.tsx) | 在编辑器开始自动保存前停止加载，避免空画布覆盖原文件。 |
+| 另一窗口已保存 | [浏览器保存](apps/web/src/core/project/useWorkspace.ts) · [自托管文件版本](apps/server/src/project-revisions.ts) | 同一项目发生冲突时先保留本页草稿。[列表合并](apps/web/src/core/project/merge-index.ts)处理互不冲突的目录变更。 |
+| 远程工具找不到项目 | [远程项目接口](apps/server/src/projects-api.ts) → [按账号分隔的存储](apps/server/src/storage.ts) | 先核对个人令牌所属账号和回收站。远程工具只能读取服务器里的项目。 |
+
+## 从本机导出到访客播放
+
+```mermaid
+flowchart LR
+    Author["作者"] -->|登录后上传或撤回| App["Express"]
+    Viewer["访客"] -->|持链接播放| App
+    App --> API["FastAPI"]
+    API -->|读写分享记录| DB["数据库"]
+    API -->|存取媒体| Bucket["私有对象存储"]
+```
+
+1. [导出对话框](apps/web/src/core/film/ExportDialog.tsx)在浏览器完成编码。展开分享时先读可用状态和天数上限，点击上传后才发送成片、所选图片、标题、简介和有效期。
+2. [Express 代理](apps/server/src/share-proxy.ts)把上传流交给账号服务。[分享记录](apps/api/src/frameout_api/shares.py)保存到期时间和私有文件位置。[自托管说明](deploy/README.md#成片分享)列出全站暂停、最长天数和反向代理设置。
+3. 访客打开 `/s/{token}` 时，先看[播放页](apps/api/src/frameout_api/share_page.py)。拖动播放进度时会请求 `/s/{token}/0`。每次请求都由[分享路由](apps/api/src/frameout_api/share_routes.py)重新判断可见性，再从[私有存储](apps/api/src/frameout_api/video_store.py)读取所需字节。撤回、过期或暂停后，新请求返回 404。仅到期不会清除文件，作者可撤回清理。
 
 ## 排查桌面生成任务
 
@@ -67,6 +93,15 @@ pnpm --filter @frameout/web exec vitest run src/shell/lobby/Lobby.test.tsx
 pnpm --filter @frameout/web exec vitest run src/core/storyboard/shot-grid.test.tsx src/core/generation/grid-queue.test.tsx
 pnpm --filter @frameout/server exec vitest run src/mcp.test.ts src/cloud-plan.test.ts
 (cd apps/api && uv run pytest -q tests/test_oidc.py tests/test_token_expiry.py)
+```
+
+排查分享或项目文件时，可以联跑同一条路径的前后端测试。以下命令使用本地测试数据。
+
+```bash
+pnpm --filter @frameout/web exec vitest run src/core/film/ShareFilm.test.tsx src/shell/settings/FilmShares.test.tsx
+pnpm --filter @frameout/server exec vitest run src/share-proxy.test.ts src/project-storage-errors.test.ts
+(cd apps/api && uv run pytest -q tests/test_shares.py)
+pnpm --filter @frameout/web exec vitest run src/App.index-open.test.tsx src/core/project/index-open.test.ts src/core/project/browser-saves.test.ts
 ```
 
 提交前按[贡献指南](CONTRIBUTING.md)运行 `pnpm check`。
