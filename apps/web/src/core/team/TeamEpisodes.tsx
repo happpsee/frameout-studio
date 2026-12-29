@@ -206,10 +206,15 @@ export default function TeamEpisodes({
                 ) : (
                   !shot.takes.length && (
                     <p>
-                      {msg(
-                        '等待负责人从自己的画布交付视频。',
-                        'Waiting for a video from the assignee.',
-                      )}
+                      {shot.assignee_id === null
+                        ? msg(
+                            '请由剪辑或团队创建者重新分配负责人。',
+                            'An editor or the team owner can assign this shot again.',
+                          )
+                        : msg(
+                            '等待负责人从自己的画布交付视频。',
+                            'Waiting for a video from the assignee.',
+                          )}
                     </p>
                   )
                 )}

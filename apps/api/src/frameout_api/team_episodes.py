@@ -8,35 +8,31 @@ from typing import Literal
 from pydantic import BaseModel, Field
 from sqlalchemy import ForeignKey, String, UniqueConstraint, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Mapped, Session, declared_attr, mapped_column, sessionmaker
+from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 from sqlalchemy.orm.exc import StaleDataError
 
 from .store import Base, StoreError
+from .team_assignments import Episode, Shot
 from .team_notices import notify
 from .team_series import Scope, SeriesEpisode, access_for, require_member, set_series, visible_links
-from .teams import NOT_FOUND
+from .teams import NOT_FOUND, lock_team
 
-
-class Episode(Base):
-    __tablename__ = "team_episodes"
-    id: Mapped[str] = mapped_column(String(16), primary_key=True)
-    team_id: Mapped[str] = mapped_column(ForeignKey("teams.id"), index=True)
-    title: Mapped[str] = mapped_column(String(80))
-    editor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
-
-
-class Shot(Base):
-    __tablename__ = "team_shots"
-    episode_id: Mapped[str] = mapped_column(ForeignKey("team_episodes.id"), primary_key=True)
-    number: Mapped[int] = mapped_column(primary_key=True)
-    assignee_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
-    version: Mapped[int] = mapped_column(default=0)
-    status: Mapped[str] = mapped_column(String(12), default="assigned")
-    revision: Mapped[int] = mapped_column(nullable=False)
-
-    @declared_attr.directive
-    def __mapper_args__(cls) -> dict[str, object]:
-        return {"version_id_col": cls.revision}
+__all__ = [
+    "Assign",
+    "Cut",
+    "Episode",
+    "EpisodeIn",
+    "EpisodeOut",
+    "Episodes",
+    "Note",
+    "NoteOut",
+    "Review",
+    "Shot",
+    "ShotOut",
+    "Take",
+    "TakeOut",
+    "conflict",
+]
 
 
 class Take(Base):
@@ -103,7 +99,7 @@ class TakeOut(BaseModel):
 class ShotOut(BaseModel):
     number: int
     revision: int
-    assignee_id: int
+    assignee_id: int | None
     status: str
     takes: list[TakeOut] = []
 
@@ -131,10 +127,12 @@ class Episodes:
 
     @contextmanager
     def access(
-        self, team: str, user: int, episode: str
+        self, team: str, user: int, episode: str, *, write: bool = False
     ) -> Iterator[tuple[Session, Scope, Episode]]:
         try:
             with self.session.begin() as db:
+                if write:
+                    lock_team(db, team)
                 actor = require_member(db, team, user)
                 item = db.get(Episode, episode)
                 if not item or item.team_id != team:
@@ -162,6 +160,7 @@ class Episodes:
 
     def save(self, team: str, user: int, body: EpisodeIn, episode: str | None = None) -> str:
         with self.session.begin() as db:
+            lock_team(db, team)
             actor = require_member(db, team, user)
             if actor.role != "owner":
                 raise StoreError(403, "OWNER_ONLY", "仅团队创建者可创建分集或指定剪辑")
@@ -188,7 +187,12 @@ class Episodes:
     def read(self, team: str, user: int, episode: str) -> Cut:
         with self.access(team, user, episode) as (db, scope, item):
             rows = db.scalars(select(Shot).where(Shot.episode_id == episode).order_by(Shot.number))
-            shots = {s.number: ShotOut.model_validate(s, from_attributes=True) for s in rows}
+            shots = {
+                s.number: ShotOut(
+                    number=s.number, revision=s.revision, assignee_id=s.assignee, status=s.status
+                )
+                for s in rows
+            }
             takes = {}
             for take in db.scalars(
                 select(Take).where(Take.episode_id == episode).order_by(Take.version.desc())
@@ -213,7 +217,7 @@ class Episodes:
             )
 
     def assign(self, team: str, user: int, episode: str, body: Assign) -> None:
-        with self.access(team, user, episode) as (db, scope, _item):
+        with self.access(team, user, episode, write=True) as (db, scope, _item):
             if user not in scope.editors:
                 raise StoreError(403, "DIRECT_ONLY", "仅团队创建者或本集剪辑能分配镜头")
             if body.assignee_id not in scope.deliverers:
@@ -232,14 +236,17 @@ class Episodes:
                 shot = existing.get(number)
                 if not shot:
                     db.add(Shot(episode_id=episode, number=number, assignee_id=body.assignee_id))
-                elif shot.assignee_id != body.assignee_id:
-                    if shot.status not in ("assigned", "redo") or not body.reassign:
+                elif shot.assignee != body.assignee_id:
+                    if shot.status not in ("assigned", "redo") or (
+                        shot.assignment_active and not body.reassign
+                    ):
                         raise StoreError(
                             409,
                             "ALREADY_ASSIGNED",
                             f"镜头 {number} 已分配，只有待交付或重做的镜头可改派",
                         )
                     shot.assignee_id = body.assignee_id
+                    shot.assignment_active = True
 
     def deliver(
         self,
@@ -251,9 +258,9 @@ class Episodes:
         take: Take | None = None,
     ) -> None:
         # Verify before storage, then verify again after the upload, under the transaction.
-        with self.access(team, user, episode) as (db, scope, item):
+        with self.access(team, user, episode, write=take is not None) as (db, scope, item):
             shot = db.get(Shot, (episode, number))
-            if user not in scope.deliverers or not shot or shot.assignee_id != user:
+            if user not in scope.deliverers or not shot or shot.assignee != user:
                 raise StoreError(403, "NOT_ASSIGNED", "只能交付自己负责的镜头")
             if shot.revision != revision or shot.status not in ("assigned", "redo"):
                 raise conflict()
@@ -275,7 +282,7 @@ class Episodes:
                 )
 
     def review(self, team: str, user: int, episode: str, body: Review) -> None:
-        with self.access(team, user, episode) as (db, scope, item):
+        with self.access(team, user, episode, write=True) as (db, scope, item):
             if (scope.series_id or body.decision) and user not in scope.editors:
                 raise StoreError(403, "DIRECT_ONLY", "仅团队创建者或本集剪辑能标记通过或重做")
             take = db.get(Take, body.take_id)
@@ -304,6 +311,7 @@ class Episodes:
             if (
                 body.decision == "redo"
                 and shot.status != "redo"
+                and shot.assignment_active
                 and shot.assignee_id in scope.viewers
             ):
                 notify(

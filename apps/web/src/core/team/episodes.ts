@@ -30,7 +30,7 @@ export type Take = {
 export type Slot = {
   number: number;
   revision: number;
-  assignee_id: number;
+  assignee_id: number | null;
   status: 'assigned' | 'submitted' | Decision;
   takes: Take[];
 };
@@ -44,8 +44,10 @@ export type Cut = Episode & {
 };
 export type Run = (request: Promise<Cut>, focus?: number) => Promise<boolean>;
 export const teamPath = (team: TeamDetail) => '/teams/' + team.id + '/episodes';
-export const nameOf = (team: TeamDetail, id: number) =>
-  team.members.find(m => m.userId === id)?.email ?? msg('已离队', 'Former member');
+export const nameOf = (team: TeamDetail, id: number | null) =>
+  id === null
+    ? msg('待分配', 'Unassigned')
+    : (team.members.find(m => m.userId === id)?.email ?? msg('已离队', 'Former member'));
 export const statusName = (status: Slot['status']) =>
   ({
     assigned: msg('待交付', 'Assigned'),

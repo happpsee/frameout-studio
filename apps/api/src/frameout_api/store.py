@@ -198,6 +198,7 @@ class Store:
             ("film_shares", "expires_at", "TIMESTAMP"),
             ("team_invite_links", "lifetime_days", "INTEGER NOT NULL DEFAULT 7"),
             ("team_invites", "nonce", "VARCHAR"),
+            ("team_shots", "assignment_active", "BOOLEAN NOT NULL DEFAULT TRUE"),
         ):
             if table not in Base.metadata.tables:
                 continue
