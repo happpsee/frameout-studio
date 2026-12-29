@@ -174,3 +174,30 @@ def test_bulk_revocation_rolls_back_both_deletions(monkeypatch: pytest.MonkeyPat
     assert api.post(ALL, headers=ADMIN, json=CONFIRM).status_code == 500
     for value in (session, pat):
         assert api.get("/me", headers=bearer(value)).status_code == 200
+
+
+def test_enterprise_issuance_remains_available_without_self_service(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FRAMEOUT_DISABLE_SELF_SERVICE_TOKENS", "1")
+    monkeypatch.setenv("FRAMEOUT_TOKEN_OPERATOR", KEY)
+    monkeypatch.setenv("FRAMEOUT_PAT_MAX_DAYS", "7")
+    app = create_app("sqlite://", "internal", oidc=OIDC)
+    api = TestClient(app)
+    _, session, _ = app.state.store.sign_in_identity(
+        ISSUER, ISSUE["subject"], "a@example.test", True
+    )
+    me = bearer(session)
+    assert api.post("/me/tokens", headers=me, json={"name": "mine"}).status_code == 403
+    assert api.post(PATH, headers=me, json=ISSUE).status_code == 403
+    too_long = {**ISSUE, "expires_in_days": 8}
+    assert api.post(PATH, headers=ADMIN, json=too_long).status_code == 422
+    issued = api.post(PATH, headers=ADMIN, json=ISSUE)
+    assert issued.status_code == 201 and issued.json()["expires_at"]
+    pat = bearer(issued.json()["token"])
+    assert api.get("/me", headers=pat).status_code == 200
+    listing = api.get("/me/tokens", headers=me).json()
+    assert listing["can_create"] is False and listing["max_days"] == 7
+    assert listing["tokens"][0]["id"] == issued.json()["id"]
+    assert api.delete(f"/me/tokens/{issued.json()['id']}", headers=me).status_code == 204
+    assert api.get("/me", headers=pat).status_code == 401

@@ -135,6 +135,7 @@ class TokenMade(TokenOut):
 class TokenList(BaseModel):
     tokens: list[TokenOut]
     max_days: int | None
+    can_create: bool
 
 
 def _out(row: ApiToken) -> TokenOut:
@@ -149,6 +150,11 @@ def _out(row: ApiToken) -> TokenOut:
 
 
 def api_token_routes(tokens: ApiTokens, signed_in: Callable[..., tuple[User, str]]) -> APIRouter:
+    # This policy applies only to the personal endpoint. Enterprise issuance has its own auth.
+    flag = os.environ.get("FRAMEOUT_DISABLE_SELF_SERVICE_TOKENS", "")
+    if flag not in {"", "0", "1"}:
+        raise ValueError("FRAMEOUT_DISABLE_SELF_SERVICE_TOKENS 只能留空或填 0、1")
+    can_create = flag != "1"
     router = APIRouter(prefix="/me/tokens")
     Me = Annotated[tuple[User, str], Depends(signed_in)]
 
@@ -161,12 +167,17 @@ def api_token_routes(tokens: ApiTokens, signed_in: Callable[..., tuple[User, str
     @router.get("")
     def listed(me: Me) -> TokenList:
         return TokenList(
-            tokens=[_out(row) for row in tokens.of(person(me).id)], max_days=tokens.max_days
+            tokens=[_out(row) for row in tokens.of(person(me).id)],
+            max_days=tokens.max_days,
+            can_create=can_create,
         )
 
     @router.post("", status_code=201)
     def create(body: TokenIn, me: Me, response: Response) -> TokenMade:
-        row, token = tokens.create(person(me).id, body.name, body.expires_in_days)
+        user = person(me)
+        if not can_create:
+            raise StoreError(403, "SELF_SERVICE_TOKENS_DISABLED", "管理员已关闭自助创建 API 令牌")
+        row, token = tokens.create(user.id, body.name, body.expires_in_days)
         response.headers["Cache-Control"] = "no-store"
         return TokenMade(**_out(row).model_dump(), token=token)
 

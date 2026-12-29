@@ -167,11 +167,19 @@ curl -H "Authorization: Bearer $FRAMEOUT_TOKEN" "https://$FRAMEOUT_DOMAIN/api/v1
 
 此操作保留账号及其身份绑定、项目、余额和团队成员关系，不会取消已提交的任务或阻止后续计费，也不会吊销静态引擎令牌、运维令牌或身份提供方的会话。仍可用的密码和企业身份可以再次登录，运维后台也可再次代发令牌。请在执行前停用其他登录途径及后台自动签发。若有已通过鉴权的登录或签发请求仍在处理，等待它们结束后再撤销一次。
 
+### 关闭用户自助创建 API 令牌
+
+在 `deploy/.env` 设置 `FRAMEOUT_DISABLE_SELF_SERVICE_TOKENS=1`，更新所有 `api` 实例并刷新设置页。无需启用企业登录。留空或填 `0` 时允许用户自助创建。其他值会使 `pnpm cloud:check` 和账号服务启动检查失败。
+
+开启后，「帧外账号 → API 令牌」隐藏创建表单。`GET /api/account/tokens` 返回 `can_create: false`，直接调用 `POST /api/account/tokens` 也会收到 403 和 `SELF_SERVICE_TOKENS_DISABLED`。已签发的令牌仍按原有期限生效，用户仍能查看列表和撤销令牌。
+
+已配置企业代发时，运维后台仍可通过 `POST /api/account/enterprise/tokens` 签发，沿用有效期和数量上限。若未配置代发，开启此限制后将无法签发新的个人令牌。静态引擎令牌不受影响。
+
 ### 设置个人令牌有效期
 
 在 `deploy/.env` 中设置 `FRAMEOUT_PAT_MAX_DAYS=30` 并重建 `api` 服务。个人创建和企业代发的新令牌默认 30 天后到期，也可选更短的有效期。接受 1 至 36500 的整数，配置无效时 `pnpm cloud:check` 和账号服务都会提示错误并退出。留空时用户仍可主动设定到期天数，默认长期有效。这项设置不改变已有令牌、登录会话、静态引擎令牌或运维令牌。首次升级旧库时，先启动一个账号服务实例完成表结构更新，再启动其他实例。
 
-- 用户在「帧外账号 → API 令牌」填有效天数。企业后台可向 `POST /api/account/enterprise/tokens` 提交 `{"subject":"员工的 sub","name":"剪辑助手","expires_in_days":14}`。个人接口 `POST /api/account/tokens` 支持相同的 `expires_in_days`，无需 `subject`。超出上限或传入非正整数返回 422。
+- 允许自助创建时，用户在「帧外账号 → API 令牌」填有效天数。企业后台可向 `POST /api/account/enterprise/tokens` 提交 `{"subject":"员工的 sub","name":"剪辑助手","expires_in_days":14}`。个人接口 `POST /api/account/tokens` 支持相同的 `expires_in_days`，无需 `subject`。超出上限或传入非正整数返回 422。
 - `GET /api/account/tokens` 返回当前上限 `max_days`。创建响应和列表中的 `expires_at` 是 UTC 到期时间，`null` 表示长期有效。一天按签发时起 24 小时计算，页面显示本地时间。
 - 到期后，使用该令牌的新请求返回 401。已过期记录仍可查看和删除，占用上述 20 个名额。轮换时先创建新令牌并更新调用方，再删除旧令牌。
 - 升级时会给旧库补充可空的到期时间列。请先升级全部账号服务实例再启用策略，旧版本不会检查到期时间。
