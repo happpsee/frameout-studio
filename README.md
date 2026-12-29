@@ -37,6 +37,8 @@ Start the Express backend in one terminal and the Vite frontend in another.
 
 Open the frontend and choose **API settings** to enter your key. Use a current version of Chrome or Edge for MP4 export, which requires WebCodecs.
 
+When saving projects in your browser, edit each project in one tab at a time. If another tab has already saved a change, choose **Back up draft** in the conflict notice and confirm the download before reloading. Use **Restore project** in Projects to open the draft as a separate copy. The browser checks for changes before writing and cannot merge simultaneous edits.
+
 ## Desktop app
 
 On macOS or Windows, keep both development servers running and run `pnpm dev:desktop` in a third terminal to open the Electron app. To package the app for the current operating system and architecture, run the following command from the repository root. The output is in `apps/desktop/release/`.

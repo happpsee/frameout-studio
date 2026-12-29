@@ -39,6 +39,7 @@ function Pages() {
     view,
     startsWithIntro,
     kept,
+    beforeLeave,
     studioActive,
     waitingForEditor,
     failure,
@@ -122,6 +123,7 @@ function Pages() {
           key={kept.id}
           projectId={kept.id}
           loaded={kept.project}
+          beforeLeave={beforeLeave}
           reviewShot={review?.project === kept.id ? review.shot : undefined}
           onCloseReview={() => setReview(undefined)}
           active={studioActive}

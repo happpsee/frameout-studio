@@ -48,7 +48,7 @@ import {
   sentReferences,
 } from './canvas/card-links';
 import { readStoredValue } from './project/desktop-storage';
-import { desktopBridge, isDesktop } from '../platform';
+import { desktopBridge, isDesktop, storageBridge } from '../platform';
 import ProjectBackupDialog from './project/ProjectBackupDialog';
 import DirectorDialog from './director/DirectorDialog';
 import AssistantPanel from './assistant/AssistantPanel';
@@ -103,6 +103,7 @@ interface StudioProps {
   /** Mount with key={projectId}: undo history and generation state belong to one project. */
   projectId: string;
   loaded?: ProjectState;
+  beforeLeave?: { current: (() => boolean) | null };
   reviewShot?: string;
   onCloseReview?: () => void;
   /** Back to the project list. */
@@ -122,6 +123,7 @@ export default function Studio(props: StudioProps) {
 function StudioContent({
   projectId,
   loaded,
+  beforeLeave,
   reviewShot,
   onCloseReview,
   onClose,
@@ -139,11 +141,19 @@ function StudioContent({
     canRedo,
     saveStatus,
     saveConflict,
+    allowLeave,
     flush,
     renameProject,
     createCheckpoint,
     restoreCheckpoint,
   } = useWorkspace(projectId, loaded);
+  useEffect(() => {
+    if (!beforeLeave) return;
+    beforeLeave.current = allowLeave;
+    return () => {
+      beforeLeave.current = null;
+    };
+  }, [allowLeave, beforeLeave]);
   const library = useWorldLibrary();
   const outdated = useMemo(
     () => outdatedCards({ cards: project.cards, production: project.production }, library),
@@ -251,7 +261,7 @@ function StudioContent({
   );
   useEffect(() => {
     // Leaving for the project list: save now so the list shows the latest counts and cover.
-    if (!isActive) flush().catch(() => {});
+    if (!isActive && storageBridge()) flush().catch(() => {});
   }, [isActive, flush]);
   const canvas = useCanvas({
     active: isActive,
@@ -587,10 +597,15 @@ function StudioContent({
         {saveConflict && (
           <div className="fo-save-conflict" role="alert">
             <span>
-              {msg(
-                '项目已在别处修改。请先备份这份草稿，再刷新查看服务器版本。',
-                'This project changed elsewhere. Back up this draft before reloading the server version.',
-              )}
+              {storageBridge()
+                ? msg(
+                    '项目已在别处修改。请先备份这份草稿，再刷新查看服务器版本。',
+                    'This project changed elsewhere. Back up this draft before reloading the server version.',
+                  )
+                : msg(
+                    '这个项目在其他标签页已更改或移除。请先备份当前草稿，再刷新页面。',
+                    'This project changed or was removed in another tab. Back up this draft before reloading.',
+                  )}
             </span>
             <button type="button" onClick={() => setBackupOpen(true)}>
               {msg('备份草稿', 'Back up draft')}

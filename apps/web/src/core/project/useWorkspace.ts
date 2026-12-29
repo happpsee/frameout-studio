@@ -16,11 +16,17 @@ import { findProject, projectDataKeys } from './projects';
 import { readProject } from './read-project';
 import { getMedia } from './media-store';
 import { usesServerStorage } from './server-storage';
-import { lastStoredWrite, readStoredValue, writeStoredValue } from './desktop-storage';
+import {
+  lastStoredWrite,
+  readStoredValue,
+  writeStoredValue,
+  ProjectConflict,
+} from './desktop-storage';
 import { recordEvent } from '../generation/workflow';
 import { useProjectSync } from './useProjectSync';
 import { projectCost, totalCost } from '../generation/pricing';
 import { withUsage } from '../generation/usage-history';
+import { browserSnapshot } from './browser-snapshot';
 import { useWorkspaceSave } from './useWorkspaceSave';
 
 /**
@@ -65,6 +71,7 @@ function restore(projectId: string, loaded?: ProjectState): ProjectState {
 export function useWorkspace(projectId: string, loaded?: ProjectState) {
   const [project, setProject] = useState(() => restore(projectId, loaded));
   const [keys] = useState(() => projectDataKeys(projectId));
+  const [browser] = useState(() => browserSnapshot(projectId, keys));
   const projectRef = useRef(project);
   const undoStack = useRef<Snapshot[]>([]);
   const redoStack = useRef<Snapshot[]>([]);
@@ -180,7 +187,9 @@ export function useWorkspace(projectId: string, loaded?: ProjectState) {
       if (previous?.value === value && (!after || previous.after === after))
         return previous.pending;
       const entry: StoredWrite = { value, after };
+      browser?.verify();
       const write = writeStoredValue(key, value, after, fallback);
+      browser?.wrote(key, value);
       written.current.set(key, entry);
       if (write)
         entry.pending = write.then(
@@ -194,9 +203,9 @@ export function useWorkspace(projectId: string, loaded?: ProjectState) {
         );
       return entry.pending;
     },
-    [],
+    [browser],
   );
-  const recordSave = useProjectSync(projectId, projectRef, update);
+  const recordSave = useProjectSync(projectId, projectRef, update, browser?.matches);
   const writeProject = useCallback(
     (project: ProjectState, workspace: ProjectState): void | Promise<void> => {
       const checkpoints = project.checkpoints;
@@ -212,6 +221,7 @@ export function useWorkspace(projectId: string, loaded?: ProjectState) {
           );
           savedCheckpoints.current = checkpoints;
         } catch (error) {
+          if (error instanceof ProjectConflict) throw error;
           writeChanged(keys.project, inline());
           throw error;
         }
@@ -224,6 +234,7 @@ export function useWorkspace(projectId: string, loaded?: ProjectState) {
   );
   const saveProject = useCallback(
     (project: ProjectState, latest: () => boolean) => {
+      browser?.verify();
       const workspace = serializeProject({ ...project, checkpoints: undefined });
       const write = writeProject(project, workspace);
       // Do not publish a stale draft's title or cover to the lobby before the server accepts it.
@@ -234,13 +245,14 @@ export function useWorkspace(projectId: string, loaded?: ProjectState) {
       recordSave(project, workspace);
       return write;
     },
-    [writeProject, recordSave],
+    [writeProject, recordSave, browser],
   );
-  const { saveStatus, saveConflict, flush, hydrated } = useWorkspaceSave(
+  const { saveStatus, saveConflict, flush, hydrated, allowLeave } = useWorkspaceSave(
     keys.project,
     project,
     projectRef,
     saveProject,
+    browser,
   );
   const missingMediaKey = project.cards
     .filter(card => card.mediaId && card.missingMedia)
@@ -292,6 +304,7 @@ export function useWorkspace(projectId: string, loaded?: ProjectState) {
     canRedo: redoStack.current.length > 0,
     saveStatus,
     saveConflict,
+    allowLeave,
     flush,
     renameProject,
     createCheckpoint,
