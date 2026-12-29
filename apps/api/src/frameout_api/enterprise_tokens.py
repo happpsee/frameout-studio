@@ -61,7 +61,7 @@ def enterprise_routes(
 
     @router.post("", status_code=201)
     def issue(body: Issue, response: Response) -> TokenMade:
-        row, value = tokens.create(person(body.subject), body.name)
+        row, value = tokens.create(person(body.subject), body.name, body.expires_in_days)
         response.headers["Cache-Control"] = "no-store"
         return TokenMade(**_out(row).model_dump(), token=value)
 

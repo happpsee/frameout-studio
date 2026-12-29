@@ -5,9 +5,10 @@
 """
 
 import hashlib
+import os
 import secrets
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
@@ -20,6 +21,20 @@ from .store import Base, StoreError, User
 
 PREFIX = "fo_pat_"
 MAX_TOKENS = 20
+MAX_DAYS = 36_500
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _max_days() -> int | None:
+    value = os.environ.get("FRAMEOUT_PAT_MAX_DAYS", "").strip()
+    if not value:
+        return None
+    if not value.isascii() or not value.isdecimal() or not 1 <= int(value) <= MAX_DAYS:
+        raise ValueError(f"FRAMEOUT_PAT_MAX_DAYS 必须是 1 到 {MAX_DAYS} 的整数或留空")
+    return int(value)
 
 
 class ApiToken(Base):
@@ -30,6 +45,7 @@ class ApiToken(Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
     used_at: Mapped[datetime | None] = mapped_column(default=None)
+    expires_at: Mapped[datetime | None] = mapped_column(default=None)
 
 
 def _hash(token: str) -> str:
@@ -43,14 +59,29 @@ def is_api_token(token: str) -> bool:
 class ApiTokens:
     def __init__(self, session: sessionmaker[Session]) -> None:
         self.session = session
+        self.max_days = _max_days()
 
-    def create(self, user_id: int, name: str) -> tuple[ApiToken, str]:
+    def create(
+        self, user_id: int, name: str, expires_in_days: int | None = None
+    ) -> tuple[ApiToken, str]:
+        days = self.max_days if expires_in_days is None else expires_in_days
+        if days is not None and not 1 <= days <= (self.max_days or MAX_DAYS):
+            raise StoreError(
+                422, "TOKEN_LIFETIME", f"令牌有效期应在 1 到 {self.max_days or MAX_DAYS} 天之间"
+            )
         token = PREFIX + secrets.token_urlsafe(32)
         with self.session.begin() as db:
             count = len(list(db.scalars(select(ApiToken.id).where(ApiToken.user_id == user_id))))
             if count >= MAX_TOKENS:
                 raise StoreError(409, "TOO_MANY_TOKENS", f"最多 {MAX_TOKENS} 个令牌，先删掉不用的")
-            row = ApiToken(user_id=user_id, name=name, token_hash=_hash(token))
+            now = _now()
+            row = ApiToken(
+                user_id=user_id,
+                name=name,
+                token_hash=_hash(token),
+                created_at=now,
+                expires_at=now + timedelta(days=days) if days is not None else None,
+            )
             db.add(row)
             db.flush()
             db.expunge(row)
@@ -76,12 +107,16 @@ class ApiTokens:
             row = db.scalar(select(ApiToken).where(ApiToken.token_hash == _hash(token)))
             if not row:
                 raise StoreError(401, "SIGNED_OUT", "API 令牌无效或已删除")
-            row.used_at = datetime.now(UTC)
+            now = _now()
+            if row.expires_at is not None and row.expires_at.replace(tzinfo=UTC) <= now:
+                raise StoreError(401, "TOKEN_EXPIRED", "API 令牌已过期，请重新创建")
+            row.used_at = now
             return row.user_id
 
 
-class TokenIn(BaseModel):
+class TokenIn(BaseModel, extra="forbid"):
     name: str = Field(min_length=1, max_length=60)
+    expires_in_days: int | None = Field(default=None, ge=1, le=MAX_DAYS, strict=True)
 
 
 class TokenOut(BaseModel):
@@ -89,6 +124,7 @@ class TokenOut(BaseModel):
     name: str
     created_at: datetime
     used_at: datetime | None
+    expires_at: datetime | None
 
 
 class TokenMade(TokenOut):
@@ -98,10 +134,18 @@ class TokenMade(TokenOut):
 
 class TokenList(BaseModel):
     tokens: list[TokenOut]
+    max_days: int | None
 
 
 def _out(row: ApiToken) -> TokenOut:
-    return TokenOut(id=row.id, name=row.name, created_at=row.created_at, used_at=row.used_at)
+    # Both databases return naïve UTC timestamps. Always include an offset for the browser.
+    return TokenOut(
+        id=row.id,
+        name=row.name,
+        created_at=row.created_at.replace(tzinfo=UTC),
+        used_at=row.used_at.replace(tzinfo=UTC) if row.used_at else None,
+        expires_at=row.expires_at.replace(tzinfo=UTC) if row.expires_at else None,
+    )
 
 
 def api_token_routes(tokens: ApiTokens, signed_in: Callable[..., tuple[User, str]]) -> APIRouter:
@@ -116,11 +160,14 @@ def api_token_routes(tokens: ApiTokens, signed_in: Callable[..., tuple[User, str
 
     @router.get("")
     def listed(me: Me) -> TokenList:
-        return TokenList(tokens=[_out(row) for row in tokens.of(person(me).id)])
+        return TokenList(
+            tokens=[_out(row) for row in tokens.of(person(me).id)], max_days=tokens.max_days
+        )
 
     @router.post("", status_code=201)
-    def create(body: TokenIn, me: Me) -> TokenMade:
-        row, token = tokens.create(person(me).id, body.name)
+    def create(body: TokenIn, me: Me, response: Response) -> TokenMade:
+        row, token = tokens.create(person(me).id, body.name, body.expires_in_days)
+        response.headers["Cache-Control"] = "no-store"
         return TokenMade(**_out(row).model_dump(), token=token)
 
     @router.delete("/{token_id}", status_code=204)

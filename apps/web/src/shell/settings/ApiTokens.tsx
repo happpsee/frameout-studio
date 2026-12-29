@@ -4,41 +4,79 @@ import { useEffect, useState } from 'react';
 import { msg } from '../../i18n';
 import { accountCall } from './account';
 
-type Token = { id: number; name: string; created_at: string; used_at: string | null };
+type Token = {
+  id: number;
+  name: string;
+  created_at: string;
+  used_at: string | null;
+  expires_at?: string | null;
+};
+type TokenList = { tokens: Token[]; max_days?: number | null };
 const day = (iso: string) => new Date(iso).toLocaleDateString();
 
-export default function ApiTokens() {
-  const [tokens, setTokens] = useState<Token[] | null>(null);
-  const [name, setName] = useState('');
-  const [made, setMade] = useState<string | null>(null);
-  const [error, setError] = useState('');
-  const load = () =>
-    accountCall<{ tokens: Token[] }>('/tokens').then(
-      reply => setTokens(reply.tokens),
-      (problem: Error) => setError(problem.message),
-    );
-  useEffect(() => void load(), []);
+function Expiry({ value, now }: { value?: string | null; now: number }) {
+  if (!value) return <small>{msg('长期有效', 'No expiry')}</small>;
+  const date = new Date(value);
+  const expired = date.getTime() <= now;
+  return (
+    <small className={expired ? 'is-expired' : undefined}>
+      {expired ? msg('已过期', 'Expired') : msg('到期时间', 'Expires')}{' '}
+      <time dateTime={value}>{date.toLocaleString()}</time>
+    </small>
+  );
+}
 
+export default function ApiTokens() {
+  const [list, setList] = useState<TokenList | null>(null);
+  const [name, setName] = useState('');
+  const [days, setDays] = useState('');
+  const [made, setMade] = useState<(Token & { token: string }) | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [now, setNow] = useState(Date.now);
+  const load = () =>
+    accountCall<TokenList>('/tokens').then(setList, (problem: Error) => setError(problem.message));
+  useEffect(() => {
+    void load();
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // Older servers silently ignore unknown request fields. Offer an expiry only if supported.
+  const max = list?.max_days;
+  const limit = max ?? 36_500;
+  const invalid = days !== '' && (!/^\d+$/.test(days) || Number(days) < 1 || Number(days) > limit);
   const create = async () => {
+    if (!list || busy || invalid) return;
+    setBusy(true);
     setError('');
     try {
       const reply = await accountCall<Token & { token: string }>('/tokens', {
         method: 'POST',
-        body: JSON.stringify({ name: name.trim() || msg('我的令牌', 'My token') }),
+        body: JSON.stringify({
+          name: name.trim() || msg('我的令牌', 'My token'),
+          ...(max !== undefined && days && { expires_in_days: Number(days) }),
+        }),
       });
-      setMade(reply.token);
+      setMade(reply);
       setName('');
+      setDays('');
       await load();
     } catch (problem) {
       setError((problem as Error).message);
+    } finally {
+      setBusy(false);
     }
   };
   const remove = async (id: number) => {
     setError('');
-    await accountCall(`/tokens/${id}`, { method: 'DELETE' }).catch((problem: Error) =>
-      setError(problem.message),
-    );
-    await load();
+    try {
+      await accountCall('/tokens/' + id, { method: 'DELETE' });
+      setMade(current => (current?.id === id ? null : current));
+      await load();
+    } catch (problem) {
+      setError((problem as Error).message);
+    }
   };
 
   return (
@@ -46,30 +84,34 @@ export default function ApiTokens() {
       <strong>{msg('API 令牌', 'API tokens')}</strong>
       <small>
         {msg(
-          `给脚本或 Claude 插件用：以你的身份生成、渲染、修改项目。接口地址 ${location.origin}/api/v1，文档见 /api/v1/openapi.json。`,
-          `For scripts or the Claude plugin: generate, render and edit your projects as you. API at ${location.origin}/api/v1; see /api/v1/openapi.json.`,
+          `脚本或插件可用令牌以你的身份生成、渲染和修改项目。接口地址 ${location.origin}/api/v1，文档见 /api/v1/openapi.json。`,
+          `Scripts and plugins can generate, render and edit your projects as you. API at ${location.origin}/api/v1, docs at /api/v1/openapi.json.`,
         )}
       </small>
       {made && (
         <div className="fo-account-token-made" role="status">
-          <small>{msg('只显示这一次，请现在复制保存：', 'Shown only once. Copy it now:')}</small>
-          <code>{made}</code>
-          <button type="button" onClick={() => void navigator.clipboard?.writeText(made)}>
+          <small>{msg('只显示这一次，请现在复制保存。', 'Shown only once. Copy it now.')}</small>
+          <Expiry value={made.expires_at} now={now} />
+          <code>{made.token}</code>
+          <button type="button" onClick={() => void navigator.clipboard?.writeText(made.token)}>
             {msg('复制', 'Copy')}
           </button>
         </div>
       )}
-      {tokens?.length ? (
+      {list?.tokens.length ? (
         <ul>
-          {tokens.map(token => (
+          {list.tokens.map(token => (
             <li key={token.id}>
-              <span>{token.name}</span>
-              <small>
-                {msg('创建于', 'Created')} {day(token.created_at)}
-                {token.used_at
-                  ? ` · ${msg('最近使用', 'Last used')} ${day(token.used_at)}`
-                  : ` · ${msg('还没用过', 'Never used')}`}
-              </small>
+              <div>
+                <span>{token.name}</span>
+                <small>
+                  {msg('创建于', 'Created')} {day(token.created_at)}
+                  {token.used_at
+                    ? ` · ${msg('最近使用', 'Last used')} ${day(token.used_at)}`
+                    : ` · ${msg('还没用过', 'Never used')}`}
+                </small>
+              </div>
+              <Expiry value={token.expires_at} now={now} />
               <button type="button" onClick={() => void remove(token.id)}>
                 {msg('删除', 'Delete')}
               </button>
@@ -77,18 +119,49 @@ export default function ApiTokens() {
           ))}
         </ul>
       ) : null}
-      <div className="fo-account-token-new">
-        <input
-          value={name}
-          maxLength={60}
-          placeholder={msg('令牌名称，如“剪辑脚本”', 'Name, e.g. "Edit script"')}
-          aria-label={msg('令牌名称', 'Token name')}
-          onChange={event => setName(event.target.value)}
-        />
-        <button type="button" onClick={() => void create()}>
+      <div
+        className="fo-account-token-new"
+        onKeyDown={event => {
+          if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
+            event.preventDefault();
+            void create();
+          }
+        }}
+      >
+        <label>
+          {msg('令牌名称', 'Token name')}
+          <input
+            value={name}
+            maxLength={60}
+            placeholder={msg('如“剪辑脚本”', 'e.g. "Edit script"')}
+            onChange={event => setName(event.target.value)}
+          />
+        </label>
+        {max !== undefined && (
+          <label>
+            {msg('有效期（天）', 'Lifetime (days)')}
+            <input
+              inputMode="numeric"
+              value={days}
+              aria-invalid={invalid}
+              placeholder={
+                max
+                  ? msg(`默认 ${max} 天（上限）`, `Default and max ${max}`)
+                  : msg('默认长期有效', 'No expiry by default')
+              }
+              onChange={event => setDays(event.target.value)}
+            />
+          </label>
+        )}
+        <button type="button" disabled={busy || invalid || !list} onClick={() => void create()}>
           {msg('创建令牌', 'Create token')}
         </button>
       </div>
+      {invalid && (
+        <small role="alert">
+          {msg(`请输入 1 到 ${limit} 之间的整数。`, `Enter a whole number from 1 to ${limit}.`)}
+        </small>
+      )}
       {error && <small role="alert">{error}</small>}
     </div>
   );

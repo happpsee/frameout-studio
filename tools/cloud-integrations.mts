@@ -84,6 +84,9 @@ function checkStorage(app: Env, api: Env) {
 }
 
 export function checkIntegrations(app: Env = {}, api: Env = {}) {
+  const days = api.FRAMEOUT_PAT_MAX_DAYS?.trim();
+  if (days && (!/^\d+$/.test(days) || Number(days) < 1 || Number(days) > 36_500))
+    throw new Error('FRAMEOUT_PAT_MAX_DAYS 必须是 1 到 36500 的整数或留空');
   checkIdentity(api);
   checkInvites(api);
   checkStorage(app, api);
