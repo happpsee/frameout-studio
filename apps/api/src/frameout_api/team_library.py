@@ -1,7 +1,7 @@
 """团队资产库：成员发布的人物、物品、场景、风格，每次发布是一个新版本，旧版本不能改。
 
 一个版本是一份完整的资产（名字、别名、设定、造型和每个造型的图片），连同谁、何时发布。
-图片按内容的 SHA-256 存一次：开发和自部署时存在本机文件夹，上云时换成对象存储。
+图片按内容的 SHA-256 存一次，团队成员只能读取所在团队上传的图片。
 """
 
 from __future__ import annotations
@@ -15,12 +15,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import ForeignKey, Integer, String, Text, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
 from .store import Base, StoreError, User
+from .team_media import MAX_MEDIA_BYTES, TeamPictures
 from .teams import NOT_FOUND, Member
 
-MAX_MEDIA_BYTES = 20 * 1024 * 1024
 HASH = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -68,7 +69,7 @@ def media_of(content: dict[str, object]) -> set[str]:
 class TeamLibrary:
     def __init__(self, session: sessionmaker[Session], media_dir: Path) -> None:
         self.session = session
-        self.media_dir = media_dir
+        self.pictures = TeamPictures(media_dir)
 
     def _member(self, db: Session, team_id: str, user_id: int, publish: bool = False) -> None:
         member = db.get(Member, (team_id, user_id))
@@ -89,29 +90,33 @@ class TeamLibrary:
         )
 
     def put_media(self, team_id: str, user_id: int, digest: str, data: bytes, kind: str) -> None:
-        if not HASH.match(digest) or hashlib.sha256(data).hexdigest() != digest:
+        if not HASH.fullmatch(digest) or hashlib.sha256(data).hexdigest() != digest:
             raise StoreError(400, "BAD_MEDIA", "图片内容和它的校验值对不上")
         if len(data) > MAX_MEDIA_BYTES or not kind.startswith("image/"):
             raise StoreError(400, "BAD_MEDIA", "只能发布 20MB 以内的图片")
-        with self.session.begin() as db:
+        with self.session() as db:
             self._member(db, team_id, user_id, publish=True)
-            path = self.media_dir / digest
-            if not path.exists():
-                self.media_dir.mkdir(parents=True, exist_ok=True)
-                tmp = path.with_suffix(f".{secrets.token_hex(4)}.tmp")
-                tmp.write_bytes(data)
-                tmp.replace(path)
-            if not db.get(TeamMedia, (team_id, digest)):
-                db.add(TeamMedia(team_id=team_id, hash=digest, content_type=kind[:60]))
+        # Avoid holding a DB connection during object storage I/O. Recheck before granting access.
+        self.pictures.put(digest, data, kind)
+        try:
+            with self.session.begin() as db:
+                self._member(db, team_id, user_id, publish=True)
+                if not db.get(TeamMedia, (team_id, digest)):
+                    db.add(TeamMedia(team_id=team_id, hash=digest, content_type=kind[:60]))
+        except IntegrityError:
+            # A concurrent publisher may have inserted the same (team, hash) first.
+            with self.session() as db:
+                if not db.get(TeamMedia, (team_id, digest)):
+                    raise
 
-    def media(self, team_id: str, user_id: int, digest: str) -> tuple[bytes, str]:
+    def media_access(self, team_id: str, user_id: int, digest: str) -> tuple[str | None, str]:
         with self.session() as db:
             self._member(db, team_id, user_id)
             row = db.get(TeamMedia, (team_id, digest))
-            path = self.media_dir / digest
-            if not row or not HASH.match(digest) or not path.exists():
+            if not row or not HASH.fullmatch(digest):
                 raise StoreError(404, "NO_MEDIA", "没有这张图片")
-            return path.read_bytes(), row.content_type
+            kind = row.content_type
+        return self.pictures.link(digest, kind), kind
 
     def publish(
         self, team_id: str, user_id: int, asset_id: str | None, content: dict[str, object]

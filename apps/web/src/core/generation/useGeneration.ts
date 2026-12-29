@@ -70,6 +70,8 @@ type GenerationRequest = {
   prompt: string;
   mode: GenerationMode;
   config?: AIConfig;
+  /** Template settings have already been checked against the approved provider and payer. */
+  template?: boolean;
   position?: { x: number; y: number };
   /** The card being regenerated: place the new take beside it and keep their history together. */
   near?: Card;
@@ -450,7 +452,10 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
     const video = Boolean(source) || (request?.mode ?? mode) === 'video';
     // The user's own key, or the 帧外账号, as chosen for images and for videos.
     const generationConfig =
-      comparison?.item.config ?? sourced(request?.config ?? config, video ? 'video' : 'image');
+      comparison?.item.config ??
+      (request?.template && request.config
+        ? request.config
+        : sourced(request?.config ?? config, video ? 'video' : 'image'));
     const text = (request?.prompt ?? prompt).trim();
     if (!text) {
       toast(
@@ -598,9 +603,11 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       // A storyboard shot's video goes under its picture; others where asked, or beside the source.
       const videoSpot =
         comparison?.item.at ??
-        (source?.storyboard
-          ? shotVideoSpot(source, getProject().cards)
-          : (request?.position ?? position(request?.near ?? source)));
+        (request?.template && request.position
+          ? request.position
+          : source?.storyboard
+            ? shotVideoSpot(source, getProject().cards)
+            : (request?.position ?? position(request?.near ?? source)));
       const soundClips = request?.sounds ?? [];
       const images = referenceImages.length
         ? await Promise.all(
@@ -732,7 +739,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       finish(task);
     }
   }
-  async function resume(card: Card) {
+  async function resume(card: Card, templateConfig?: AIConfig) {
     if (taskRef.current || !card.job) return;
     if (!card.job.id && ['failed', 'rejected'].includes(card.job.status)) {
       toast(
@@ -753,7 +760,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       return;
     }
     // Videos are checked on the key, or the 帧外账号, that videos are made with now.
-    const resumeConfig = sourced(config, 'video');
+    const resumeConfig = templateConfig ?? sourced(config, 'video');
     if (!resumeConfig.key) {
       needSettings(
         msg(

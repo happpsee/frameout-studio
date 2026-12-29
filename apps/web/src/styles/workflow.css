@@ -375,3 +375,37 @@
   color: var(--fo-danger);
   padding-inline-start: 18px;
 }
+
+.fo-template-inputs {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--fo-line-2);
+  border-radius: var(--fo-radius-m);
+}
+.fo-template-inputs label,
+.fo-template-drag {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.fo-template-inputs input[type='checkbox'] {
+  width: auto;
+  margin: 0;
+}
+.fo-studio .fo-template-drag {
+  justify-content: space-between;
+  padding: 10px;
+  background: var(--fo-field);
+  border: 1px dashed var(--fo-line-3);
+  border-radius: var(--fo-radius-s);
+  color: var(--fo-text-1);
+  cursor: grab;
+}
+.fo-template-drag span {
+  flex-shrink: 0;
+  font-size: var(--fo-t-xs);
+  color: var(--fo-text-2);
+}

@@ -138,8 +138,8 @@ export function createApp(
   if (settings.agentToken) app.use('/api/agent', agentRoutes(settings.agentToken));
   // 精剪: clips and edits go to AI MediaKit with the user's own key.
   app.use(MEDIAKIT_PROXY, mediakitRoutes(fetchImpl, settings.requestLimit));
-  // 配音: lines read aloud with the user's own 豆包语音 key.
-  app.use(VOICE_PATH, voiceRoutes(fetchImpl));
+  // 配音: a personal key or an explicitly selected account balance.
+  app.use(VOICE_PATH, voiceRoutes(settings, fetchImpl));
   app.use('/api', (_req, res) => {
     send(res, failure(404, 'NOT_FOUND', '接口不存在'));
   });

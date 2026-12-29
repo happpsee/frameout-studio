@@ -161,7 +161,12 @@ describe('persisted creative workflow', () => {
     act(() => {
       hook.result.current.generation.setConfig(config);
       hook.result.current.workspace.update(draft => {
-        draft.cards.push({ ...frame, id: 'replacement', src: 'https://media.example/new.png' });
+        draft.cards.push({
+          ...frame,
+          id: 'replacement',
+          src: 'https://media.example/new.png',
+          storyboard: { seconds: 5, framing: '全景', motion: '推进', dialogue: '台词' },
+        });
       });
     });
     act(() =>
@@ -169,8 +174,10 @@ describe('persisted creative workflow', () => {
         template,
         { [template.slots[0].id]: 'replacement' },
         {},
+        { x: 333, y: 777 },
       ),
     );
+    expect(hook.result.current.workspace.project.workflow?.origin).toEqual({ x: 333, y: 777 });
     expect(client.submitVideo).not.toHaveBeenCalled();
     await act(async () => hook.result.current.workflow.start());
     await act(() => vi.advanceTimersByTimeAsync(3500));
@@ -179,7 +186,11 @@ describe('persisted creative workflow', () => {
       expect.objectContaining({ reference: 'https://media.example/new.png' }),
     );
     expect(createClient).toHaveBeenCalledWith(expect.objectContaining({ duration: 8 }));
-    expect(hook.result.current.workspace.project.cards[1].sourceId).toBe('replacement');
+    expect(hook.result.current.workspace.project.cards[1]).toMatchObject({
+      sourceId: 'replacement',
+      x: 333,
+      y: 777,
+    });
   });
   it('previews without charging, pauses at a different endpoint, and resumes only the remaining step with its own key', async () => {
     const secondConfig = {

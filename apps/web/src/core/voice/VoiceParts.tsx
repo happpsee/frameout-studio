@@ -1,5 +1,8 @@
 // Pieces of 配音 that several screens use: the 豆包语音 key field, and a voice picker with a button
 // that plays a sample.
+import { voiceFen } from '@frameout/shared';
+import { formatYuan } from '../generation/pricing';
+import { useVoicePayment } from './useVoicePayment';
 import { useState } from 'react';
 import { msg } from '../../i18n';
 import { canRememberKeys } from '../../shell/settings/secrets';
@@ -68,8 +71,8 @@ export function VoiceSection() {
       <strong id="fo-voice-heading">{msg('配音', 'Voices')}</strong>
       <span>
         {msg(
-          '给台词和旁白配音用火山引擎的豆包语音，约 3 元一万字。在豆包语音控制台开通“语音合成大模型 2.0”，再创建 API Key 填在这里。',
-          'Lines and narration are read by Volcengine Doubao Voice, about ¥3 per 10,000 characters. Turn on Speech Synthesis 2.0 in its console, then create an API key.',
+          '在火山引擎开通豆包语音合成 3.0，再填入 API Key。3.0 每万字符约 1.5 元，一个汉字计两个字符。旧项目可继续使用已开通的 2.0 音色。',
+          'Enable Doubao Speech Synthesis 3.0 in Volcengine, then add your API key. About ¥1.50 per 10,000 characters. Each Han character counts twice. Existing projects can still use enabled 2.0 voices.',
         )}
       </span>
       <VoiceKeyField />
@@ -87,12 +90,14 @@ export function VoicePicker(props: {
   onChange: (voice: string) => void;
   /** Offer “none” as a choice, with this text. */
   none?: string;
+  disabled?: boolean;
 }) {
   const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle');
   const [error, setError] = useState('');
+  const { account, markup, problem } = useVoicePayment();
   const play = () => {
     setState('loading');
-    playSample(props.value, props.sample).then(
+    playSample(props.value, props.sample, markup).then(
       () => setState('idle'),
       (caught: unknown) => {
         setState('error');
@@ -103,6 +108,7 @@ export function VoicePicker(props: {
   return (
     <span className="fo-voice-picker">
       <select
+        disabled={props.disabled || state === 'loading'}
         aria-label={props.label}
         value={props.value}
         onChange={event => {
@@ -123,11 +129,14 @@ export function VoicePicker(props: {
       </select>
       <button
         type="button"
-        disabled={!props.value || state === 'loading'}
-        title={state === 'error' ? error : undefined}
+        disabled={!props.value || props.disabled || (account && !markup) || state === 'loading'}
+        title={state === 'error' ? error : problem || undefined}
         onClick={play}
       >
         {state === 'loading' ? msg('合成中…', 'Loading…') : msg('试听', 'Play')}
+        {markup &&
+          props.value &&
+          ' ' + formatYuan(voiceFen(props.sample, props.value, markup) / 100)}
       </button>
       {state === 'error' && <small role="alert">{error}</small>}
     </span>
