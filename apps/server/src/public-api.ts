@@ -253,7 +253,7 @@ export function publicApiRoutes(
   if (root) {
     const ops = loadProjectOps();
     ops.catch(() => {});
-    projectRoutes(router, root, ops, handle);
+    projectRoutes(router, root, ops, handle, renders, callbackOf);
   }
   return router;
 }

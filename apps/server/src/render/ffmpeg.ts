@@ -49,16 +49,50 @@ export function clipLengths(spec: RenderSpec, media: Media[]) {
   return spec.clips.map((clip, i) => {
     const file = media[i];
     if (file.still) return clip.duration ?? 3;
+    if (spec.stagedFiles && clip.duration) return clip.duration;
     const end = Math.min(clip.end ?? Infinity, file.duration ?? Infinity);
     if (!Number.isFinite(end)) throw new Error('片段时长未知，请写 end');
     return Math.max(0.1, end - clip.start);
   });
 }
 
+// Replacement clips mute the shot audio only. Other overlays, including music, keep playing.
+function mixTimeline(
+  sounds: NonNullable<RenderSpec['overlays']>,
+  sources: Media[],
+  args: string[],
+  filters: string[],
+  next: number,
+) {
+  let original = '[acat]';
+  const inputs: string[] = [];
+  sounds.forEach((sound, i) => {
+    const { at, from, length, volume, replace, fadeIn, fadeOut } = sound;
+    if (replace) {
+      filters.push(`${original}volume=0:enable='between(t,${s(at)},${s(at + length)})'[mute${i}]`);
+      original = `[mute${i}]`;
+    }
+    args.push('-ss', s(from), '-t', s(length), '-i', sources[i].path);
+    const fades = [
+      fadeIn ? `,afade=t=in:st=0:d=${s(fadeIn)}` : '',
+      fadeOut ? `,afade=t=out:st=${s(length - fadeOut)}:d=${s(fadeOut)}` : '',
+    ].join('');
+    filters.push(
+      `[${next + i}:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,` +
+        `volume=${s(volume)}${fades},adelay=${Math.round(at * 1000)}:all=1[overlay${i}]`,
+    );
+    inputs.push(`[overlay${i}]`);
+  });
+  filters.push(
+    `${original}${inputs.join('')}amix=inputs=${inputs.length + 1}:duration=first:normalize=0[timeline]`,
+  );
+  return '[timeline]';
+}
+
 export function renderArgs(
   spec: RenderSpec,
   media: Media[],
-  o: { music?: Media; srt?: string; output: string },
+  o: { overlays?: Media[]; music?: Media; srt?: string; output: string },
 ) {
   const { width: w, height: h, fps } = spec;
   const lengths = clipLengths(spec, media);
@@ -76,9 +110,11 @@ export function renderArgs(
         ? `,fade=t=out:st=${s(Math.max(0, length - clip.fadeOut))}:d=${s(clip.fadeOut)}`
         : '',
     ].join('');
+    const hold =
+      spec.stagedFiles && !file.still ? `,tpad=stop_mode=clone:stop_duration=${s(length)}` : '';
     filters.push(
       `[${i}:v]scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,` +
-        `setsar=1,fps=${fps},format=yuv420p,trim=duration=${s(length)},setpts=PTS-STARTPTS${fades}[v${i}]`,
+        `setsar=1,fps=${fps},format=yuv420p${hold},trim=duration=${s(length)},setpts=PTS-STARTPTS${fades}[v${i}]`,
     );
     const afades = [
       clip.fadeIn ? `,afade=t=in:st=0:d=${s(clip.fadeIn)}` : '',
@@ -113,6 +149,10 @@ export function renderArgs(
     );
     audio = '[amix]';
     next += 1;
+  }
+  if (spec.overlays?.length && o.overlays) {
+    audio = mixTimeline(spec.overlays, o.overlays, args, filters, next);
+    next += o.overlays.length;
   }
   let video = '[vcat]';
   if (o.srt && spec.burnSubtitles) {

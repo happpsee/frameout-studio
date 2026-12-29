@@ -80,6 +80,11 @@ export class Renders {
     return { id, mime, size: bytes.length };
   }
 
+  async probeFile(caller: string, id: string) {
+    const file = await this.#file(caller, id);
+    return probe(file.path, file.mime);
+  }
+
   async removeFile(caller: string, id: string) {
     await this.#file(caller, id);
     await fs.rm(path.join(this.#files, id), { force: true });
@@ -106,6 +111,7 @@ export class Renders {
     // Every source must be the caller's, checked now so a mistake is told at once.
     for (const clip of spec.clips) await this.#source(caller, clip.source);
     if (spec.music) await this.#source(caller, spec.music.source);
+    for (const sound of spec.overlays ?? []) await this.#source(caller, sound.source);
     const render: Render = {
       id: newId('render'),
       caller,
@@ -171,6 +177,15 @@ export class Renders {
         media.push(await probe(file.path, file.mime));
       }
       const music = spec.music && (await this.#source(render.caller, spec.music.source));
+      const overlays: Media[] = [];
+      const sources = new Map<string, Media>();
+      for (const sound of spec.overlays ?? []) {
+        const file = await this.#source(render.caller, sound.source);
+        const track = sources.get(file.path) ?? (await probe(file.path, file.mime));
+        if (!track.hasAudio) throw new Error('项目音轨没有可用的声音');
+        sources.set(file.path, track);
+        overlays.push(track);
+      }
       const srt = spec.subtitles.length ? path.join(work, 'subtitles.srt') : undefined;
       if (srt) await fs.writeFile(srt, toSrt(spec.subtitles));
       const partial = path.join(work, 'film.mp4');
@@ -178,6 +193,7 @@ export class Renders {
         renderArgs(spec, media, {
           ...(music ? { music: await probe(music.path, music.mime) } : {}),
           ...(srt ? { srt } : {}),
+          overlays,
           output: partial,
         }),
       );
@@ -201,6 +217,8 @@ export class Renders {
   }
 
   async #finish(render: Render, error?: Render['error']) {
+    for (const id of render.spec?.stagedFiles ?? [])
+      await this.removeFile(render.caller, id).catch(() => {});
     render.status = error ? 'failed' : 'succeeded';
     if (error) render.error = error;
     render.finishedAt = Date.now();
