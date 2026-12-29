@@ -1,9 +1,14 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { setServerStorage } from '../../platform';
+import { setServerStorage, storageBridge } from '../../platform';
 import { loadDesktopStorage, readStoredValue, writeStoredValue } from './desktop-storage';
 import { getMedia, putMedia } from './media-store';
 import { prepareProject } from './projects';
-import { connectServerStorage, usesServerStorage } from './server-storage';
+import {
+  connectServerStorage,
+  rememberServerSession,
+  serverSession,
+  usesServerStorage,
+} from './server-storage';
 
 // jsdom's Blob has no arrayBuffer() or text(); browsers do.
 const readBlob = (blob: Blob) =>
@@ -60,4 +65,83 @@ it('signed in on a server that keeps work, projects and media are stored there',
   const back = await getMedia(id);
   expect(back?.type).toBe('image/png');
   expect(new TextDecoder().decode(await readBlob(back!))).toBe('png');
+});
+
+it.each(['read', 'write'] as const)(
+  'an expired %s must not remove the login saved by another tab',
+  async method => {
+    let respond!: (response: Response) => void;
+    const late = new Promise<Response>(done => {
+      respond = done;
+    });
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ enabled: true }))
+      .mockReturnValueOnce(late);
+    vi.stubGlobal('fetch', fetch);
+    vi.stubGlobal('location', { reload: vi.fn() });
+    localStorage.setItem('frameout-account-session', 'first');
+    await connectServerStorage();
+    const storage = storageBridge()!;
+    const pending =
+      method === 'read' ? storage.read('project') : storage.write('project', new ArrayBuffer(1));
+    localStorage.setItem('frameout-account-session', 'second');
+    // Account and storage must agree even if another tab logs in during the initial reads.
+    expect(serverSession()).toBe('first');
+    respond(new Response(null, { status: 401 }));
+    await expect(pending).rejects.toThrow('storage 401');
+    expect(localStorage.getItem('frameout-account-session')).toBe('second');
+  },
+);
+
+it('signing out only clears the session used to open these projects', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ enabled: true })),
+  );
+  vi.stubGlobal('location', { reload: vi.fn() });
+  localStorage.setItem('frameout-account-session', 'first');
+  await connectServerStorage();
+  localStorage.setItem('frameout-account-session', 'second');
+  rememberServerSession(null);
+  expect(localStorage.getItem('frameout-account-session')).toBe('second');
+  await connectServerStorage();
+  rememberServerSession(null);
+  expect(localStorage.getItem('frameout-account-session')).toBeNull();
+});
+
+it('keeps the current login on a storage outage and clears it on a real expiry', async () => {
+  const reload = vi.fn();
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ enabled: true }))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(new Response(null, { status: 401 }));
+  vi.stubGlobal('fetch', fetch);
+  vi.stubGlobal('location', { reload });
+  localStorage.setItem('frameout-account-session', 'current');
+  await connectServerStorage();
+  await expect(storageBridge()!.read('project')).rejects.toThrow('storage 503');
+  expect(localStorage.getItem('frameout-account-session')).toBe('current');
+  expect(reload).not.toHaveBeenCalled();
+  await expect(storageBridge()!.read('project')).rejects.toThrow('storage 401');
+  expect(localStorage.getItem('frameout-account-session')).toBeNull();
+  expect(reload).toHaveBeenCalledOnce();
+});
+
+it('retries discovery instead of opening browser projects after a server outage', async () => {
+  localStorage.setItem('frameout-account-session', 'saved');
+  const fetch = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({}))
+    .mockResolvedValueOnce(Response.json({ enabled: false }))
+    .mockResolvedValueOnce(Response.json({ enabled: true }));
+  vi.stubGlobal('fetch', fetch);
+  for (let i = 0; i < 3; i++) await expect(connectServerStorage()).rejects.toThrow();
+  await connectServerStorage();
+  expect(usesServerStorage()).toBe(false);
+  await connectServerStorage();
+  expect(serverSession()).toBe('saved');
 });

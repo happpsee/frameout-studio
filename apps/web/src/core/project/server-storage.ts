@@ -10,8 +10,10 @@ const STORAGE_PATH = '/api/storage';
 const SESSION_KEY = 'frameout-account-session';
 let available = false;
 
-/** The remembered sign-in on a server that keeps people's work, else ''. */
-export const serverSession = () => (available && localStorage.getItem(SESSION_KEY)) || '';
+// Keep the account bound to the same sign-in as this tab's project storage.
+// Another tab can replace the remembered sign-in while the project index loads.
+let connected = '';
+export const serverSession = () => connected;
 /** True when the open projects are the ones on the server. */
 export const usesServerStorage = () => available && Boolean(serverSession());
 /** Whether this server would keep a signed-in person's work. */
@@ -20,8 +22,7 @@ export const serverKeepsWork = () => available;
 function storageFor(token: string) {
   const headers = { authorization: `Bearer ${token}` };
   const signedOut = () => {
-    localStorage.removeItem(SESSION_KEY);
-    location.reload();
+    if (connected === token) rememberServerSession(null);
   };
   return {
     async read(key: string, signal?: AbortSignal) {
@@ -52,10 +53,14 @@ export async function connectServerStorage(): Promise<void> {
   if (isDesktop()) return;
   const answer = await fetch(STORAGE_PATH, { cache: 'no-store' }).catch(() => null);
   const reply = (await answer?.json().catch(() => null)) as { enabled?: unknown } | null;
-  available = reply?.enabled === true;
-  const token = serverSession();
-  if (!token) return;
-  setServerStorage(storageFor(token));
+  // On a failed probe, silently opening browser projects would show a different library.
+  const saved = localStorage.getItem(SESSION_KEY) || '';
+  if (saved && (!answer?.ok || typeof reply?.enabled !== 'boolean'))
+    throw new Error('Could not determine project storage');
+  available = answer?.ok === true && reply?.enabled === true;
+  connected = available ? saved : '';
+  setServerStorage(connected ? storageFor(connected) : undefined);
+  if (!connected) return;
   // Saving to the server takes a moment; closing the tab before it is done would lose the edit.
   window.addEventListener('beforeunload', event => {
     if (hasPendingWrites()) event.preventDefault();
@@ -64,10 +69,9 @@ export async function connectServerStorage(): Promise<void> {
 
 /** After signing in or out: keep or drop the session here, and reload into the right storage. */
 export function rememberServerSession(token: string | null) {
-  if (!available) return;
-  if (token === (localStorage.getItem(SESSION_KEY) || null)) return;
+  if (!available || (token ?? '') === connected) return;
   if (token) localStorage.setItem(SESSION_KEY, token);
-  else localStorage.removeItem(SESSION_KEY);
+  else if (localStorage.getItem(SESSION_KEY) === connected) localStorage.removeItem(SESSION_KEY);
   // The open project belongs to the other storage: start from the project list.
   history.replaceState(null, '', '#/projects');
   location.reload();
