@@ -129,6 +129,12 @@ curl -H "Authorization: Bearer $FRAMEOUT_TOKEN" "https://$FRAMEOUT_DOMAIN/api/v1
 
 `active` 是当前并发数，`submitted` 是当天提交次数，限额为 `null` 表示不限。保留 `app_data` 卷中的任务目录及其 `usage/` 子目录，重启后会恢复用量。每个任务目录由一个引擎进程管理，多实例之间不共享额度。
 
+## 登录有效期（可选）
+
+默认登录后保持 30 天。若希望每 8 小时重新登录，在 `deploy/.env` 中设置 `FRAMEOUT_SESSION_MINUTES=480`，运行 `pnpm cloud:check` 后重建 `api` 服务。取值为 1 到 43200 的整数分钟，留空时使用默认值。其他值会使预检和服务启动失败。
+
+注册、密码登录和企业登录均从签发会话时开始计时，使用中不会自动续期。到期后需重新登录才能访问账号服务。更改配置只影响新会话，已有会话沿用原到期时间。个人 API 令牌和企业代发令牌使用[单独的有效期设置](#设置个人令牌有效期)。
+
 ## 企业账号登录（可选）
 
 支持任何符合 OpenID Connect 的身份提供方（授权码 + PKCE）。

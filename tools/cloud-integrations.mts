@@ -87,6 +87,9 @@ function checkStorage(app: Env, api: Env) {
 }
 
 export function checkIntegrations(app: Env = {}, api: Env = {}) {
+  const minutes = api.FRAMEOUT_SESSION_MINUTES?.trim();
+  if (minutes && (!/^\d+$/.test(minutes) || Number(minutes) < 1 || Number(minutes) > 43_200))
+    throw new Error('FRAMEOUT_SESSION_MINUTES 必须是 1 到 43200 的整数或留空');
   const days = api.FRAMEOUT_PAT_MAX_DAYS?.trim();
   if (days && (!/^\d+$/.test(days) || Number(days) < 1 || Number(days) > 36_500))
     throw new Error('FRAMEOUT_PAT_MAX_DAYS 必须是 1 到 36500 的整数或留空');
