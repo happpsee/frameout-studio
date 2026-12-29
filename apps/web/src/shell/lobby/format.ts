@@ -1,4 +1,5 @@
 import { msg, getLocale } from '../../i18n';
+import { displayProjectTitle } from '../../core/project/project';
 import type { ProjectSummary } from '../../core/project/projects';
 
 const MINUTE = 60_000;
@@ -72,4 +73,17 @@ export function daysLeft(deletedAt: number, now: number): number {
 export function isApplePlatform(): boolean {
   if (typeof navigator === 'undefined') return false;
   return /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+}
+
+const searchText = (value: string) => value.normalize('NFKC').toLocaleLowerCase();
+
+/** Every term can match either the project title or the team shown on its card. */
+export function matchingProjects(projects: ProjectSummary[], query: string) {
+  if (!query.trim()) return projects;
+  const terms = searchText(query.trim()).split(/\s+/);
+  return projects.filter(project => {
+    const title = searchText(displayProjectTitle(project.title));
+    const team = searchText(project.team?.name ?? '');
+    return terms.every(term => title.includes(term) || team.includes(term));
+  });
 }

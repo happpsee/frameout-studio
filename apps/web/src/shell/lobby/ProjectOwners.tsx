@@ -52,7 +52,7 @@ export function OwnerSwitch(props: {
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger className="fo-lobby-owner-switch">
-        {title(props.owner)}
+        <span>{title(props.owner)}</span>
         <span aria-hidden="true">▾</span>
       </DropdownMenu.Trigger>
       {/* No portal: the menu stays in the lobby, where its styles reach it. */}
