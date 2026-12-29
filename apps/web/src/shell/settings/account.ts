@@ -47,6 +47,7 @@ export const capabilityLabel = (capability: Capability) =>
   })[capability];
 
 export interface AccountView {
+  id?: number;
   email: string;
   balanceFen: number;
 }
@@ -218,7 +219,7 @@ export async function accountBytes(path: string, upload?: Blob): Promise<Blob> {
   return response.blob();
 }
 
-type Signed = { account: { email: string; balance_fen: number }; token: string };
+type Signed = { account: { id?: number; email: string; balance_fen: number }; token: string };
 
 async function signIn(
   path: '/register' | '/login',
@@ -235,7 +236,11 @@ async function signIn(
 
 async function adopt(signed: Signed, remember: boolean) {
   token = signed.token;
-  view = { email: signed.account.email, balanceFen: signed.account.balance_fen };
+  view = {
+    id: signed.account.id,
+    email: signed.account.email,
+    balanceFen: signed.account.balance_fen,
+  };
   problem = '';
   if (remember && canRememberKeys()) await rememberKey('frameout-account', token);
   changed();
@@ -264,9 +269,10 @@ export async function logout() {
 /** The balance as the account backend has it now, after a call has been paid, say. */
 export async function refreshAccount() {
   if (!token) return;
-  const me = await accountCall<{ email: string; balance_fen: number }>('/me').catch(() => null);
-  if (me) {
-    view = { email: me.email, balanceFen: me.balance_fen };
+  const session = token;
+  const me = await accountCall<Signed['account']>('/me').catch(() => null);
+  if (me && session === token) {
+    view = { id: me.id, email: me.email, balanceFen: me.balance_fen };
     changed();
   }
 }

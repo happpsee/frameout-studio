@@ -28,6 +28,8 @@ from .team_library import TeamLibrary
 from .team_routes import team_routes
 from .teams import Teams
 from .video_store import VideoStore
+from .wallet import TeamBilling, Wallet
+from .wallet_routes import person, wallet_routes
 
 
 class Health(BaseModel):
@@ -58,6 +60,7 @@ class EntryOut(BaseModel):
 
 
 class HoldIn(BaseModel):
+    team_billing: TeamBilling | None = None
     amount_fen: int = Field(ge=0, le=100_000)
     detail: str = Field(default="", max_length=200)
 
@@ -127,6 +130,8 @@ def create_app(
         share_routes(Shares(store.session, VideoStore("shares/")), signed_in),
         dependencies=[Internal],
     )
+    wallet = Wallet(store)
+    app.include_router(wallet_routes(wallet, signed_in), dependencies=[Internal])
     teams = Teams(store.session)
     app.include_router(team_routes(teams, signed_in), dependencies=[Internal])
     media = media_dir or Path(os.environ.get("FRAMEOUT_MEDIA_DIR", "./team-media"))
@@ -203,6 +208,11 @@ def create_app(
 
     @app.post("/holds", status_code=201, dependencies=[Internal])
     def hold(body: HoldIn, me: Me) -> HoldOut:
+        if body.team_billing:
+            hold_id, available = wallet.reserve(
+                person(me), body.team_billing, body.amount_fen, body.detail
+            )
+            return HoldOut(hold_id=hold_id, balance_fen=available)
         held = store.hold(me[0].id, body.amount_fen, body.detail)
         return HoldOut(hold_id=held.id, balance_fen=store.balance(me[0].id))
 

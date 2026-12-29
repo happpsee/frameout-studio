@@ -1,6 +1,6 @@
 // The task record, the states it may move between, and the contracts the engine depends on.
 // Design: docs/architecture/task-engine.md
-import { isProviderId, type ProviderId } from '@frameout/shared';
+import { isProviderId, isTeamBilling, type TeamBilling, type ProviderId } from '@frameout/shared';
 
 export const TASK_STATUSES = [
   'queued',
@@ -44,6 +44,7 @@ export interface Task {
   provider: ProviderId;
   baseUrl: string;
   model: string;
+  teamBilling?: TeamBilling;
   /** What to generate. Dropped once the task finishes. */
   request?: unknown;
   status: TaskStatus;
@@ -62,7 +63,7 @@ export interface Task {
 }
 
 export type NewTask = Pick<Task, 'id' | 'kind' | 'provider' | 'baseUrl' | 'model'> &
-  Pick<Partial<Task>, 'request' | 'context'>;
+  Pick<Partial<Task>, 'request' | 'context' | 'teamBilling'>;
 
 /** A task as callers see it. `needsKey`: queued, and the engine has no key for its provider. */
 export type TaskView = Task & { needsKey: boolean };
@@ -117,6 +118,7 @@ export function readTask(value: unknown): Task | undefined {
     isProviderId(value.provider) &&
     typeof value.baseUrl === 'string' &&
     typeof value.model === 'string' &&
+    (value.teamBilling === undefined || isTeamBilling(value.teamBilling)) &&
     (TASK_STATUSES as readonly unknown[]).includes(value.status) &&
     typeof value.createdAt === 'number' &&
     optional(value.startedAt, 'number') &&

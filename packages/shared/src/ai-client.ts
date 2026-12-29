@@ -419,6 +419,7 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
           provider,
           baseUrl,
           ...(account ? { account: true as const } : { apiKey: key }),
+          ...(account && config.teamBilling ? { teamBilling: config.teamBilling } : {}),
           path,
           method,
           ...(body === undefined ? {} : { body }),

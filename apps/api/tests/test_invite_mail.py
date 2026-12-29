@@ -71,7 +71,10 @@ def test_invite_through_loopback_smtp_and_registration(monkeypatch: pytest.Monke
     assert api.post(ACCEPT, json={"token": token}, headers=owner).status_code == 403
     new = account(api, "new@example.test")
     assert api.get("/teams", headers=new).json()["teams"] == []
+    assert api.get(f"/teams/{tid}/wallet", headers=new).status_code == 404
     assert api.post(ACCEPT, json={"token": token}, headers=new).json()["id"] == tid
+    wallet = api.get(f"/teams/{tid}/wallet", headers=new).json()
+    assert wallet["members"][0]["limit_fen"] == 0
     assert api.post(ACCEPT, json={"token": token}, headers=new).status_code == 404
 
 

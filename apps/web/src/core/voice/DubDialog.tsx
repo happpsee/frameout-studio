@@ -2,7 +2,7 @@
 // voice, sees what it costs, and the lines are read one after another and laid under their shots.
 // Picked voices are kept (with the character in the world library, or in the project), so the
 // next lines, and the next episode, sound the same.
-import { voiceFen } from '@frameout/shared';
+import { voiceFen, type TeamBilling } from '@frameout/shared';
 import { useVoicePayment } from './useVoicePayment';
 import { useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
@@ -26,7 +26,12 @@ type Props = {
   onClose: () => void;
 };
 
-function useDubbing(props: Props, voices: Record<string, string>, markup?: number) {
+function useDubbing(
+  props: Props,
+  voices: Record<string, string>,
+  markup?: number,
+  teamBilling?: TeamBilling,
+) {
   const library = useWorldLibrary();
   const [done, setDone] = useState<number | null>(null);
   const [error, setError] = useState('');
@@ -54,7 +59,13 @@ function useDubbing(props: Props, voices: Record<string, string>, markup?: numbe
     setDone(0);
     try {
       for (const [index, item] of lines.entries()) {
-        const blob = await speak(item.line, voices[item.speaker], controller.signal, markup);
+        const blob = await speak(
+          item.line,
+          voices[item.speaker],
+          controller.signal,
+          markup,
+          teamBilling,
+        );
         const seconds = await audioSeconds(blob);
         const cards = props.projectRef.current.cards;
         const video = cards.find(card => card.id === item.shot.cardId);
@@ -102,8 +113,8 @@ export default function DubDialog(props: Props) {
     ),
   );
   const [hasKey, setHasKey] = useState(() => Boolean(voiceKey()));
-  const { account, markup, problem } = useVoicePayment();
-  const dubbing = useDubbing(props, voices, markup);
+  const { account, markup, problem, teamBilling } = useVoicePayment();
+  const dubbing = useDubbing(props, voices, markup, teamBilling);
   const remaining = linesToDub(props.project);
   const amount = markup
     ? remaining.reduce((sum, item) => sum + voiceFen(item.line, voices[item.speaker], markup), 0) /
@@ -128,6 +139,7 @@ export default function DubDialog(props: Props) {
       </p>
       {account && (
         <small>
+          {teamBilling && msg('团队钱包 · ', 'Team wallet · ')}
           {problem ||
             msg(
               '帧外账号按句计费，试听另计。停止后已提交的台词仍可能扣费。',

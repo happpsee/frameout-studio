@@ -2,7 +2,7 @@
 // Desktop only. Never log a request body: it carries the API key.
 import fs from 'node:fs/promises';
 import express, { type Request, type RequestHandler, type Response } from 'express';
-import type { Catalog } from '@frameout/shared';
+import { isTeamBilling, type Catalog } from '@frameout/shared';
 import { apiKeyOf, endpointOf, failure, RelayError, send } from '../relay.ts';
 import type { Engine, EngineEvent } from './engine.ts';
 import { resultPath, type ImageFile, type ImageRequest } from './execute-image.ts';
@@ -105,7 +105,9 @@ export function taskRoutes(
       if (!isObject(body)) throw invalid('请求格式不正确');
       const { provider, base, scheme } = endpointOf(body, catalog);
       const apiKey = apiKeyOf(body, scheme);
-      const { id, model, context } = body;
+      const { id, model, context, teamBilling } = body;
+      if (teamBilling !== undefined && !isTeamBilling(teamBilling))
+        throw invalid('项目付款信息无效');
       const kind = body.kind === 'video' ? 'video' : 'image';
       if (typeof model !== 'string' || !model || model.length > 200) throw invalid('模型名无效');
       const task = await engine.add(
@@ -115,6 +117,7 @@ export function taskRoutes(
           provider,
           baseUrl: base,
           model,
+          teamBilling,
           request:
             kind === 'video' ? readVideoRequest(body.request) : readImageRequest(body.request),
           context,

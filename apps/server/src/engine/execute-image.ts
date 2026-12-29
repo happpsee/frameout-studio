@@ -103,6 +103,7 @@ export function createImageExecutor({
       const client = createClient(
         {
           provider: task.provider,
+          teamBilling: task.teamBilling,
           baseUrl: task.baseUrl,
           key,
           imageModel: task.model,

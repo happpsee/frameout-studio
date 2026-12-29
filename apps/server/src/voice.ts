@@ -152,8 +152,12 @@ export function voiceRoutes(settings: Settings, fetchImpl: FetchImpl): Router {
     const line = { text: text.trim(), voice, rate };
     try {
       const result = paid
-        ? await billing.charge(line, req.body.quoted, req.headers.authorization, platformKey =>
-            synthesize(fetchImpl, platformKey, line),
+        ? await billing.charge(
+            line,
+            req.body.quoted,
+            req.headers.authorization,
+            platformKey => synthesize(fetchImpl, platformKey, line),
+            req.body.teamBilling,
           )
         : await synthesize(fetchImpl, key as string, line);
       if (!Buffer.isBuffer(result)) return send(res, result);

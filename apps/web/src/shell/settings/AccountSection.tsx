@@ -29,6 +29,7 @@ import { isDesktop } from '../../platform';
 import { canRememberKeys } from './secrets';
 import ServiceKey from './ServiceKey';
 import FilmShares from './FilmShares';
+import { PaymentChoice } from '../../core/team/ProjectPayment';
 import TopUp from './TopUp';
 import { serverKeepsWork, usesServerStorage } from '../../core/project/server-storage';
 import { browserProjectsToUpload, uploadBrowserProjects } from '../../core/project/upload-local';
@@ -207,6 +208,7 @@ export default function AccountSection() {
       )}
       {signedIn && view && <TopUp />}
       {signedIn && view && <FilmShares key={view.email} />}
+      {signedIn && view && <PaymentChoice />}
       {serverKeepsWork() && (
         <small className="fo-account-storage">
           {usesServerStorage()

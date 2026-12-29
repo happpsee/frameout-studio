@@ -71,6 +71,7 @@ export function createVideoExecutor({
     const client = createClient(
       {
         provider: task.provider,
+        teamBilling: task.teamBilling,
         baseUrl: task.baseUrl,
         key,
         videoModel: task.model,

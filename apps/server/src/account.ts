@@ -8,6 +8,7 @@
 import express, { type Router } from 'express';
 import {
   imagePrice,
+  isTeamBilling,
   OFFICIAL_BASE_URLS,
   RELAY_PATH,
   videoPrice,
@@ -275,6 +276,9 @@ async function platformCall(
   )
     return failure(400, 'UNSUPPORTED_PROVIDER', '帧外账号不支持这个服务商');
   const provider = envelope.provider as OfficialProvider;
+  const { teamBilling } = envelope;
+  if (teamBilling !== undefined && !isTeamBilling(teamBilling))
+    return failure(400, 'BAD_TEAM_BILLING', '请重新选择项目付款来源');
   const key = settings.platformKeys[provider];
   if (!key)
     return failure(503, 'PLATFORM_UNAVAILABLE', '帧外账号暂时不支持这个服务商，请用自己的 Key');
@@ -288,7 +292,7 @@ async function platformCall(
   if (fen > 0) {
     const detail = target.image ? '生成图片' : submitsVideo ? '生成视频' : '导演';
     const held = await backend(settings, fetchImpl, 'POST', '/holds', {
-      body: { amount_fen: fen, detail },
+      body: { amount_fen: fen, detail, team_billing: teamBilling },
       authorization,
     });
     if (!held.ok) return reply(held);

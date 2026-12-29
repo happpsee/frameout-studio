@@ -3,7 +3,8 @@ import { isCastReference, pictureRoom, prepareCast, type CastEntry } from '../wo
 import { shotVideoName, shotVideoSpot } from '../storyboard/shot-cards';
 import { displayProviderError } from './provider-error-text';
 import { msg } from '../../i18n';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useProjectBilling } from '../team/ProjectPayment';
+import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import type {
   AIConfig,
   Card,
@@ -113,7 +114,9 @@ function initialMode(): GenerationMode {
 export function useGeneration({ getProject, update, toast, openSettings, engine }: Options) {
   const [mode, setModeState] = useState<GenerationMode>(initialMode);
   const [prompt, setPrompt] = useState('');
-  const [config, setConfigState] = useState<AIConfig>(initialConfig);
+  const [profile, setConfigState] = useState<AIConfig>(initialConfig);
+  const teamBilling = useProjectBilling();
+  const config = useMemo(() => ({ ...profile, teamBilling }), [profile, teamBilling]);
   const [active, setActive] = useState(false);
   const taskRef = useRef<ActiveTask | null>(null);
   const mounted = useRef(true);
@@ -404,7 +407,10 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
     if (taskRef.current) return;
     const video = Boolean(source) || (request?.mode ?? mode) === 'video';
     // The user's own key, or the 帧外账号, as chosen for images and for videos.
-    const generationConfig = sourced(request?.config ?? config, video ? 'video' : 'image');
+    const generationConfig = sourced(
+      { ...(request?.config ?? config), teamBilling },
+      video ? 'video' : 'image',
+    );
     const text = (request?.prompt ?? prompt).trim();
     if (!text) {
       toast(

@@ -6,7 +6,7 @@
 // - After a restart, a `running` task becomes `interrupted`, unless the provider's job id was saved:
 //   then it waits for its key and polls that job. Nothing is ever resubmitted automatically.
 // - Only a queued task can be cancelled.
-import { queue, type ProviderId } from '@frameout/shared';
+import { queue, isAccountKey, type ProviderId } from '@frameout/shared';
 import {
   canMove,
   EngineError,
@@ -34,6 +34,12 @@ export interface EngineOptions {
 const groupOf = (task: Task) => `${task.provider}:${task.kind}`;
 const keyId = (provider: ProviderId, baseUrl: string) =>
   `${provider}\n${baseUrl.replace(/\/+$/, '')}`;
+
+// A queued team task must never inherit a provider key or someone else's session.
+const paymentKey = (task: NewTask) =>
+  task.teamBilling
+    ? 'team:' + task.teamBilling.team_id + ':' + task.teamBilling.user_id
+    : keyId(task.provider, task.baseUrl);
 
 export class Engine {
   /** Insertion order is queue order. */
@@ -96,7 +102,10 @@ export class Engine {
   async add(input: NewTask, key?: string): Promise<TaskView> {
     // The id is also the file name.
     if (!TASK_ID.test(input.id)) throw new EngineError('INVALID_TASK', '任务 ID 无效');
-    if (key) this.setKey(input.provider, input.baseUrl, key);
+    if (input.teamBilling) {
+      if (!key || !isAccountKey(key)) throw new EngineError('INVALID_TASK', '团队付款需要帧外账号');
+      this.#keys.set(paymentKey(input), key);
+    } else if (key) this.setKey(input.provider, input.baseUrl, key);
     const { id, kind, provider, baseUrl, model, request, context } = input;
     const task: Task = {
       id,
@@ -104,6 +113,7 @@ export class Engine {
       provider,
       baseUrl,
       model,
+      ...(input.teamBilling && { teamBilling: input.teamBilling }),
       request,
       context,
       status: 'queued',
@@ -142,7 +152,7 @@ export class Engine {
     // Already running and already counted below; they only waited for a key.
     for (const id of this.#resumable) {
       const task = this.#require(id);
-      const key = this.#keys.get(keyId(task.provider, task.baseUrl));
+      const key = this.#keys.get(paymentKey(task));
       if (!key) continue;
       this.#resumable.delete(id);
       void this.#execution(id, key);
@@ -152,7 +162,7 @@ export class Engine {
       if (task.status === 'running')
         running.set(groupOf(task), (running.get(groupOf(task)) ?? 0) + 1);
     for (const task of [...this.#tasks.values()]) {
-      const key = this.#keys.get(keyId(task.provider, task.baseUrl));
+      const key = this.#keys.get(paymentKey(task));
       const count = running.get(groupOf(task)) ?? 0;
       if (task.status !== 'queued' || !key || count >= this.#limit) continue;
       running.set(groupOf(task), count + 1);
@@ -230,7 +240,7 @@ export class Engine {
   #view(task: Task): TaskView {
     const needsKey =
       (task.status === 'queued' || this.#resumable.has(task.id)) &&
-      !this.#keys.has(keyId(task.provider, task.baseUrl));
+      !this.#keys.has(paymentKey(task));
     return { ...task, needsKey };
   }
 

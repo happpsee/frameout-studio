@@ -3,7 +3,7 @@ import { msg } from '../../i18n';
 // The desktop app's task engine, seen from the page: hand it a generation, hear back when it ends.
 // The engine runs in the local server process, so a generation survives closing the window.
 // Server side: apps/server/src/engine/. Design: docs/architecture/task-engine.md.
-import type { ProviderId } from '@frameout/shared';
+import type { ProviderId, TeamBilling } from '@frameout/shared';
 
 export type EngineTaskStatus =
   'queued' | 'running' | 'succeeded' | 'failed' | 'interrupted' | 'cancelled';
@@ -64,6 +64,7 @@ export interface ImageTaskInput {
   request: { prompt: string; references: string[]; size: string };
   context: ImageTaskContext;
   apiKey: string;
+  teamBilling?: TeamBilling;
 }
 
 export const addImageTask = (input: ImageTaskInput) => call('', input).then(() => undefined);

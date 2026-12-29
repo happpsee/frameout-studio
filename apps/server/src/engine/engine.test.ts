@@ -123,3 +123,25 @@ test('without a key a task waits, and starts when the key arrives', async () => 
   await tick();
   assert.deepEqual(started(), ['a']);
 });
+
+test('a team task can resume only with an account session for that team and actor', async () => {
+  const teamBilling = { user_id: 2, team_id: 'studio', project_id: 'one', project_title: '第一集' };
+  const { engine, started, saved } = setup([
+    { ...task('held'), teamBilling, status: 'queued', createdAt: 1 },
+  ]);
+  await engine.start();
+  engine.setKey('ark', ARK, KEY);
+  await tick();
+  assert.deepEqual(started(), []);
+  await assert.rejects(engine.add({ ...task('wrong'), teamBilling }, KEY), EngineError);
+  await engine.add(
+    { ...task('other'), teamBilling: { ...teamBilling, user_id: 3 } },
+    'frameout-account:other',
+  );
+  await tick();
+  assert.deepEqual(started(), ['other']);
+  await engine.add({ ...task('new'), teamBilling }, 'frameout-account:session');
+  await tick();
+  assert.deepEqual(started(), ['other', 'held']);
+  assert.equal(JSON.stringify([...saved.values()]).includes('frameout-account:'), false);
+});

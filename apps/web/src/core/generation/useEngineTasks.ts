@@ -4,7 +4,7 @@ import { displayProviderError } from './provider-error-text';
 import { msg } from '../../i18n';
 import { shotVideoName } from '../storyboard/shot-cards';
 import { useEffect, useRef } from 'react';
-import { PROVIDERS } from '@frameout/shared';
+import { PROVIDERS, isAccountKey } from '@frameout/shared';
 import type { AIConfig, Card, ProjectState, UpdateProject } from '../../types';
 import { isDesktop } from '../../platform';
 import { PENDING_MEDIA, placeholder, preferenceOnly, uid } from '../project/project';
@@ -196,6 +196,11 @@ function videoPlaceholder(request: EngineVideoRequest, cardId: string, taskId: s
  * closes. A placeholder card waits on the canvas; when the task ends, the result (or the reason it
  * failed) takes its place, now or the next time this project opens.
  */
+const paymentOf = (config: AIConfig) => ({
+  apiKey: config.key,
+  teamBilling: isAccountKey(config.key) ? config.teamBilling : undefined,
+});
+
 export function useEngineTasks({ projectId, update }: Options) {
   const enabled = isDesktop();
   const waiters = useRef(new Map<string, (outcome: EngineOutcome) => void>());
@@ -303,7 +308,7 @@ export function useEngineTasks({ projectId, update }: Options) {
             size: config.imageSize,
           },
           context: { projectId, cardId, label: request.label },
-          apiKey: config.key,
+          ...paymentOf(config),
         }),
       signal,
     );
@@ -343,7 +348,7 @@ export function useEngineTasks({ projectId, update }: Options) {
             resolution: config.resolution,
           },
           context: { projectId, cardId, label: 'AI 生成视频' },
-          apiKey: config.key,
+          ...paymentOf(config),
         }),
       signal,
     );

@@ -1,4 +1,4 @@
-import { billedCharacters, voiceFen } from '@frameout/shared';
+import { billedCharacters, voiceFen, isTeamBilling } from '@frameout/shared';
 import { backend } from './account.ts';
 import type { Settings } from './config.ts';
 import { failure, type FetchImpl, type Reply } from './relay.ts';
@@ -38,9 +38,12 @@ export function voiceBilling(settings: Settings, fetchImpl: FetchImpl) {
     quoted: unknown,
     authorization: string | undefined,
     synthesize: (key: string) => Promise<Result>,
+    teamBilling?: unknown,
   ): Promise<Result> {
     if (!authorization?.startsWith('Bearer '))
       return failure(401, 'SIGNED_OUT', '请先登录帧外账号');
+    if (teamBilling !== undefined && !isTeamBilling(teamBilling))
+      return failure(400, 'BAD_TEAM_BILLING', '请重新选择项目付款来源');
     if (!accountApi) {
       if (!cloudUrl) return missing();
       try {
@@ -53,6 +56,7 @@ export function voiceBilling(settings: Settings, fetchImpl: FetchImpl) {
             voice: line.voice,
             speed: line.rate,
             quoted,
+            teamBilling,
           }),
           redirect: 'error',
           signal: AbortSignal.timeout(100_000),
@@ -73,7 +77,11 @@ export function voiceBilling(settings: Settings, fetchImpl: FetchImpl) {
     const chars = billedCharacters(line.text, line.voice);
     const held = await backend(settings, fetchImpl, 'POST', '/holds', {
       authorization,
-      body: { amount_fen: fen, detail: '配音 · ' + chars + ' 个计费字符' },
+      body: {
+        amount_fen: fen,
+        team_billing: teamBilling,
+        detail: '配音 · ' + chars + ' 个计费字符',
+      },
     });
     if (!held.ok) return { status: held.status, body: await held.text() };
     const { hold_id: id } = (await held.json()) as { hold_id: number };

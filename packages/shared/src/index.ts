@@ -36,6 +36,8 @@ export {
 } from './providers.ts';
 export {
   ACCOUNT_KEY_PREFIX,
+  isTeamBilling,
+  type TeamBilling,
   isAccountKey,
   PROVIDERS_PATH,
   RELAY_PATH,
