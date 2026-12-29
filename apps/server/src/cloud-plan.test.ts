@@ -207,3 +207,13 @@ it('validates the self-service token policy without requiring enterprise sign-in
     expect(check).not.toThrow(/private-value/);
   }
 });
+
+it('validates the film sharing switch even when object storage is not configured', () => {
+  for (const value of ['', '0', '1'])
+    expect(configure({ FRAMEOUT_DISABLE_FILM_SHARING: value })).not.toThrow();
+  for (const value of ['true', '01', ' 1 ', 'private-value']) {
+    const check = configure({ FRAMEOUT_DISABLE_FILM_SHARING: value });
+    expect(check).toThrow('FRAMEOUT_DISABLE_FILM_SHARING');
+    expect(check).not.toThrow(/private-value/);
+  }
+});

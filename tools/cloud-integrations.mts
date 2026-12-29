@@ -92,6 +92,8 @@ export function checkIntegrations(app: Env = {}, api: Env = {}) {
     throw new Error('FRAMEOUT_SESSION_MINUTES 必须是 1 到 43200 的整数或留空');
   if (!['', '0', '1'].includes(api.FRAMEOUT_DISABLE_SELF_SERVICE_TOKENS ?? ''))
     throw new Error('FRAMEOUT_DISABLE_SELF_SERVICE_TOKENS 只能留空或填 0、1');
+  if (!['', '0', '1'].includes(api.FRAMEOUT_DISABLE_FILM_SHARING ?? ''))
+    throw new Error('FRAMEOUT_DISABLE_FILM_SHARING 只能留空或填 0、1');
   const days = api.FRAMEOUT_PAT_MAX_DAYS?.trim();
   if (days && (!/^\d+$/.test(days) || Number(days) < 1 || Number(days) > 36_500))
     throw new Error('FRAMEOUT_PAT_MAX_DAYS 必须是 1 到 36500 的整数或留空');
