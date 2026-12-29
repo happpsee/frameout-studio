@@ -17,6 +17,7 @@ export const isDesktop = (): boolean => desktopBridge() !== undefined;
 type Storage = Omit<DesktopBridge['storage'], 'read'> & {
   read(key: string, signal?: AbortSignal): Promise<ArrayBuffer | null>;
   // Commit a revision only if this response actually won the race to populate the cache.
+  readonly versionedIndex?: boolean;
   readForCache?(key: string): Promise<{ bytes: ArrayBuffer | null; accept: () => void }>;
 };
 let serverStorage: Storage | undefined;

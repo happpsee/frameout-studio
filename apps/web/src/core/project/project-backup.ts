@@ -17,6 +17,7 @@ import type { Card, ProjectState, WorkspaceSnapshot } from '../../types';
 import { DRAFT_LABEL } from '../canvas/card-links';
 import { discardImportedMedia, getMedia, putMedia } from './media-store';
 import { MISSING_MEDIA, serializeProject } from './project';
+import { UnconfirmedIndexSave } from './desktop-storage';
 import { saveImportedProject } from './projects';
 import { randomId } from './random-id';
 
@@ -284,6 +285,7 @@ export async function importProjectBackup(file: Blob, options: RestoreOptions = 
     const project = await saveImportedProject(state);
     return { project, missingMedia, canvasImport };
   } catch (error) {
+    if (error instanceof UnconfirmedIndexSave) throw error;
     if (fresh.length) {
       const rollback = Promise.allSettled(fresh.map(discardImportedMedia));
       onProgress?.({ phase: 'cleaning' });

@@ -8,6 +8,7 @@ import {
   PROJECT_STORAGE_KEY,
   PROJECTS_INDEX_KEY,
   readStoredValue,
+  writeStoredValue,
 } from './desktop-storage';
 
 type Entry = { id: string; deletedAt?: number; storage?: string } & Record<string, unknown>;
@@ -61,8 +62,17 @@ export async function uploadBrowserProjects(progress?: (done: number, total: num
     await storage.write(`frameout-project-${entry.id}`, bytes(project));
     if (checkpoints) await storage.write(`frameout-checkpoints-${entry.id}`, bytes(checkpoints));
     // After each project, so stopping halfway keeps the ones already copied.
-    server.projects.push(entry);
-    await storage.write(PROJECTS_INDEX_KEY, bytes(JSON.stringify(server)));
+    if (!storage.versionedIndex) {
+      // Older hosts cannot reconcile writes. Preserve the fresh list loaded for this upload.
+      server.projects.push(entry);
+      await storage.write(PROJECTS_INDEX_KEY, bytes(JSON.stringify(server)));
+      continue;
+    }
+    // Append to the same local base the lobby edits. The server writer reconciles any
+    // other projects from the fresh read above without treating them as local creations.
+    const index = parse(readStoredValue(PROJECTS_INDEX_KEY));
+    if (!index.projects.some(project => project.id === entry.id)) index.projects.push(entry);
+    await writeStoredValue(PROJECTS_INDEX_KEY, JSON.stringify(index));
   }
   progress?.(todo.length, todo.length);
   return todo.length;

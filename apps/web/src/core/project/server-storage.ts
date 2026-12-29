@@ -5,8 +5,13 @@
 import { setServerStorage } from '../../platform';
 import { isDesktop } from '../../platform';
 import { queue, STORAGE_REVISION, RELATED_REVISION, relatedProjectFile } from '@frameout/shared';
-import { hasFailedProjectWrites, hasPendingWrites, ProjectConflict } from './desktop-storage';
-
+import {
+  hasFailedProjectWrites,
+  hasPendingWrites,
+  PROJECTS_INDEX_KEY,
+  ProjectConflict,
+} from './desktop-storage';
+import { serverIndex } from './server-index';
 const STORAGE_PATH = '/api/storage';
 const SESSION_KEY = 'frameout-account-session';
 let available = false;
@@ -26,25 +31,27 @@ function storageFor(token: string) {
   // just because its write was refused: only reading the files or saving successfully advances it.
   const revisions = new Map<string, string>();
   const conflicts = new Set<string>();
+  let saveIndex: ReturnType<typeof serverIndex> | undefined;
   const signedOut = () => {
     if (connected === token) rememberServerSession(null);
   };
+  async function send(key: string, data: ArrayBuffer, request: Record<string, string>) {
+    const answer = await fetch(`${STORAGE_PATH}/${encodeURIComponent(key)}`, {
+      method: 'PUT',
+      headers: { ...headers, 'content-type': 'application/octet-stream', ...request },
+      body: data,
+    });
+    if (answer.status === 401) signedOut();
+    return answer;
+  }
   async function put(key: string, data: ArrayBuffer, peer?: string) {
     if (conflicts.has(key)) throw new ProjectConflict('storage 409');
-    const request: Record<string, string> = {
-      ...headers,
-      'content-type': 'application/octet-stream',
-    };
+    const request: Record<string, string> = {};
     if (peer && (data.byteLength || revisions.has(key))) {
       request[STORAGE_REVISION] = revisions.get(key) ?? 'missing';
       request[RELATED_REVISION] = revisions.get(peer) ?? 'missing';
     }
-    const answer = await fetch(`${STORAGE_PATH}/${encodeURIComponent(key)}`, {
-      method: 'PUT',
-      headers: request,
-      body: data,
-    });
-    if (answer.status === 401) signedOut();
+    const answer = await send(key, data, request);
     if (peer && answer.status === 409) {
       conflicts.add(key);
       conflicts.add(peer);
@@ -63,19 +70,38 @@ function storageFor(token: string) {
     if (answer.status === 401) signedOut();
     if (!answer.ok && answer.status !== 404) throw new Error(`storage ${answer.status}`);
     const revision = answer.headers.get(STORAGE_REVISION);
+    const bytes = answer.status === 404 ? null : await answer.arrayBuffer();
+    const snapshot = () => {
+      if (!revision) throw new Error('Missing project list revision');
+      return {
+        revision,
+        text: bytes === null ? null : new TextDecoder('utf-8', { fatal: true }).decode(bytes),
+      };
+    };
     return {
-      bytes: answer.status === 404 ? null : await answer.arrayBuffer(),
+      bytes,
+      snapshot,
       accept() {
         if (revision && relatedProjectFile(key)) revisions.set(key, revision);
+        if (key === PROJECTS_INDEX_KEY && revision)
+          saveIndex = serverIndex(
+            snapshot(),
+            async () => (await readForCache(key)).snapshot(),
+            (data, expected) => send(key, data, { [STORAGE_REVISION]: expected }),
+          );
       },
     };
   }
   return {
     readForCache,
+    get versionedIndex() {
+      return Boolean(saveIndex);
+    },
     async read(key: string, signal?: AbortSignal) {
       return (await readForCache(key, signal)).bytes;
     },
     write(key: string, data: ArrayBuffer) {
+      if (key === PROJECTS_INDEX_KEY && saveIndex) return saveIndex(data);
       const peer = relatedProjectFile(key);
       if (!peer) return put(key, data);
       // Serialize the two paired PUTs so each sees the latest successful response of its sibling.

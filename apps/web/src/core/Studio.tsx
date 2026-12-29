@@ -1,3 +1,4 @@
+import IndexFailure from './project/IndexFailure';
 import { ProjectPayment } from './team/ProjectPayment';
 import CastStrip from './world/CastStrip';
 import SaveToWorld from './world/SaveToWorld';
@@ -579,6 +580,7 @@ function StudioContent({
           onFineCut={() => setFineCutOpen(true)}
           onPreview={() => openPreview()}
         />
+        <IndexFailure />
         {saveConflict && (
           <div className="fo-save-conflict" role="alert">
             <span>
