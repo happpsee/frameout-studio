@@ -1,6 +1,8 @@
 // Server configuration. Users' provider keys never come from here: only FRAMEOUT's own, in the
 // cloud, for calls paid from a 帧外账号.
 import path from 'node:path';
+import { readApiLimits, readApiTokens, type ApiLimits } from './engine-config.ts';
+export { readApiTokens } from './engine-config.ts';
 import { cloudOrigin } from './cloud-origin.ts';
 import {
   officialCatalog,
@@ -31,7 +33,7 @@ export interface Settings {
   /** The engine API (/api/v1): each token, and the caller it names. Empty, the API is off. */
   apiTokens: Record<string, string>;
   /** Per caller, with optional '*' defaults. Missing limits leave generation unrestricted. */
-  apiLimits: Record<string, { concurrent?: number; daily?: number }>;
+  apiLimits: ApiLimits;
   /** The engine API signs the callbacks it sends with this (FRAMEOUT_CALLBACK_SECRET). Unset, callbacks are off. */
   callbackSecret: string | null;
   /** Cloud only: FRAMEOUT's own provider keys, for calls paid from a 帧外账号. */
@@ -114,44 +116,4 @@ export function settingsFromEnv(
       manifestsDirectory: path.resolve(env.FRAMEOUT_MANIFESTS_DIR),
     }),
   });
-}
-
-/** `name:token,name:token`. A token shorter than 24 characters is too easy to guess and is refused. */
-export function readApiTokens(value = ''): Record<string, string> {
-  const tokens: Record<string, string> = {};
-  for (const pair of value.split(',').filter(Boolean)) {
-    const [name, token] = pair.split(':').map(part => part.trim());
-    if (!name || !token || token.length < 24)
-      throw new Error(`FRAMEOUT_API_TOKENS: "${name}" 需要写成 名字:令牌，令牌至少 24 位`);
-    tokens[token] = name;
-  }
-  return tokens;
-}
-
-function readApiLimits(value = ''): Settings['apiLimits'] {
-  if (!value.trim()) return {};
-  const invalid = () =>
-    new Error('FRAMEOUT_API_LIMITS 需为按调用方配置的 JSON，concurrent 和 daily 必须是非负整数');
-  let rules: unknown;
-  try {
-    rules = JSON.parse(value);
-  } catch {
-    throw invalid();
-  }
-  if (!rules || typeof rules !== 'object' || Array.isArray(rules)) throw invalid();
-  for (const [name, rule] of Object.entries(rules)) {
-    if (!name || name.trim() !== name || !rule || typeof rule !== 'object' || Array.isArray(rule))
-      throw invalid();
-    const fields = Object.entries(rule);
-    if (!fields.length) throw invalid();
-    for (const [field, limit] of fields)
-      if (
-        (field !== 'concurrent' && field !== 'daily') ||
-        typeof limit !== 'number' ||
-        !Number.isSafeInteger(limit) ||
-        limit < 0
-      )
-        throw invalid();
-  }
-  return rules as Settings['apiLimits'];
 }

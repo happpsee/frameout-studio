@@ -59,3 +59,109 @@ it('validates the private cloud topology without including credentials in errors
     expect(() => checkPlan(p)).toThrow(/^(?!.*[abc]{64}).+/);
   }
 });
+
+const oidc = {
+  FRAMEOUT_OIDC_ISSUER: 'https://id.example.test/realms/film',
+  FRAMEOUT_OIDC_CLIENT_ID: 'studio',
+  FRAMEOUT_OIDC_CLIENT_SECRET: 'private-value',
+};
+const mail = {
+  FRAMEOUT_SMTP_HOST: 'mail.example.test',
+  FRAMEOUT_SMTP_FROM: 'studio@example.test',
+};
+const storage = {
+  FRAMEOUT_S3_BUCKET: 'film',
+  FRAMEOUT_S3_ENDPOINT: 'https://objects.example.test',
+  FRAMEOUT_S3_REGION: 'local',
+};
+
+function configure(api = {}, app = {}) {
+  const p = plan();
+  Object.assign(p.services.api.environment, api);
+  Object.assign(p.services.app.environment, app);
+  return () => checkPlan(p);
+}
+
+it('allows all optional services off, instance roles, static keys and authenticated mail', () => {
+  const disabled = { FRAMEOUT_S3_PREFIX: 'frameout/', FRAMEOUT_S3_PATH_STYLE: '1' };
+  expect(
+    configure({ ...disabled, FRAMEOUT_SMTP_TLS: 'starttls', FRAMEOUT_OIDC_ONLY: '0' }, disabled),
+  ).not.toThrow();
+  expect(
+    configure(
+      {
+        ...storage,
+        ...oidc,
+        ...mail,
+        FRAMEOUT_OIDC_ONLY: '1',
+        FRAMEOUT_TOKEN_OPERATOR: 'x'.repeat(32),
+      },
+      storage,
+    ),
+  ).not.toThrow();
+  const keys = {
+    ...storage,
+    FRAMEOUT_S3_ACCESS_KEY_ID: 'id',
+    FRAMEOUT_S3_SECRET_ACCESS_KEY: 'private-value',
+  };
+  expect(
+    configure(
+      {
+        ...keys,
+        ...mail,
+        FRAMEOUT_SMTP_USER: 'studio',
+        FRAMEOUT_SMTP_PASSWORD: 'private-value',
+        FRAMEOUT_SMTP_TLS: 'ssl',
+      },
+      {
+        ...keys,
+        FRAMEOUT_API_LIMITS: '{"*":{"daily":0}}',
+        FRAMEOUT_API_TOKENS: 'studio:' + 'x'.repeat(24),
+      },
+    ),
+  ).not.toThrow();
+});
+
+it('identifies broken integrations without echoing any submitted values', () => {
+  for (const [api, app, name] of [
+    [{ FRAMEOUT_OIDC_ONLY: '1' }, {}, 'OIDC'],
+    [{ FRAMEOUT_OIDC_ONLY: 'true', ...oidc }, {}, 'OIDC_ONLY'],
+    [{ ...oidc, FRAMEOUT_OIDC_ISSUER: 'https://private-value@id.example.test' }, {}, 'OIDC_ISSUER'],
+    [{ FRAMEOUT_OIDC_CLIENT_SECRET: 'private-value' }, {}, 'OIDC'],
+    [{ FRAMEOUT_TOKEN_OPERATOR: 'x'.repeat(32) }, {}, 'OIDC'],
+    [{ ...oidc, FRAMEOUT_TOKEN_OPERATOR: 'b'.repeat(64) }, {}, 'TOKEN_OPERATOR'],
+    [{ ...oidc, FRAMEOUT_TOKEN_OPERATOR: 'fo_pat_' + 'x'.repeat(32) }, {}, 'TOKEN_OPERATOR'],
+    [{ FRAMEOUT_SMTP_PASSWORD: 'private-value' }, {}, 'SMTP'],
+    [{ ...mail, FRAMEOUT_SMTP_USER: 'private-value' }, {}, 'SMTP'],
+    [{ ...mail, FRAMEOUT_SMTP_TLS: 'local' }, {}, 'SMTP'],
+    [{ ...mail, FRAMEOUT_SMTP_PORT: '65536' }, {}, 'SMTP'],
+    [{ ...mail, FRAMEOUT_SMTP_FROM: 'private-value' }, {}, 'SMTP'],
+    [storage, {}, 'S3'],
+    [
+      { FRAMEOUT_S3_BUCKET: 'film', FRAMEOUT_S3_REGION: '' },
+      { FRAMEOUT_S3_BUCKET: 'film', FRAMEOUT_S3_REGION: '' },
+      'S3_REGION',
+    ],
+    [
+      { ...storage, FRAMEOUT_S3_ACCESS_KEY_ID: 'private-value' },
+      { ...storage, FRAMEOUT_S3_ACCESS_KEY_ID: 'private-value' },
+      'S3',
+    ],
+    [
+      { FRAMEOUT_S3_ENDPOINT: 'https://private-value' },
+      { FRAMEOUT_S3_ENDPOINT: 'https://private-value' },
+      'S3',
+    ],
+    [
+      { ...storage, FRAMEOUT_S3_ENDPOINT: 'http://private-value' },
+      { ...storage, FRAMEOUT_S3_ENDPOINT: 'http://private-value' },
+      'S3_ENDPOINT',
+    ],
+    [{}, { FRAMEOUT_API_TOKENS: 'private-value' }, 'API_TOKENS'],
+    [{}, { FRAMEOUT_API_LIMITS: '{"private-value":{"daily":-1}}' }, 'API_LIMITS'],
+  ] as const) {
+    const check = configure(api, app);
+    expect(check).toThrow('FRAMEOUT_' + name);
+    expect(check).not.toThrow(/private-value|b{64}|x{32}/);
+  }
+});

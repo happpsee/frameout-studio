@@ -1,0 +1,92 @@
+// Only report variable names. Even malformed input can contain credentials.
+import { readApiLimits, readApiTokens } from '../apps/server/src/engine-config.ts';
+
+type Env = Record<string, string | undefined>;
+
+function httpsUrl(value: string) {
+  return /^https:\/\/[^/?#@\\\s]+(?:\/[^?#\\\s]*)?$/i.test(value) && URL.canParse(value);
+}
+
+function checkIdentity(api: Env) {
+  const issuer = api.FRAMEOUT_OIDC_ISSUER;
+  const client = api.FRAMEOUT_OIDC_CLIENT_ID;
+  const secret = api.FRAMEOUT_OIDC_CLIENT_SECRET;
+  const only = api.FRAMEOUT_OIDC_ONLY || '0';
+  const operator = api.FRAMEOUT_TOKEN_OPERATOR;
+  if (only !== '0' && only !== '1') throw new Error('FRAMEOUT_OIDC_ONLY 只能留空或填 0、1');
+  if (!issuer && !client && !secret && !api.FRAMEOUT_OIDC_NAME && only === '0' && !operator) return;
+  if (!issuer || !client?.trim() || !secret?.trim())
+    throw new Error(
+      '启用企业登录或企业代发时需同时设置 FRAMEOUT_OIDC_ISSUER、FRAMEOUT_OIDC_CLIENT_ID 和 FRAMEOUT_OIDC_CLIENT_SECRET',
+    );
+  if (!httpsUrl(issuer))
+    throw new Error('FRAMEOUT_OIDC_ISSUER 需为 HTTPS 地址，不含用户信息、查询参数及片段');
+  if (
+    operator &&
+    (!/^[!-~]{32,}$/.test(operator) ||
+      operator.startsWith('fo_pat_') ||
+      operator === api.FRAMEOUT_INTERNAL_TOKEN)
+  )
+    throw new Error('FRAMEOUT_TOKEN_OPERATOR 需为独立的运维令牌，请用 openssl rand -hex 32 生成');
+}
+
+function checkInvites(api: Env) {
+  const host = api.FRAMEOUT_SMTP_HOST;
+  const sender = api.FRAMEOUT_SMTP_FROM;
+  const user = api.FRAMEOUT_SMTP_USER;
+  const password = api.FRAMEOUT_SMTP_PASSWORD;
+  const tls = api.FRAMEOUT_SMTP_TLS ?? 'starttls';
+  const port = api.FRAMEOUT_SMTP_PORT;
+  if (!host && !sender && !user && !password && !port && tls === 'starttls') return;
+  if (!host || /[\s/@]/.test(host)) throw new Error('请填写 FRAMEOUT_SMTP_HOST 主机名或 IP');
+  if (!sender || !/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z0-9-]+$/.test(sender))
+    throw new Error('FRAMEOUT_SMTP_FROM 需为发件邮箱地址');
+  if (Boolean(user) !== Boolean(password))
+    throw new Error('请同时填写 FRAMEOUT_SMTP_USER 和 FRAMEOUT_SMTP_PASSWORD 或全部留空');
+  if (port && (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535))
+    throw new Error('FRAMEOUT_SMTP_PORT 需为 1 到 65535 的整数');
+  const local = tls === 'local' && ['localhost', '127.0.0.1'].includes(host) && !user;
+  if (!local && tls !== 'ssl' && tls !== 'starttls')
+    throw new Error('FRAMEOUT_SMTP_TLS 需为 starttls 或 ssl，local 仅供免认证的本机回环测试');
+}
+
+function checkStorage(app: Env, api: Env) {
+  for (const field of [
+    'BUCKET',
+    'ENDPOINT',
+    'REGION',
+    'PREFIX',
+    'PATH_STYLE',
+    'ACCESS_KEY_ID',
+    'SECRET_ACCESS_KEY',
+  ]) {
+    const key = 'FRAMEOUT_S3_' + field;
+    if ((app[key] || '') !== (api[key] || ''))
+      throw new Error('app 与 api 的 ' + key + ' 配置不一致');
+  }
+  const endpoint = app.FRAMEOUT_S3_ENDPOINT;
+  const id = app.FRAMEOUT_S3_ACCESS_KEY_ID;
+  const secret = app.FRAMEOUT_S3_SECRET_ACCESS_KEY;
+  if (!app.FRAMEOUT_S3_BUCKET?.trim()) {
+    if (id || secret || endpoint || app.FRAMEOUT_S3_REGION)
+      throw new Error('启用对象存储需填写 FRAMEOUT_S3_BUCKET');
+    return;
+  }
+  if (!app.FRAMEOUT_S3_REGION?.trim()) throw new Error('启用对象存储需填写 FRAMEOUT_S3_REGION');
+  if (Boolean(id) !== Boolean(secret))
+    throw new Error(
+      '请同时填写 FRAMEOUT_S3_ACCESS_KEY_ID 和 FRAMEOUT_S3_SECRET_ACCESS_KEY，或全部留空使用实例角色',
+    );
+  if (endpoint && !httpsUrl(endpoint))
+    throw new Error('FRAMEOUT_S3_ENDPOINT 需为 HTTPS 地址，不含用户信息、查询参数及片段');
+  if (!['0', '1'].includes(app.FRAMEOUT_S3_PATH_STYLE || '1'))
+    throw new Error('FRAMEOUT_S3_PATH_STYLE 只能填 0 或 1');
+}
+
+export function checkIntegrations(app: Env = {}, api: Env = {}) {
+  checkIdentity(api);
+  checkInvites(api);
+  checkStorage(app, api);
+  readApiLimits(app.FRAMEOUT_API_LIMITS);
+  readApiTokens(app.FRAMEOUT_API_TOKENS);
+}
