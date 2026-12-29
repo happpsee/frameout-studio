@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from .store import StoreError
 
+MAX_INVITE_DAYS = 7
 EMAIL = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z0-9-]+")
 
 
@@ -22,9 +23,10 @@ class InviteMail:
     username: str
     password: str
     public: str
+    lifetime_days: int
 
     @classmethod
-    def configured(cls) -> "InviteMail | None":
+    def configured(cls, lifetime_days: int = MAX_INVITE_DAYS) -> "InviteMail | None":
         host = os.getenv("FRAMEOUT_SMTP_HOST", "")
         if not host:
             return None
@@ -55,7 +57,7 @@ class InviteMail:
             )
         ):
             raise ValueError("检查 FRAMEOUT_PUBLIC_URL 和邀请邮件 SMTP 配置")
-        return cls(host, port, mode, sender, username, password, public)
+        return cls(host, port, mode, sender, username, password, public, lifetime_days)
 
     def send(self, email: str, team: str, token: str) -> None:
         message = EmailMessage()
@@ -65,7 +67,7 @@ class InviteMail:
         url = f"{self.public}/#/join/{token}"
         message.set_content(
             f"你收到了帧外团队「{team}」的邀请。\n\n"
-            f"请在 7 天内打开下方链接，用收件邮箱登录或注册，再确认加入。\n\n{url}\n\n"
+            f"请在 {self.lifetime_days} 天内打开下方链接，用收件邮箱登录或注册并确认加入。\n\n{url}\n\n"
             "链接仅供你本人使用。如不认识邀请方，请忽略这封邮件。\n"
         )
         context = ssl.create_default_context()

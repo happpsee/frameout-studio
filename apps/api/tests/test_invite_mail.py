@@ -1,8 +1,12 @@
 import re
 import socketserver
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from email import message_from_bytes, policy
+from pathlib import Path
 from threading import Thread
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -49,6 +53,7 @@ def test_invite_through_loopback_smtp_and_registration(monkeypatch: pytest.Monke
                 self.wfile.write(b"250 ok\r\n")
 
     config(monkeypatch)
+    monkeypatch.setenv("FRAMEOUT_INVITE_DAYS", "2")
     with socketserver.TCPServer(("127.0.0.1", 0), Mailbox) as server:
         server.timeout = 30
         monkeypatch.setenv("FRAMEOUT_SMTP_PORT", str(server.server_address[1]))
@@ -65,7 +70,7 @@ def test_invite_through_loopback_smtp_and_registration(monkeypatch: pytest.Monke
     letter = message_from_bytes(messages[0], policy=policy.default)
     assert letter["To"] == "new@example.test"
     text = letter.get_content()
-    assert "雨夜组" in text
+    assert "雨夜组" in text and "2 天" in text
     token = re.findall(r"https://studio.example.test/#/join/([\w-]{43})", text)[0]
     assert token not in invite.text
     assert api.post(ACCEPT, json={"token": token}, headers=owner).status_code == 403
@@ -121,3 +126,108 @@ def test_smtp_is_opt_in_and_no_cleartext_on_remote(monkeypatch: pytest.MonkeyPat
         InviteMail.configured()
     monkeypatch.setenv("FRAMEOUT_SMTP_HOST", "")
     assert InviteMail.configured() is None
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "+1", "1.2", "1e0", "8", "２", "private-value"])
+def test_invalid_invite_days_fail_at_startup_without_smtp(
+    value: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("FRAMEOUT_SMTP_HOST", raising=False)
+    monkeypatch.setenv("FRAMEOUT_INVITE_DAYS", value)
+    with pytest.raises(ValueError, match="FRAMEOUT_INVITE_DAYS") as err:
+        create_app("sqlite://", "internal")
+    assert "private-value" not in str(err.value)
+
+
+def test_invite_lifetime_resend_and_member_privacy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config(monkeypatch)
+    monkeypatch.setenv("FRAMEOUT_INVITE_DAYS", " 001 ")
+    db_url = f"sqlite:///{tmp_path / 'teams.sqlite'}"
+    sent: list[str] = []
+    monkeypatch.setattr(InviteMail, "send", lambda self, email, team, token: sent.append(token))
+    clock = Mock(wraps=datetime)
+    created = datetime(2026, 12, 31, 23, 59, 59, tzinfo=UTC)
+    clock.now.return_value = created
+    monkeypatch.setattr("frameout_api.teams.datetime", clock)
+    api = TestClient(create_app(db_url, "internal", tmp_path))
+    owner = account(api, "owner@example.test")
+    member = account(api, "ann@example.test")
+    guest = account(api, "guest@example.test")
+    team = api.post("/teams", json={"name": "test"}, headers=owner).json()
+    path = "/teams/" + team["id"]
+    invites = path + "/invites"
+    body = {"email": "guest@example.test"}
+    first = api.post(invites, headers=owner, json=body).json()
+    api.post(invites, headers=owner, json={"email": "ann@example.test"})
+    accepted = api.post(ACCEPT, json={"token": sent[1]}, headers=member)
+    assert accepted.status_code == 200 and accepted.json()["invites"] == []
+    shown = api.get(path, headers=member)
+    assert shown.json()["invites"] == [] and body["email"] not in shown.text
+    assert team["invite_days"] == first["invite_days"] == 1
+    item = first["invites"][0]
+    assert item["email"] == body["email"] and item["expired"] is False
+    resend = created + timedelta(minutes=1)
+    assert datetime.fromisoformat(item["resend_at"]) == resend
+    assert datetime.fromisoformat(item["expires_at"]) == created + timedelta(days=1)
+    clock.now.return_value = resend - timedelta(microseconds=1)
+    assert api.post(invites, headers=owner, json=body).status_code == 429
+    monkeypatch.setenv("FRAMEOUT_INVITE_DAYS", "3")
+    api = TestClient(create_app(db_url, "internal", tmp_path))
+    assert api.get(path, headers=owner).json()["invites"] == [item]
+    clock.now.return_value = resend
+    again = api.post(invites, headers=owner, json=body).json()
+    renewed = again["invites"][0]
+    assert again["invite_days"] == 3 and renewed["id"] == item["id"]
+    assert datetime.fromisoformat(renewed["resend_at"]) == resend + timedelta(minutes=1)
+    expires = resend + timedelta(days=3)
+    assert datetime.fromisoformat(renewed["expires_at"]) == expires
+    assert api.post(ACCEPT, json={"token": sent[0]}, headers=guest).status_code == 404
+    monkeypatch.setenv("FRAMEOUT_INVITE_DAYS", "")
+    api = TestClient(create_app(db_url, "internal", tmp_path))
+    clock.now.return_value = expires - timedelta(microseconds=1)
+    assert api.get(path, headers=owner).json()["invites"] == [renewed]
+    clock.now.return_value = expires
+    expired = api.get(path, headers=owner).json()
+    assert expired["invite_days"] == 7
+    assert expired["invites"] == [{**renewed, "expired": True}]
+    assert api.post(ACCEPT, json={"token": sent[2]}, headers=guest).status_code == 404
+    assert api.get(path, headers=member).json()["invites"] == []
+
+
+def test_legacy_invite_keeps_seven_days_on_concurrent_upgrade(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config(monkeypatch)
+    monkeypatch.delenv("FRAMEOUT_INVITE_DAYS", raising=False)
+    sent: list[str] = []
+    monkeypatch.setattr(InviteMail, "send", lambda self, email, team, token: sent.append(token))
+    db = tmp_path / "legacy.sqlite"
+    url = f"sqlite:///{db}"
+    app = create_app(url, "internal", tmp_path)
+    api = TestClient(app)
+    owner = account(api, "owner@example.test")
+    invited = account(api, "legacy@example.test")
+    team = api.post("/teams", json={"name": "legacy"}, headers=owner).json()
+    path = "/teams/" + team["id"]
+    api.post(path + "/invites", headers=owner, json={"email": "legacy@example.test"})
+    created = datetime.now(UTC) - timedelta(days=6)
+    with app.state.store.session.begin() as session:
+        link = session.scalar(select(InviteLink))
+        assert link
+        link.created_at = created
+    app.state.store.engine.dispose()
+    with sqlite3.connect(db) as conn:
+        conn.execute("ALTER TABLE team_invite_links DROP COLUMN lifetime_days")
+    monkeypatch.setenv("FRAMEOUT_INVITE_DAYS", "1")
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        started = list(workers.map(lambda _: create_app(url, "internal", tmp_path), range(2)))
+    for service in started:
+        api = TestClient(service)
+        details = api.get(path, headers=owner).json()
+        invite = details["invites"][0]
+        assert team["invite_days"] == 7 and details["invite_days"] == 1
+        assert datetime.fromisoformat(invite["expires_at"]) == created + timedelta(days=7)
+        assert invite["expired"] is False
+    assert api.post(ACCEPT, json={"token": sent[0]}, headers=invited).status_code == 200

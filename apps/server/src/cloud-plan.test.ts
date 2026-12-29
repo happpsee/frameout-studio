@@ -168,6 +168,16 @@ it('identifies broken integrations without echoing any submitted values', () => 
   }
 });
 
+it('limits email invitations to one through seven days even with SMTP off', () => {
+  for (const value of ['', ' 001 ', '3', '7'])
+    expect(configure({ ...mail, FRAMEOUT_INVITE_DAYS: value })).not.toThrow();
+  for (const value of ['0', '-1', '+1', '1.2', '1e0', '8', '２', 'private-value']) {
+    const check = configure({ FRAMEOUT_INVITE_DAYS: value });
+    expect(check).toThrow('FRAMEOUT_INVITE_DAYS');
+    expect(check).not.toThrow(/private-value/);
+  }
+});
+
 it('accepts only blank or positive whole days up to the film link limit', () => {
   for (const value of ['', ' 001 ', '30', '36500'])
     expect(configure({ FRAMEOUT_FILM_SHARE_MAX_DAYS: value })).not.toThrow();

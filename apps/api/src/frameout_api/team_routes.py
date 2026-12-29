@@ -1,6 +1,7 @@
 """团队的接口：建团队、看成员、按邮箱邀请、开关发布权限、移除成员或退出。"""
 
 from collections.abc import Callable
+from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends
@@ -45,12 +46,16 @@ class MemberOut(BaseModel):
 class InviteOut(BaseModel):
     id: int
     email: str
+    expires_at: datetime | None
+    resend_at: datetime | None
+    expired: bool
 
 
 class TeamDetail(TeamOut):
     members: list[MemberOut]
     invites: list[InviteOut]
     mail_invites: bool
+    invite_days: int
 
 
 class TeamList(BaseModel):
@@ -65,7 +70,8 @@ def detail(view: TeamView) -> TeamDetail:
         can_publish=view.can_publish,
         members=[MemberOut(**vars(member)) for member in view.members],
         mail_invites=view.mail_invites,
-        invites=[InviteOut(id=id, email=email) for id, email in view.invites],
+        invite_days=view.invite_days,
+        invites=[InviteOut(**vars(invite)) for invite in view.invites],
     )
 
 
