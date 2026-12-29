@@ -278,3 +278,57 @@ it('protects the failed workspace while a different clean project is open, but i
   await act(async () => reopened.result.current.flush());
   expect(warned()).toBe(false);
 });
+
+it('marks a server conflict, keeps the local draft available and never reports it as saved', async () => {
+  const save = await connect();
+  const editor = open();
+  save.mockResolvedValueOnce(new Response(null, { status: 409 }));
+  edit(editor);
+  await advance();
+  expect(editor.result.current.saveStatus).toContain('冲突');
+  expect(editor.result.current.project.camera.x).toBe(123);
+  expect(warned()).toBe(true);
+  editor.unmount();
+  const again = open();
+  expect(again.result.current.saveStatus).toContain('冲突');
+  expect(again.result.current.project.camera.x).toBe(123);
+});
+
+it('publishes a successful rename when the only change during the PUT is media hydration', async () => {
+  let finishPending!: (response: Response) => void;
+  const pending = new Promise<Response>(resolve => {
+    finishPending = resolve;
+  });
+  vi.stubGlobal(
+    'URL',
+    class extends URL {
+      static createObjectURL = () => 'blob:hydrated';
+      static revokeObjectURL = vi.fn();
+    },
+  );
+  const save = await connect(true);
+  const server = fetch;
+  let finishBlob!: (response: Response) => void;
+  const blob = new Promise<Response>(resolve => {
+    finishBlob = resolve;
+  });
+  vi.stubGlobal('fetch', (url: string, options?: RequestInit) =>
+    url.endsWith('/media-one') ? blob.then(r => r.clone()) : server(url, options),
+  );
+  const editor = open();
+  save.mockReturnValueOnce(pending);
+  act(() => editor.result.current.renameProject('改名'));
+  await advance();
+  expect(save).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    finishBlob(new Response(Uint8Array.of(9, ...new TextEncoder().encode('image/png'), 1, 2)));
+  });
+  await advance(20);
+  expect.soft(editor.result.current.project.cards[0].src).toBe('blob:hydrated');
+  await act(async () => {
+    finishPending(new Response(null, { status: 204 }));
+  });
+  await advance();
+  expect(editor.result.current.saveStatus).toBe('已保存到服务器');
+  expect((await import('./projects')).findProject(id)?.title).toBe('改名');
+});

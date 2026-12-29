@@ -1,4 +1,4 @@
-import { LOCALE_KEY } from '@frameout/shared';
+import { LOCALE_KEY, relatedProjectFile } from '@frameout/shared';
 import { storageBridge } from '../../platform';
 
 /** The single workspace from before projects; kept as a read-only backup after migration. */
@@ -32,21 +32,27 @@ const settings = [
 const desktopValues = new Map<string, string>();
 const loadedKeys = new Set<string>();
 const pendingWrites = new Map<string, Promise<void>>();
-const failedProjectWrites = new Set<string>();
-const isProjectFile = (key: string) =>
-  key === PROJECT_STORAGE_KEY ||
-  key === CHECKPOINTS_STORAGE_KEY ||
-  /^frameout-(?:project|checkpoints)-[a-z0-9]+$/.test(key);
+export class ProjectConflict extends Error {}
+const failedProjectWrites = new Map<string, 'conflict' | 'failed'>();
 export const hasFailedProjectWrites = () => failedProjectWrites.size > 0;
 
 /** A reopened project can come from the in-memory cache before its write finished or after it failed. */
-export function lastStoredWrite(key: string): Promise<void> | 'saved' | 'failed' {
-  return pendingWrites.get(key) ?? (failedProjectWrites.has(key) ? 'failed' : 'saved');
+export function lastStoredWrite(key: string): Promise<void> | 'saved' | 'failed' | 'conflict' {
+  return pendingWrites.get(key) ?? failedProjectWrites.get(key) ?? 'saved';
 }
 
-async function readDesktopValue(key: string): Promise<string | null> {
-  const bytes = await storageBridge()!.read(key);
-  return bytes ? new TextDecoder().decode(bytes) : null;
+async function readDesktopValue(key: string) {
+  const storage = storageBridge()!;
+  const { bytes, accept } = storage.readForCache
+    ? await storage.readForCache(key)
+    : { bytes: await storage.read(key), accept: undefined };
+  return { key, value: bytes ? new TextDecoder().decode(bytes) : null, accept };
+}
+function remember({ key, value, accept }: Awaited<ReturnType<typeof readDesktopValue>>) {
+  accept?.();
+  loadedKeys.add(key);
+  // An empty file is a removed value (the storage bridge cannot delete files).
+  if (value) desktopValues.set(key, value);
 }
 
 /** Desktop, or a server keeping this person's work: reads the settings before the first render. */
@@ -55,14 +61,8 @@ export async function loadDesktopStorage(): Promise<void> {
   desktopValues.clear();
   failedProjectWrites.clear();
   loadedKeys.clear();
-  const values = await Promise.all(
-    settings.map(async key => [key, await readDesktopValue(key)] as const),
-  );
-  for (const [key, value] of values) {
-    loadedKeys.add(key);
-    // An empty file is a removed value (the storage bridge cannot delete files).
-    if (value) desktopValues.set(key, value);
-  }
+  const values = await Promise.all(settings.map(readDesktopValue));
+  for (const entry of values) remember(entry);
 }
 
 /**
@@ -78,16 +78,13 @@ export async function loadDesktopKeys(
   const values = await Promise.all(
     missing.map(async key => {
       await pendingWrites.get(key)?.catch(() => {});
-      return [key, await readDesktopValue(key)] as const;
+      return readDesktopValue(key);
     }),
   );
   // A value written while reading is newer than the file.
-  const fresh = values.filter(([key]) => !loadedKeys.has(key));
-  for (const [key, value] of fresh) if (value) check?.(key, value);
-  for (const [key, value] of fresh) {
-    loadedKeys.add(key);
-    if (value) desktopValues.set(key, value);
-  }
+  const fresh = values.filter(({ key }) => !loadedKeys.has(key));
+  for (const { key, value } of fresh) if (value) check?.(key, value);
+  for (const entry of fresh) remember(entry);
 }
 
 export function readStoredValue(key: string): string | null {
@@ -119,7 +116,7 @@ export function writeStoredValue(
   const write = (after ? Promise.allSettled([ready, after]) : ready).then(async results => {
     const dependency = results?.[1];
     if (dependency?.status !== 'rejected') return save(value);
-    if (fallback) {
+    if (fallback && !(dependency.reason instanceof ProjectConflict)) {
       const inline = fallback();
       if (pendingWrites.get(key) === write) desktopValues.set(key, inline);
       await save(inline);
@@ -127,16 +124,16 @@ export function writeStoredValue(
     throw dependency.reason;
   });
   pendingWrites.set(key, write);
-  const finish = (saved: boolean) => {
+  const finish = (failure?: 'failed' | 'conflict') => {
     if (pendingWrites.get(key) !== write) return;
     pendingWrites.delete(key);
-    if (!isProjectFile(key) || storageBridge() !== storage) return;
-    if (saved) failedProjectWrites.delete(key);
-    else failedProjectWrites.add(key);
+    if (!relatedProjectFile(key) || storageBridge() !== storage) return;
+    if (failure) failedProjectWrites.set(key, failure);
+    else failedProjectWrites.delete(key);
   };
   void write.then(
-    () => finish(true),
-    () => finish(false),
+    () => finish(),
+    error => finish(error instanceof ProjectConflict ? 'conflict' : 'failed'),
   );
   return write;
 }

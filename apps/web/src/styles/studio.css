@@ -2380,3 +2380,27 @@ body[data-studio='true'] {
     width: calc(100% - 68px);
   }
 }
+
+.fo-save-conflict {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--fo-line);
+  background: color-mix(in srgb, var(--fo-warn) 9%, var(--fo-panel));
+  color: var(--fo-warn);
+  font-size: var(--fo-t-sm);
+  line-height: 1.45;
+}
+.fo-save-conflict button {
+  flex: none;
+  padding: 6px 12px;
+  background: var(--fo-field);
+  color: var(--fo-text-2);
+  border: 1px solid var(--fo-line-3);
+  border-radius: var(--fo-radius-s);
+}
+.fo-save-conflict button:hover {
+  border-color: var(--fo-warn);
+}

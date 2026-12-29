@@ -70,3 +70,4 @@ export { isSigningKey, KLING_JWT_SCHEME, manifestAuthorization } from './manifes
 export { FLUX_IMAGE, IMAGINEART_IMAGE, imagineArtRoute } from './manifest/image.ts';
 export { ManifestError, parseVideoManifest } from './manifest/custom.ts';
 export { WAN_ASYNC_HEADER, WAN_SUBMIT_PATH } from './wan-video.ts';
+export { relatedProjectFile, STORAGE_REVISION, RELATED_REVISION } from './project-files.ts';

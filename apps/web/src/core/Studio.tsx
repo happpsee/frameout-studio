@@ -135,6 +135,7 @@ function StudioContent({
     canUndo,
     canRedo,
     saveStatus,
+    saveConflict,
     flush,
     renameProject,
     createCheckpoint,
@@ -578,6 +579,19 @@ function StudioContent({
           onFineCut={() => setFineCutOpen(true)}
           onPreview={() => openPreview()}
         />
+        {saveConflict && (
+          <div className="fo-save-conflict" role="alert">
+            <span>
+              {msg(
+                '项目已在别处修改。请先备份这份草稿，再刷新查看服务器版本。',
+                'This project changed elsewhere. Back up this draft before reloading the server version.',
+              )}
+            </span>
+            <button type="button" onClick={() => setBackupOpen(true)}>
+              {msg('备份草稿', 'Back up draft')}
+            </button>
+          </div>
+        )}
         <CastStrip
           projectId={projectId}
           project={project}

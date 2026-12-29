@@ -14,7 +14,8 @@ import {
 } from './project';
 import { findProject, projectDataKeys } from './projects';
 import { getMedia } from './media-store';
-import { readStoredValue, writeStoredValue } from './desktop-storage';
+import { usesServerStorage } from './server-storage';
+import { lastStoredWrite, readStoredValue, writeStoredValue } from './desktop-storage';
 import { recordEvent } from '../generation/workflow';
 import { useProjectSync } from './useProjectSync';
 import { projectCost, totalCost } from '../generation/pricing';
@@ -48,7 +49,10 @@ const snapshot = (project: ProjectState): Snapshot =>
   Object.fromEntries(UNDOABLE.map(key => [key, project[key]])) as Snapshot;
 type StoredWrite = { value: string; after?: Promise<void>; pending?: Promise<void> };
 function restore(projectId: string): ProjectState {
-  const project = restoreSaved(projectDataKeys(projectId));
+  const keys = projectDataKeys(projectId);
+  const project = restoreSaved(keys);
+  const previous = lastStoredWrite(keys.project);
+  if (usesServerStorage() && previous !== 'saved') return project;
   // A rename made in the project list while the project was closed is the newer name.
   const title = findProject(projectId)?.title;
   return title && title !== project.title ? { ...project, title } : project;
@@ -244,15 +248,20 @@ export function useWorkspace(projectId: string) {
     [writeChanged, keys],
   );
   const saveProject = useCallback(
-    (project: ProjectState) => {
+    (project: ProjectState, latest: () => boolean) => {
       const workspace = serializeProject({ ...project, checkpoints: undefined });
       const write = writeProject(project, workspace);
+      // Do not publish a stale draft's title or cover to the lobby before the server accepts it.
+      if (write && usesServerStorage())
+        return write.then(() => {
+          if (latest()) recordSave(project, workspace);
+        });
       recordSave(project, workspace);
       return write;
     },
     [writeProject, recordSave],
   );
-  const { saveStatus, flush, hydrated } = useWorkspaceSave(
+  const { saveStatus, saveConflict, flush, hydrated } = useWorkspaceSave(
     keys.project,
     project,
     projectRef,
@@ -307,6 +316,7 @@ export function useWorkspace(projectId: string) {
     canUndo: undoStack.current.length > 0,
     canRedo: redoStack.current.length > 0,
     saveStatus,
+    saveConflict,
     flush,
     renameProject,
     createCheckpoint,

@@ -5,6 +5,8 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import express, { type Router } from 'express';
+import { relatedProjectFile, STORAGE_REVISION, RELATED_REVISION } from '@frameout/shared';
+import { inProjectTurn, revisionOf } from './project-revisions.ts';
 import type { Settings } from './config.ts';
 import { whoIs } from './people.ts';
 import { failure, send, type FetchImpl, RelayError } from './relay.ts';
@@ -71,10 +73,19 @@ export function storageRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
     if (user === undefined)
       return send(res, failure(503, 'ACCOUNT_UNAVAILABLE', '账号服务暂时不可用'));
     if (user === null) return send(res, failure(401, 'SIGN_IN_REQUIRED', '请先登录帧外账号'));
+    res.locals.user = user;
     res.locals.file = storedFile(root!, user, key);
     next();
   });
-  router.get('/:key', (_req, res) => {
+  router.get('/:key', async (req, res) => {
+    if (relatedProjectFile(req.params.key)) {
+      // A replacement after this stat may cause a conservative conflict, never approval of stale data.
+      const revision = await revisionOf(res.locals.file as string).catch(() => null);
+      if (!revision) return send(res, failure(503, 'STORAGE_UNAVAILABLE', '项目存储暂时不可用'));
+      res.set(STORAGE_REVISION, revision);
+      if (revision === 'missing')
+        return void res.set('cache-control', 'no-store').status(404).end();
+    }
     res.type('application/octet-stream').set('cache-control', 'no-store');
     res.sendFile(res.locals.file as string, { dotfiles: 'allow' }, error => {
       if (!error || res.destroyed) return;
@@ -95,12 +106,40 @@ export function storageRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
   router.put('/:key', express.raw({ type: () => true, limit: LIMIT }), async (req, res) => {
     const file = res.locals.file as string;
     const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-    if (!bytes.length) {
-      await fs.rm(file, { force: true });
-      return void res.status(204).end();
-    }
-    await writeStored(file, bytes);
-    res.status(204).end();
+    const user = res.locals.user as number;
+    const peer = relatedProjectFile(req.params.key);
+    const commit = async () => {
+      if (peer) {
+        const expected = req.get(STORAGE_REVISION);
+        const other = req.get(RELATED_REVISION);
+        // A local-to-server copy may have stored the files but lost the response or failed
+        // to add the index entry. A repeated create with identical bytes is a safe no-op.
+        const current = await revisionOf(file);
+        if (
+          expected === 'missing' &&
+          current !== 'missing' &&
+          bytes.length &&
+          (await readStored(file))?.equals(bytes)
+        ) {
+          res.set(STORAGE_REVISION, current).status(204).end();
+          return;
+        }
+        if (
+          (expected !== undefined && expected !== current) ||
+          (other !== undefined && other !== (await revisionOf(storedFile(root!, user, peer))))
+        )
+          return send(
+            res,
+            failure(409, 'VERSION_CONFLICT', '项目已在别处修改，请先备份当前编辑再刷新'),
+          );
+      }
+      if (bytes.length) await writeStored(file, bytes);
+      else await fs.rm(file, { force: true });
+      if (peer) res.set(STORAGE_REVISION, await revisionOf(file));
+      res.status(204).end();
+    };
+    if (peer || req.params.key === 'frameout-projects-v1') await inProjectTurn(root!, user, commit);
+    else await commit();
   });
   return router;
 }
