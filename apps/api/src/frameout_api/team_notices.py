@@ -7,7 +7,7 @@ from sqlalchemy import ForeignKey, String, delete, func, select, update
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
 from .store import Base, StoreError
-from .team_series import Permission, Series, require_member, visible_links
+from .team_series import require_member, visible_links
 
 
 class Notice(Base):
@@ -74,21 +74,6 @@ def notify(
 
 def forget_team(db: Session, team: str, user: int) -> None:
     db.execute(delete(Notice).where(Notice.team_id == team, Notice.recipient == user))
-    # An old permissions form must not regrant access if the same person later rejoins.
-    db.execute(
-        update(Series)
-        .where(
-            Series.team_id == team,
-            Series.id.in_(select(Permission.series_id).where(Permission.user_id == user)),
-        )
-        .values(revision=Series.revision + 1)
-    )
-    db.execute(
-        delete(Permission).where(
-            Permission.user_id == user,
-            Permission.series_id.in_(select(Series.id).where(Series.team_id == team)),
-        )
-    )
 
 
 class Notices:

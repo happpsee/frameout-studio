@@ -11,13 +11,17 @@ import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Boolean, ForeignKey, String, delete, func, select, update
+from sqlalchemy import ForeignKey, String, delete, func, select, update
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
+from . import team_assignments
 from .invite_mail import EMAIL, MAX_INVITE_DAYS, InviteMail
 from .limits import optional_limit
 from .store import Base, StoreError, User
+from .team_assignments import add_member, clear_assignments
 
+# Preserve the public model import used by the team wallet and library.
+Member = team_assignments.Member
 MAX_MEMBERS = 50
 
 
@@ -29,14 +33,6 @@ class Team(Base):
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
 
 
-class Member(Base):
-    __tablename__ = "team_members"
-    team_id: Mapped[str] = mapped_column(ForeignKey("teams.id"), primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True, index=True)
-    role: Mapped[str] = mapped_column(String(10), default="member")  # owner | member
-    can_publish: Mapped[bool] = mapped_column(Boolean, default=False)
-
-
 class Allowance(Base):
     __tablename__ = "team_allowances"
     team_id: Mapped[str] = mapped_column(ForeignKey("teams.id"), primary_key=True)
@@ -45,7 +41,7 @@ class Allowance(Base):
 
 
 def lock_team(db: Session, team_id: str) -> None:
-    # Serialize membership and invitation changes, allowance changes and new holds on Postgres and SQLite.
+    # Order permission changes and dependent writes on both PostgreSQL and SQLite.
     db.execute(update(Team).where(Team.id == team_id).values(name=Team.name))
 
 
@@ -260,7 +256,7 @@ class Teams:
                     409, "TEAM_FULL", f"团队人数和有效邀请最多共 {self.member_limit} 人"
                 )
             if not self.mail and user:
-                db.add(Member(team_id=team_id, user_id=user.id))
+                add_member(db, team_id, user.id)
                 if invite:
                     _clear(db, team_id, email)
                 return
@@ -321,7 +317,7 @@ class Teams:
             if not db.get(Member, (team_id, user.id)):
                 if _member_count(db, team_id) >= self.member_limit:
                     raise StoreError(409, "TEAM_FULL", "团队人数已达上限")
-                db.add(Member(team_id=team_id, user_id=user.id))
+                add_member(db, team_id, user.id)
             _clear(db, team_id, user.email)
             return team_id
 
@@ -357,6 +353,7 @@ class Teams:
 
     def set_can_publish(self, team_id: str, user_id: int, member_id: int, allowed: bool) -> None:
         with self.session.begin() as db:
+            lock_team(db, team_id)
             self._owner(db, team_id, user_id)
             member = self._member(db, team_id, member_id)
             if member.role != "owner":
@@ -377,6 +374,7 @@ class Teams:
             from .team_notices import forget_team
 
             forget_team(db, team_id, member_id)
+            clear_assignments(db, team_id, member_id)
             db.delete(member)
 
     def join_invited(self, user: User) -> None:
@@ -395,5 +393,5 @@ class Teams:
             if not db.get(Member, (team_id, user.id)):
                 if _member_count(db, team_id) >= self.member_limit:
                     return
-                db.add(Member(team_id=team_id, user_id=user.id))
+                add_member(db, team_id, user.id)
             _clear(db, team_id, user.email)

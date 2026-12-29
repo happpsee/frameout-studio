@@ -4,34 +4,18 @@ import secrets
 from dataclasses import dataclass
 
 from pydantic import BaseModel, Field
-from sqlalchemy import ForeignKey, String, delete, select, update
+from sqlalchemy import ForeignKey, delete, select, update
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
 from .store import Base, StoreError
-from .teams import NOT_FOUND, OWNER_ONLY, Member
-
-
-class Series(Base):
-    __tablename__ = "team_series"
-    id: Mapped[str] = mapped_column(String(16), primary_key=True)
-    team_id: Mapped[str] = mapped_column(ForeignKey("teams.id"), index=True)
-    title: Mapped[str] = mapped_column(String(80))
-    revision: Mapped[int] = mapped_column(default=1)
+from .team_assignments import Permission, Series
+from .teams import NOT_FOUND, OWNER_ONLY, Member, lock_team
 
 
 class SeriesEpisode(Base):
     __tablename__ = "team_series_episodes"
     episode_id: Mapped[str] = mapped_column(ForeignKey("team_episodes.id"), primary_key=True)
     series_id: Mapped[str] = mapped_column(ForeignKey("team_series.id"), index=True)
-
-
-class Permission(Base):
-    # A row grants view access. Editing and delivery are independent options.
-    __tablename__ = "team_series_permissions"
-    series_id: Mapped[str] = mapped_column(ForeignKey("team_series.id"), primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
-    edit: Mapped[bool]
-    deliver: Mapped[bool]
 
 
 class Grant(BaseModel):
@@ -154,6 +138,7 @@ class SeriesLibrary:
 
     def save(self, team: str, user: int, body: SeriesIn, sid: str | None = None) -> None:
         with self.session.begin() as db:
+            lock_team(db, team)
             if require_member(db, team, user).role != "owner":
                 raise OWNER_ONLY
             if not body.title.strip():
