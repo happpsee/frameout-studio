@@ -1,6 +1,6 @@
-// 配音: a line of text read aloud by a 豆包语音 voice, with the user's own 豆包语音 key. The page
-// sends the key in a header (it is used for this call and never kept); this calls the speech
-// service, gathers the audio it streams back and answers with one MP3.
+// Voice synthesis with a personal key or a server-side account hold.
+import type { Settings } from './config.ts';
+import { voiceBilling, type Line } from './voice-billing.ts';
 import { isVoice3 } from '@frameout/shared';
 import { synthesizeV3 } from './voice-v3.ts';
 import express, { type Router } from 'express';
@@ -99,8 +99,38 @@ export function voiceFailure(status: number, body: string) {
   return failure(502, 'VOICE_FAILED', '豆包语音没能返回完整音频，请先核对用量再决定是否重试');
 }
 
-export function voiceRoutes(fetchImpl: FetchImpl): Router {
+async function synthesize(fetchImpl: FetchImpl, key: string, { text, voice, rate }: Line) {
+  if (isVoice3(voice)) return synthesizeV3(fetchImpl, key, voice, text, rate);
+  const upstream = await fetchImpl(UPSTREAM, {
+    method: 'POST',
+    headers: {
+      'X-Api-Key': key,
+      'X-Api-Resource-Id': RESOURCE,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      user: { uid: 'frameout' },
+      req_params: {
+        text: text.trim(),
+        speaker: voice,
+        audio_params: { format: 'mp3', sample_rate: 24000, speech_rate: rate },
+      },
+    }),
+    redirect: 'error',
+    signal: AbortSignal.timeout(60_000),
+  });
+  const body = await upstream.text();
+  const audio = gatherAudio(jsonObjects(body) as Chunk[]);
+  if (!upstream.ok || typeof audio === 'string') return voiceFailure(upstream.status, body);
+  return audio;
+}
+
+export function voiceRoutes(settings: Settings, fetchImpl: FetchImpl): Router {
   const router = express.Router();
+  const billing = voiceBilling(settings, fetchImpl);
+  router.get('/rate', async (_req, res) => {
+    res.set('Cache-Control', 'no-store').json(await billing.price());
+  });
   router.post(
     '/transcribe',
     express.raw({ type: 'audio/wav', limit: MAX_RECORDING }),
@@ -108,7 +138,8 @@ export function voiceRoutes(fetchImpl: FetchImpl): Router {
   );
   router.post('/', express.json({ limit: '16kb' }), async (req, res) => {
     const key = req.headers[VOICE_KEY_HEADER];
-    if (!validKey(key))
+    const paid = req.body?.account === true;
+    if (!paid && !validKey(key))
       return send(res, failure(401, 'VOICE_KEY_MISSING', '先在 API 设置里填豆包语音的 API Key'));
     const { text, voice, speed } = (req.body ?? {}) as Record<string, unknown>;
     if (typeof text !== 'string' || !text.trim() || text.length > MAX_TEXT)
@@ -118,35 +149,15 @@ export function voiceRoutes(fetchImpl: FetchImpl): Router {
     const rate = Number.isFinite(speed)
       ? Math.max(-50, Math.min(100, Math.round(speed as number)))
       : 0;
+    const line = { text: text.trim(), voice, rate };
     try {
-      if (isVoice3(voice)) {
-        const result = await synthesizeV3(fetchImpl, key, voice, text.trim(), rate);
-        if (!Buffer.isBuffer(result)) return send(res, result);
-        return res.status(200).type('audio/mpeg').send(result);
-      }
-      const upstream = await fetchImpl(UPSTREAM, {
-        method: 'POST',
-        headers: {
-          'X-Api-Key': key,
-          'X-Api-Resource-Id': RESOURCE,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          user: { uid: 'frameout' },
-          req_params: {
-            text: text.trim(),
-            speaker: voice,
-            audio_params: { format: 'mp3', sample_rate: 24000, speech_rate: rate },
-          },
-        }),
-        redirect: 'error',
-        signal: AbortSignal.timeout(60_000),
-      });
-      const body = await upstream.text();
-      const audio = gatherAudio(jsonObjects(body) as Chunk[]);
-      if (!upstream.ok || typeof audio === 'string')
-        return send(res, voiceFailure(upstream.status, body));
-      res.status(200).type('audio/mpeg').send(audio);
+      const result = paid
+        ? await billing.charge(line, req.body.quoted, req.headers.authorization, platformKey =>
+            synthesize(fetchImpl, platformKey, line),
+          )
+        : await synthesize(fetchImpl, key as string, line);
+      if (!Buffer.isBuffer(result)) return send(res, result);
+      res.set('Cache-Control', 'no-store').status(200).type('audio/mpeg').send(result);
     } catch {
       send(res, failure(502, 'VOICE_UNREACHABLE', '连不上豆包语音，请检查网络后重试'));
     }

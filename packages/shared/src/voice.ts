@@ -14,3 +14,10 @@ export function billedCharacters(line: string, speaker: string) {
 export function voiceYuan(line: string, speaker: string) {
   return (billedCharacters(line, speaker) * (isVoice3(speaker) ? 1.5 : 3)) / 10000;
 }
+
+/** Each line is one billable request. Round it up once, to whole fen. */
+export function voiceFen(text: string, speaker: string, markup: number) {
+  return Math.ceil(
+    (billedCharacters(text, speaker) * (isVoice3(speaker) ? 150 : 300) * markup) / 10000,
+  );
+}

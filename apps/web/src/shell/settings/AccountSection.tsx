@@ -276,6 +276,14 @@ export default function AccountSection() {
       )}
       {isDesktop() && <CustomVideoImport onImported={id => setSource('video', `manifest:${id}`)} />}
       {sources.director === 'deepseek' && <ServiceKey service="deepseek" />}
+      {sources.voice === 'account' && (
+        <small>
+          {msg(
+            '配音和试听按句扣费，每句向上取整到分。录音识别仍需自己的豆包语音 Key。',
+            'Voice acting and previews are billed per line, rounded up to the nearest ¥0.01. Transcription still needs your own key.',
+          )}
+        </small>
+      )}
       <small>
         {msg(
           '用帧外账号时，图片和 AI 导演走火山方舟，视频走上面选的服务，都按各家价目表计价、从余额里扣；视频做成才扣钱。精剪暂时只能用自己的火山引擎账号。',

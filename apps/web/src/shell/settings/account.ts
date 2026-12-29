@@ -10,7 +10,7 @@ import { canRememberKeys, rememberedKey, rememberKey } from './secrets';
 import { rememberServerSession, serverSession } from '../../core/project/server-storage';
 import { customKeyValue, customVideos, findCustomVideo } from './custom-videos';
 
-export type Capability = 'image' | 'video' | 'director';
+export type Capability = 'image' | 'video' | 'director' | 'voice';
 /**
  * `wan`: videos only, on the user's 阿里云百炼 key (万相, cheaper than Seedance).
  * `kling`, `minimax`, `vidu`: videos only, on the user's 可灵, MiniMax 海螺 or Vidu key.
@@ -23,12 +23,13 @@ const MANIFEST = 'manifest:';
 /** The sources each capability can be paid from. */
 export const SOURCES: Record<Capability, readonly Source[]> = {
   image: ['own', 'account'],
+  voice: ['own', 'account'],
   video: ['own', 'account', 'wan', 'kling', 'minimax', 'vidu'],
   director: ['own', 'account', 'deepseek'],
 };
 /** DeepSeek's chat model: fast, and the director's work here is text. */
 export const DEEPSEEK_MODEL = 'deepseek-chat';
-export const CAPABILITIES: Capability[] = ['image', 'video', 'director'];
+export const CAPABILITIES: Capability[] = ['image', 'video', 'director', 'voice'];
 /** The sources a capability can use now, with the operator's video services. */
 export const sourcesOf = (capability: Capability): readonly Source[] =>
   capability === 'video'
@@ -40,6 +41,7 @@ export const customVideoOf = (source: Source) =>
 export const capabilityLabel = (capability: Capability) =>
   ({
     image: msg('生成图片', 'Images'),
+    voice: msg('台词配音', 'Voice acting'),
     video: msg('生成视频', 'Videos'),
     director: msg('AI 导演（拆分镜、改写、对话）', 'AI director'),
   })[capability];
@@ -77,7 +79,12 @@ let minimaxKey = '';
 /** The Vidu key for this session, when it is not remembered in the keychain. */
 let viduKey = '';
 let view: AccountView | null = null;
-let sources: Record<Capability, Source> = { image: 'own', video: 'own', director: 'own' };
+let sources: Record<Capability, Source> = {
+  image: 'own',
+  video: 'own',
+  director: 'own',
+  voice: 'own',
+};
 let accountVideo: AccountVideoService = 'ark';
 /** Why the last 企业账号 sign-in did not work, shown by the sign-in form. */
 let problem = '';
@@ -275,6 +282,21 @@ export function setAccountVideo(service: AccountVideoService) {
   changed();
 }
 
+export async function accountSpeech(body: string, signal?: AbortSignal) {
+  if (!token || !usesAccount('voice')) throw new Error(msg('请先登录帧外账号', 'Sign in first'));
+  const request = fetch('/api/voice', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    credentials: 'omit',
+    redirect: 'error',
+    body,
+    signal,
+  });
+  return request.finally(() => {
+    void refreshAccount();
+  });
+}
+
 export const usesAccount = (capability: Capability) => sources[capability] === 'account';
 export const usesDeepseek = () => sources.director === 'deepseek';
 
@@ -406,7 +428,7 @@ export function resetAccountForTests() {
   minimaxKey = '';
   viduKey = '';
   view = null;
-  sources = { image: 'own', video: 'own', director: 'own' };
+  sources = { image: 'own', video: 'own', director: 'own', voice: 'own' };
   accountVideo = 'ark';
   problem = '';
   changed();
