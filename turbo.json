@@ -3,6 +3,7 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
+      "env": ["FRAMEOUT_DESKTOP_CLOUD_URL"],
       "outputs": ["dist/**"]
     },
     "lint": {},
