@@ -285,6 +285,22 @@ class Teams:
             db.delete(invite)
             return team_id
 
+    def preview(self, user: User, token: str) -> tuple[str, datetime]:
+        """Read the current invitation without reserving, consuming or refreshing it."""
+        with self.session() as db:
+            row = db.execute(
+                select(InviteLink, Invite.email, Team.name)
+                .join(Invite, Invite.id == InviteLink.invite_id)
+                .join(Team, Team.id == Invite.team_id)
+                .where(InviteLink.digest == _digest(token))
+            ).one_or_none()
+            if not row or row[0].expired:
+                raise StoreError(404, "INVALID_INVITE", "邀请已失效，请向团队创建者索取新邀请")
+            link, email, name = row
+            if user.email != email:
+                raise StoreError(403, "INVITE_EMAIL", "请用收到邀请的邮箱登录")
+            return name, link.expires_at
+
     def cancel_invite(self, team_id: str, user_id: int, invite_id: int) -> None:
         with self.session.begin() as db:
             self._owner(db, team_id, user_id)
