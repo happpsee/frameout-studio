@@ -50,6 +50,7 @@ test.skipIf(process.platform === 'win32')(
 
 test.skipIf(process.platform === 'win32')(
   'cancels a running recognizer and allows a new job',
+  { timeout: 15_000 },
   async () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'frameout-speech-cancel-test-'));
     onTestFinished(() => fs.rm(dir, { recursive: true, force: true }));
@@ -58,12 +59,22 @@ test.skipIf(process.platform === 'win32')(
     vi.stubEnv('FRAMEOUT_WHISPER_MODEL', model);
     vi.stubEnv('PATH', dir);
     const started = path.join(dir, 'started');
+    const caption = '1\n00:00:00,000 --> 00:00:01,000\nSecond job\n';
     await fs.writeFile(
       path.join(dir, 'whisper-cli'),
       '#!' +
         process.execPath +
         '\n' +
-        `require('node:fs').writeFileSync(${JSON.stringify(started)},'ready'); setInterval(() => {}, 1000);\n`,
+        `const fs = require('node:fs');
+       const started = ${JSON.stringify(started)};
+       if (fs.existsSync(started)) {
+         const output = process.argv[process.argv.indexOf('-of') + 1];
+         fs.writeFileSync(output + '.srt', ${JSON.stringify(caption)});
+       } else {
+         fs.writeFileSync(started, 'ready');
+         setInterval(() => {}, 1000);
+       }
+`,
       { mode: 0o700 },
     );
     const wav = new ArrayBuffer(48);
@@ -72,10 +83,15 @@ test.skipIf(process.platform === 'win32')(
     bytes.set(Buffer.from('WAVE'), 8);
     const service = speechService(dir);
     const job = service.transcribe(wav);
-    await vi.waitFor(async () => expect(await fs.readFile(started, 'utf8')).toBe('ready'));
-    const stopped = expect(job).rejects.toMatchObject({ name: 'AbortError' });
-    service.cancel();
-    await stopped;
-    await expect(service.transcribe(new ArrayBuffer(0))).rejects.toThrow('WAV');
+    // Cold child-process startup can exceed waitFor's one-second default on busy runners.
+    try {
+      await vi.waitFor(async () => expect(await fs.readFile(started, 'utf8')).toBe('ready'), {
+        timeout: 8_000,
+      });
+    } finally {
+      service.cancel();
+      await expect(job).rejects.toMatchObject({ name: 'AbortError' });
+    }
+    await expect(service.transcribe(wav)).resolves.toBe(caption);
   },
 );
