@@ -83,6 +83,7 @@ it('saves a frame-accurate review and keeps earlier versions read-only', async (
   await waitFor(() => expect(container.querySelector('video')).toBeTruthy());
   const player = container.querySelector('video')!;
   fireEvent.loadedMetadata(player);
+  fireEvent.loadedData(player);
   player.currentTime = 1.245;
   fireEvent.change(screen.getByLabelText('提及成员'), { target: { value: '2' } });
   fireEvent.change(screen.getByLabelText('审片意见'), { target: { value: '慢一点' } });
