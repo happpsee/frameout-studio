@@ -178,6 +178,16 @@ it('accepts only blank or positive whole days up to the personal token limit', (
   }
 });
 
+it('accepts only 1 to 20 active personal tokens per user or a blank default', () => {
+  for (const value of ['', ' ', ' 01 ', '8', '20'])
+    expect(configure({ FRAMEOUT_PAT_MAX_PER_USER: value })).not.toThrow();
+  for (const value of ['0', '-1', '+1', '1.1', '1e1', '21', '１', 'private-value']) {
+    const check = configure({ FRAMEOUT_PAT_MAX_PER_USER: value });
+    expect(check).toThrow('FRAMEOUT_PAT_MAX_PER_USER');
+    expect(check).not.toThrow(/private-value/);
+  }
+});
+
 it('checks the account session duration independently of enterprise sign-in', () => {
   for (const value of ['', ' 0480 ', '1', '43200'])
     expect(configure({ FRAMEOUT_SESSION_MINUTES: value })).not.toThrow();

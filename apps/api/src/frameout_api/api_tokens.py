@@ -14,7 +14,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
-from sqlalchemy import ForeignKey, String, select
+from sqlalchemy import ForeignKey, String, func, or_, select
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
 from .store import Base, StoreError, User
@@ -28,13 +28,19 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
-def _max_days() -> int | None:
-    value = os.environ.get("FRAMEOUT_PAT_MAX_DAYS", "").strip()
+def _limit(name: str, maximum: int) -> int | None:
+    value = os.environ.get(name, "").strip()
     if not value:
         return None
-    if not value.isascii() or not value.isdecimal() or not 1 <= int(value) <= MAX_DAYS:
-        raise ValueError(f"FRAMEOUT_PAT_MAX_DAYS 必须是 1 到 {MAX_DAYS} 的整数或留空")
-    return int(value)
+    digits = value.lstrip("0")
+    if (
+        not digits.isascii()
+        or not digits.isdecimal()
+        or len(digits) > len(str(maximum))
+        or int(digits) > maximum
+    ):
+        raise ValueError(f"{name} 必须是 1 到 {maximum} 的整数或留空")
+    return int(digits)
 
 
 class ApiToken(Base):
@@ -59,7 +65,8 @@ def is_api_token(token: str) -> bool:
 class ApiTokens:
     def __init__(self, session: sessionmaker[Session]) -> None:
         self.session = session
-        self.max_days = _max_days()
+        self.max_days = _limit("FRAMEOUT_PAT_MAX_DAYS", MAX_DAYS)
+        self.max_tokens = _limit("FRAMEOUT_PAT_MAX_PER_USER", MAX_TOKENS) or MAX_TOKENS
 
     def create(
         self, user_id: int, name: str, expires_in_days: int | None = None
@@ -71,10 +78,28 @@ class ApiTokens:
             )
         token = PREFIX + secrets.token_urlsafe(32)
         with self.session.begin() as db:
-            count = len(list(db.scalars(select(ApiToken.id).where(ApiToken.user_id == user_id))))
-            if count >= MAX_TOKENS:
-                raise StoreError(409, "TOO_MANY_TOKENS", f"最多 {MAX_TOKENS} 个令牌，先删掉不用的")
+            # Lock before counting, even when there are no token rows yet. SQLite ignores
+            # FOR UPDATE, so reserve the writer before the first read in this transaction.
+            if db.get_bind().dialect.name == "sqlite":
+                db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            else:
+                db.execute(select(User.id).where(User.id == user_id).with_for_update())
             now = _now()
+            count = db.execute(
+                select(func.count(ApiToken.id)).where(
+                    ApiToken.user_id == user_id,
+                    or_(
+                        ApiToken.expires_at.is_(None),
+                        ApiToken.expires_at > now.replace(tzinfo=None),
+                    ),
+                )
+            ).scalar_one()
+            if count >= self.max_tokens:
+                raise StoreError(
+                    409,
+                    "TOO_MANY_TOKENS",
+                    f"每人最多 {self.max_tokens} 个有效 API 令牌，请先删除不用的令牌或等待到期",
+                )
             row = ApiToken(
                 user_id=user_id,
                 name=name,
