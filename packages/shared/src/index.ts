@@ -71,3 +71,11 @@ export { FLUX_IMAGE, IMAGINEART_IMAGE, imagineArtRoute } from './manifest/image.
 export { ManifestError, parseVideoManifest } from './manifest/custom.ts';
 export { WAN_ASYNC_HEADER, WAN_SUBMIT_PATH } from './wan-video.ts';
 export { relatedProjectFile, STORAGE_REVISION, RELATED_REVISION } from './project-files.ts';
+export {
+  InvalidProjectIndexError,
+  parseProjectIndex,
+  validateProjectIndexEntry,
+  PROJECT_INDEX_NUMBERS,
+  type ProjectIndex,
+  type ProjectIndexEntry,
+} from './project-index.ts';

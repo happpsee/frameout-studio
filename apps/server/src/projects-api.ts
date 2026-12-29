@@ -5,12 +5,13 @@ import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import express, { type Request, type Response, type Router } from 'express';
+import { parseProjectIndex, type ProjectIndex } from '@frameout/shared';
 import { renderProject, type Timeline } from './render/project.ts';
 import type { Renders } from './render/renders.ts';
 import { shownRender } from './render/routes.ts';
 import { RelayError } from './relay.ts';
 import { inProjectTurn } from './project-revisions.ts';
-import { hasStoredFile, readStored, storedFile, writeStored } from './storage.ts';
+import { hasStoredFile, readStored, readStoredIndex, storedFile, writeStored } from './storage.ts';
 
 type Project = { title: string } & Record<string, unknown>;
 /** What the server takes from the web app's project code (src/headless/project-ops.ts). */
@@ -52,15 +53,8 @@ export async function loadProjectOps(): Promise<ProjectOps> {
 }
 
 const INDEX_KEY = 'frameout-projects-v1';
-const ID = /^[a-z0-9]{1,40}$/;
 const MEDIA_ID = /^media-[0-9a-f]{32}$/;
 const MEDIA_LIMIT = '100mb';
-type Entry = { id: string; title: string; updatedAt: number; deletedAt?: number } & Record<
-  string,
-  unknown
->;
-type Index = { version: 1; projects: Entry[] } & Record<string, unknown>;
-
 const notFound = () => new RelayError(404, 'NOT_FOUND', '找不到这个项目');
 const invalid = (message: string) => new RelayError(400, 'INVALID_REQUEST', message);
 
@@ -85,26 +79,26 @@ async function readDocument(file: string): Promise<Record<string, unknown> | und
 /** A person's projects in server storage, read and written one change at a time. */
 function projectFiles(root: string, ops: Promise<ProjectOps>) {
   const inTurn = <T>(user: number, work: () => Promise<T>) => inProjectTurn(root, user, work);
-  const read = (user: number, key: string) => readDocument(storedFile(root, user, key));
-  const write = (user: number, key: string, value: unknown) =>
-    writeStored(storedFile(root, user, key), JSON.stringify(value));
-  const readIndex = async (user: number): Promise<Index> => {
-    const index = await read(user, INDEX_KEY);
-    if (!index) return { version: 1, projects: [] };
-    if (!Array.isArray(index.projects)) throw damaged();
-    const ids = new Set<string>();
-    for (const entry of index.projects) {
-      if (typeof entry?.id !== 'string' || !ID.test(entry.id) || ids.has(entry.id)) throw damaged();
-      ids.add(entry.id);
+  const readIndex = (user: number) => readStoredIndex(storedFile(root, user, INDEX_KEY));
+  // Validate the resulting library before committing either file. Summaries also depend
+  // on legacy project data, while a newly allocated id must remain unique.
+  const write = async (user: number, index: ProjectIndex, id: string, project: Project) => {
+    const list = JSON.stringify(index);
+    try {
+      parseProjectIndex(list);
+    } catch {
+      throw damaged();
     }
-    return index as Index;
+    await writeStored(storedFile(root, user, `frameout-project-${id}`), JSON.stringify(project));
+    await writeStored(storedFile(root, user, INDEX_KEY), list);
   };
   /** The person's project, restored with the studio's rules. */
   const open = async (user: number, id: string) => {
     const index = await readIndex(user);
-    const entry = index.projects.find(item => item.id === id && !item.deletedAt);
-    const raw = ID.test(id) && entry ? await read(user, `frameout-project-${id}`) : null;
-    if (!entry || !raw) throw notFound();
+    const entry = index.projects.find(item => item.id === id && item.deletedAt === undefined);
+    if (!entry) throw notFound();
+    const raw = await readDocument(storedFile(root, user, `frameout-project-${entry.id}`));
+    if (!raw) throw notFound();
     if (!Array.isArray(raw.cards) || !Array.isArray(raw.sequence)) throw damaged();
     const project = (await ops).restoreProject(raw);
     // The page marks media as missing until it has loaded it; here, a file on the server is there.
@@ -121,9 +115,8 @@ function projectFiles(root: string, ops: Promise<ProjectOps>) {
   /** Stores the changed project and what the project list shows of it. */
   const save = async (user: number, opened: Awaited<ReturnType<typeof open>>, project: Project) => {
     const { serializeProject, summarizeProject } = await ops;
-    await write(user, `frameout-project-${opened.entry.id}`, serializeProject(project));
     Object.assign(opened.entry, summarizeProject(project), { updatedAt: Date.now() });
-    await write(user, INDEX_KEY, opened.index);
+    await write(user, opened.index, opened.entry.id, serializeProject(project));
   };
 
   return { inTurn, readIndex, open, save, write };
@@ -151,7 +144,7 @@ export function projectRoutes(
       const { projects } = await readIndex(personOf(res));
       res.json({
         projects: projects
-          .filter(item => !item.deletedAt)
+          .filter(item => item.deletedAt === undefined)
           .map(({ id, title, updatedAt, cardCount, shotCount, durationSeconds }) => ({
             id,
             title,
@@ -175,10 +168,9 @@ export function projectRoutes(
       const id = randomBytes(8).toString('hex');
       await inTurn(user, async () => {
         const index = await readIndex(user);
-        await write(user, `frameout-project-${id}`, serializeProject(project));
         const now = Date.now();
         index.projects.push({ ...summarizeProject(project), id, createdAt: now, updatedAt: now });
-        await write(user, INDEX_KEY, index);
+        await write(user, index, id, serializeProject(project));
       });
       res.status(201).json({ id, title: project.title, version: projectVersion(project) });
     }),
