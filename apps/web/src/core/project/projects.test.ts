@@ -220,3 +220,40 @@ describe('opening a project on desktop', () => {
     expect(text(files.get(projectDataKeys(bad.id).project))).toBe('{damaged');
   });
 });
+
+it('keeps other world projects readable while rejecting invalid UTF-8 on open', async () => {
+  const { worldProjects } = await import('../world/world-projects');
+  const files = new Map([
+    [
+      PROJECTS_INDEX_KEY,
+      bytes(JSON.stringify({ version: 1, projects: [{ id: 'bad' }, { id: 'good' }] })),
+    ],
+    [
+      'frameout-project-good',
+      bytes(JSON.stringify({ ...initialState(), world: { id: 'w1', cast: [] } })),
+    ],
+    ['frameout-project-bad', Uint8Array.of(255).buffer],
+  ]);
+  vi.stubGlobal('frameoutDesktop', {
+    storage: {
+      read: async (key: string) => files.get(key) ?? null,
+      write: vi.fn(),
+    },
+  });
+  await loadDesktopStorage();
+  await expect(worldProjects('w1')).resolves.toMatchObject([{ id: 'good' }]);
+  await expect(prepareProject('bad')).rejects.toThrow();
+});
+
+it('prefers the inline fallback even with an unreadable separate version file', async () => {
+  const keys = projectDataKeys('inline');
+  const state = initialState();
+  localStorage.setItem(
+    keys.project,
+    JSON.stringify({ ...state, checkpoints: [{ id: 'one', name: '草稿', createdAt: 1, state }] }),
+  );
+  localStorage.setItem(keys.checkpoints, '{truncated');
+  await expect(prepareProject('inline')).resolves.toMatchObject({
+    checkpoints: [{ id: 'one', name: '草稿' }],
+  });
+});

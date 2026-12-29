@@ -71,10 +71,15 @@ export function requestExample(id: StudioExample['id']) {
 export function peekExampleRequest(): StudioExample | undefined {
   return requested ? findExample(requested) : undefined;
 }
-/** Returns the pending example once, then clears it. */
-export function takeExampleRequest(): StudioExample | undefined {
-  const id = requested;
+// Opening can fail or be cancelled. Only the intended canvas may import the example on retry.
+const pending = new Map<string, StudioExample['id']>();
+export function bindExampleRequest(projectId: string) {
+  if (requested) pending.set(projectId, requested);
   requested = null;
+}
+export function takeExampleRequest(projectId: string): StudioExample | undefined {
+  const id = pending.get(projectId);
+  pending.delete(projectId);
   return id ? findExample(id) : undefined;
 }
 

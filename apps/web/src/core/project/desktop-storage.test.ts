@@ -52,7 +52,7 @@ describe('desktop data files', () => {
     expect(readStoredValue('frameout-project-a')).toBe('saved-a');
     expect(readStoredValue('frameout-project-b')).toBe('newer-b');
     expect(readStoredValue('frameout-project-none')).toBeNull();
-    const check = (_key: string, value: string) => void JSON.parse(value);
+    const check = (read: typeof readStoredValue) => void JSON.parse(read('frameout-project-bad')!);
     await expect(loadDesktopKeys(['frameout-project-bad'], check)).rejects.toThrow();
     expect(readStoredValue('frameout-project-bad')).toBeNull();
     await flushDesktopStorage();

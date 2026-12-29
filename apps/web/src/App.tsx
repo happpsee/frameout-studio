@@ -1,9 +1,10 @@
 import { JoinInvitation, invitation } from './core/team/JoinInvitation';
-import { useLocale } from './i18n';
+import { msg, useLocale } from './i18n';
+import ProjectLoadFailure from './shell/ProjectLoadFailure';
 import { useEffect, useState } from 'react';
 import { HashRouter, MemoryRouter, Navigate, Route, Routes } from 'react-router';
 import Landing from './shell/landing/Landing';
-import { Lobby, Studio } from './shell/pages';
+import { Lobby, Studio, StudioStatus } from './shell/pages';
 import { useAppCommands } from './core/agent/useAppCommands';
 import { flushDesktopStorage } from './core/project/desktop-storage';
 import { desktopBridge, isDesktop } from './platform';
@@ -39,6 +40,9 @@ function Pages() {
     startsWithIntro,
     kept,
     studioActive,
+    waitingForEditor,
+    failure,
+    dismissFailure,
     phase,
     notice,
     openProject,
@@ -94,15 +98,35 @@ function Pages() {
         <Route path="/studio/:projectId" element={null} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      {view === 'studio' &&
+        !studioActive &&
+        (waitingForEditor ? (
+          <StudioStatus />
+        ) : (
+          <div className="fo-page-status" role="status">
+            {msg('正在读取项目…', 'Opening project…')}
+            <button type="button" onClick={showLobby}>
+              {msg('返回项目列表', 'Back to projects')}
+            </button>
+          </div>
+        ))}
+      {view === 'lobby' && failure && (
+        <ProjectLoadFailure
+          failure={failure}
+          onClose={dismissFailure}
+          onRetry={() => openProject(failure.id)}
+        />
+      )}
       {kept && (
         <Studio
-          key={kept}
-          projectId={kept}
-          reviewShot={review?.project === kept ? review.shot : undefined}
+          key={kept.id}
+          projectId={kept.id}
+          loaded={kept.project}
+          reviewShot={review?.project === kept.id ? review.shot : undefined}
           onCloseReview={() => setReview(undefined)}
           active={studioActive}
           onClose={showLobby}
-          onShowIntro={() => showIntro(kept)}
+          onShowIntro={() => showIntro(kept.id)}
         />
       )}
       <div className="fo-curtain" data-phase={phase} aria-hidden="true">

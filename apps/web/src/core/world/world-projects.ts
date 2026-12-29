@@ -16,7 +16,10 @@ export interface WorldProject {
 
 export async function worldProjects(worldId: string): Promise<WorldProject[]> {
   const projects = listProjects();
-  await loadDesktopKeys(projects.map(project => projectDataKeys(project.id).project));
+  // One unreadable project must not hide the other episodes in this world.
+  await Promise.allSettled(
+    projects.map(project => loadDesktopKeys([projectDataKeys(project.id).project])),
+  );
   return projects.flatMap(project => {
     let saved: { world?: unknown; cards?: unknown } | null;
     try {

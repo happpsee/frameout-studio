@@ -8,6 +8,7 @@ import { DEFAULT_PROJECT_TITLE } from '../../core/project/project';
 interface ExampleImportOptions {
   /** Whether the studio is showing; an example request is picked up when it opens. */
   active: boolean;
+  projectId: string;
   projectRef: { readonly current: ProjectState };
   update: UpdateProject;
   viewportRef: { readonly current: HTMLElement | null };
@@ -27,7 +28,7 @@ export function useExampleImport(options: ExampleImportOptions) {
   const { active } = options;
   useEffect(() => {
     if (!active) return;
-    const example = takeExampleRequest();
+    const example = takeExampleRequest(latest.current.projectId);
     if (!example) return;
     const { projectRef, update, viewportRef, camera, restoreCamera, setPrompt, toast } =
       latest.current;

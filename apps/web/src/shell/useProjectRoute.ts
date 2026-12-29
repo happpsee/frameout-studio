@@ -6,9 +6,11 @@ import {
   readStoredValue,
   writeStoredValue,
 } from '../core/project/desktop-storage';
-import { preloadLobby, preloadStudio } from './pages';
-import { peekExampleRequest } from './misc/examples';
+import { preloadLobby, preloadStudio, useStudioReady } from './pages';
 import { storageBridge } from '../platform';
+import { bindExampleRequest, peekExampleRequest } from './misc/examples';
+import type { ProjectState } from '../types';
+import type { LoadFailure } from './ProjectLoadFailure';
 import {
   createProject,
   findProject,
@@ -27,11 +29,6 @@ const deletedProjectNotice = () =>
   msg(
     '这个项目已删除，可在「已删除项目」里恢复',
     'This project was deleted. You can restore it from Deleted projects.',
-  );
-const unreadableProjectNotice = () =>
-  msg(
-    '项目读取失败，请检查应用数据目录后重试',
-    'Couldn’t read the project. Check the app’s data folder and try again.',
   );
 
 /** The page-change curtain: its blocks and timings are in styles/transition.css. */
@@ -97,11 +94,14 @@ export function useProjectRoute() {
     : pathname === '/intro' || (pathname === '/' && startsWithIntro)
       ? 'intro'
       : 'lobby';
-  const [kept, setKept] = useState<string | null>(null);
+  // Read localStorage only once the editor code is ready. Another tab may edit during download.
+  const waitingForEditor = !useStudioReady() && !storageBridge();
+  const [kept, setKept] = useState<{ id: string; project: ProjectState } | null>(null);
+  const [failure, setFailure] = useState<LoadFailure>();
   const [notice, setNotice] = useNotice();
   const here = useRef({ pathname, view, studioId });
   here.current = { pathname, view, studioId };
-  const opening = useRef(0);
+  const opening = useRef<AbortController | null>(null);
   const returnTo = useRef<string | null>(null);
   const scroll = useRef(0);
   const [phase, setPhase] = useState<CurtainPhase>('idle');
@@ -110,11 +110,15 @@ export function useProjectRoute() {
 
   const go = useCallback(
     (to: string) => {
-      // A desktop project still being read must not open over the page chosen since.
-      opening.current++;
+      setFailure(undefined);
       if (here.current.view === 'intro') scroll.current = window.scrollY;
       if (to === here.current.pathname && target.current === null) return;
       if (to === '/projects') void preloadLobby();
+      // An unfinished open can be cancelled immediately, even if the read never returns.
+      if (opening.current && !opening.current.signal.aborted) {
+        opening.current.abort();
+        return void navigate(to, { replace: true });
+      }
       if (!curtainAllowed()) return void navigate(to);
       // Already covering: the latest destination wins when the curtain has closed.
       const covering = target.current !== null;
@@ -142,21 +146,10 @@ export function useProjectRoute() {
         go('/projects');
         return;
       }
+      bindExampleRequest(id);
       // Load the editor in parallel with project files and the page transition.
       void preloadStudio();
-      if (!storageBridge()) return go(`/studio/${id}`);
-      // The desktop app (or the server) has the project's files read before showing it.
-      const attempt = ++opening.current;
-      prepareProject(id).then(
-        () => {
-          if (attempt === opening.current) go(`/studio/${id}`);
-        },
-        () => {
-          if (attempt !== opening.current) return;
-          setNotice(unreadableProjectNotice());
-          go('/projects');
-        },
-      );
+      go(`/studio/${id}`);
     },
     [go, setNotice],
   );
@@ -181,17 +174,36 @@ export function useProjectRoute() {
     else showLobby();
   }, [openProject, showLobby]);
 
-  // The address names a project (a link, the back button, or `go` above): show it, or say why not.
+  // Every entry point, including old URLs and browser history, must read before autosave mounts.
   useEffect(() => {
     if (!studioId) return;
-    if (openable(studioId)) {
-      markProjectOpened(studioId);
-      setKept(studioId);
-      return;
-    }
-    setNotice(findProject(studioId) ? deletedProjectNotice() : missingProjectNotice());
-    navigate('/projects', { replace: true });
-  }, [studioId, navigate, setNotice]);
+    setFailure(undefined);
+    const unavailable = () => {
+      setNotice(findProject(studioId) ? deletedProjectNotice() : missingProjectNotice());
+      navigate('/projects', { replace: true });
+    };
+    const entry = findProject(studioId);
+    if (!entry || entry.deletedAt !== undefined) return unavailable();
+    if (kept?.id === studioId) return markProjectOpened(studioId);
+    if (waitingForEditor) return void preloadStudio();
+
+    const controller = new AbortController();
+    opening.current = controller;
+    const { signal } = controller;
+    prepareProject(studioId, signal).then(
+      project => {
+        if (signal.aborted) return;
+        if (!openable(studioId)) return unavailable();
+        setKept({ id: studioId, project });
+      },
+      error => {
+        if (signal.aborted) return;
+        setFailure({ id: studioId, title: entry.title, error });
+        navigate('/projects', { replace: true });
+      },
+    );
+    return () => controller.abort();
+  }, [studioId, kept?.id, navigate, setNotice, waitingForEditor]);
 
   // Back on the introduction: return to where the reader was.
   useEffect(() => {
@@ -206,7 +218,9 @@ export function useProjectRoute() {
   useEffect(
     () =>
       subscribeProjects(() =>
-        setKept(id => (id && (openable(id) || here.current.studioId === id) ? id : null)),
+        setKept(item =>
+          item && (openable(item.id) || here.current.studioId === item.id) ? item : null,
+        ),
       ),
     [],
   );
@@ -216,7 +230,10 @@ export function useProjectRoute() {
     startsWithIntro,
     /** The studio to draw, and whether it is the page on screen. */
     kept,
-    studioActive: view === 'studio' && kept === studioId,
+    studioActive: view === 'studio' && kept?.id === studioId,
+    waitingForEditor,
+    failure,
+    dismissFailure: () => setFailure(undefined),
     phase,
     notice,
     openProject,
