@@ -38,4 +38,16 @@ check('web', steps, [
 ]);
 check('server', steps, ['apps/mcp/src/http.ts', 'apps/web/src/headless/project-ops.ts']);
 check('server', ['test', 'typecheck'], ['tools/check-cloud.mts']);
+check(
+  'server',
+  ['test'],
+  [
+    'apps/api/src/frameout_api/main.py',
+    'apps/api/src/frameout_api/wallet.py',
+    'apps/api/scripts/top_up.py',
+    'apps/api/pyproject.toml',
+    'apps/api/uv.lock',
+    'apps/api/.python-version',
+  ],
+);
 check('desktop', steps, ['apps/server/src/cloud-origin.ts']);
