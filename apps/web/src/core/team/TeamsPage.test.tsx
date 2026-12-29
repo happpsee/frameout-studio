@@ -328,3 +328,61 @@ it('does not carry the selected project owner to another login in the same team'
   fireEvent.click(screen.getByRole('button', { name: '创建' }));
   expect(onCreate).toHaveBeenCalledWith(undefined);
 });
+
+it('keeps an unfinished episode when the active cuts tab is clicked again', async () => {
+  const requests = fixture(path => {
+    if (path === '/teams') return list(first);
+    if (path.endsWith('/series') || path.endsWith('/episodes')) return Response.json([]);
+    return detail(first);
+  });
+  await signIn('one');
+  await loadTeams();
+  render(<TeamsPage />);
+  const cuts = await screen.findByRole('button', { name: '分集成片' });
+  fireEvent.click(cuts);
+  await screen.findByText(/团队创建者新建分集后/);
+  fireEvent.click(screen.getByRole('button', { name: '新建分集' }));
+  const title = screen.getByLabelText('分集名称') as HTMLInputElement;
+  fireEvent.change(title, { target: { value: '第一集·草稿' } });
+  const count = requests.mock.calls.length;
+  fireEvent.click(cuts);
+  expect(screen.getByLabelText('分集名称')).toBe(title);
+  expect(title.value).toBe('第一集·草稿');
+  expect(requests).toHaveBeenCalledTimes(count);
+});
+
+it.each([false, true])(
+  'retains series drafts when a member refresh fails (already back in series: %s)',
+  async switchBack => {
+    const slow = pending();
+    let reads = 0;
+    const requests = fixture(path => {
+      if (path === '/teams') return list(first);
+      if (path.endsWith('/series')) return Response.json([]);
+      return ++reads === 3 ? slow.promise : detail(first);
+    });
+    await signIn('one');
+    await loadTeams();
+    render(<TeamsPage />);
+    const access = await screen.findByRole('button', { name: '剧集权限' });
+    fireEvent.click(access);
+    const title = () => screen.findByRole('textbox', { name: '剧名' });
+    fireEvent.change(await title(), { target: { value: '未提交的新剧' } });
+    fireEvent.click(screen.getByRole('button', { name: '成员管理' }));
+    await waitFor(() => expect(reads).toBe(3));
+    if (switchBack) fireEvent.click(access);
+    await act(async () => slow.resolve(unavailable()));
+    if (!switchBack) {
+      expect((await screen.findByRole('alert')).textContent).toContain('团队详情');
+      expect(screen.queryByRole('list', { name: '成员' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: '重试' }));
+      await screen.findByRole('list', { name: '成员' });
+      fireEvent.click(screen.getByRole('button', { name: '剧集权限' }));
+    }
+    expect(((await title()) as HTMLInputElement).value).toBe('未提交的新剧');
+    const writes = requests.mock.calls.filter(
+      ([url, init]) => url.includes('/teams/') && (init.method ?? 'GET') !== 'GET',
+    );
+    expect(writes).toHaveLength(0);
+  },
+);

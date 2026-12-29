@@ -1,85 +1,192 @@
-import { useState } from 'react';
 import { msg } from '../../i18n';
-import { accountCall } from '../../shell/settings/account';
-import type { TeamDetail } from './teams';
+import { changeGrant, type Grant, type Series } from './series-access';
+import { useSeriesDrafts, type SeriesProps } from './useSeriesDrafts';
+import type { TeamMember } from './teams';
+import './SeriesAccess.css';
 
-type Grant = { user_id: number; edit: boolean; deliver: boolean };
-export type Series = {
-  id: string;
-  title: string;
-  revision: number;
-  grants: Grant[];
-  edit: boolean;
-  deliver: boolean;
-};
-const fresh = (): Series => ({
-  id: '',
-  title: '',
-  revision: 0,
-  grants: [],
-  edit: true,
-  deliver: true,
-});
-type Key = 'view' | 'edit' | 'deliver';
-export function changeGrant(rows: Grant[], id: number, key: Key, on: boolean) {
-  const prev = rows.find(row => row.user_id === id) ?? { user_id: id, edit: false, deliver: false };
-  const rest = rows.filter(row => row.user_id !== id);
-  if (key === 'view' && !on) return rest;
-  return [...rest, key === 'view' ? prev : { ...prev, [key]: on }];
+export { changeGrant, type Series } from './series-access';
+
+type Drafts = ReturnType<typeof useSeriesDrafts>;
+
+function access(row?: Grant) {
+  if (!row) return msg('无权限', 'No access');
+  return [
+    msg('能看', 'View'),
+    row.edit && msg('能改', 'Edit'),
+    row.deliver && msg('能交付', 'Deliver'),
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
-type Props = { team: TeamDetail; series: Series[]; onChange: (items: Series[]) => void };
-export default function SeriesAccess({ team, series, onChange }: Props) {
-  const [draft, setDraft] = useState<Series>(series[0] ?? fresh());
-  const [error, setError] = useState('');
-  const [saved, setSaved] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const change = (item: Series) => {
-    setDraft(item);
-    setError('');
-    setSaved(false);
-  };
-  async function save() {
-    setBusy(true);
-    setError('');
-    try {
-      const values = await accountCall<Series[]>(
-        '/teams/' + team.id + '/series' + (draft.id ? '/' + draft.id : ''),
-        {
-          method: draft.id ? 'PATCH' : 'POST',
-          body: JSON.stringify({
-            title: draft.title.trim(),
-            revision: draft.revision,
-            grants: draft.grants,
-          }),
-        },
-      );
-      onChange(values);
-      const updated = values.find(item =>
-        draft.id ? item.id === draft.id : !series.some(prev => prev.id === item.id),
-      );
-      if (updated) setDraft(updated);
-      setSaved(true);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : msg('未能保存权限', 'Could not save access.'));
-    } finally {
-      setBusy(false);
-    }
+function Differences({
+  draft,
+  latest,
+  members,
+}: {
+  draft: Series;
+  latest: Series;
+  members: TeamMember[];
+}) {
+  const users = new Set([...draft.grants, ...latest.grants].map(row => row.user_id));
+  const rows: string[][] = [];
+  if (draft.title !== latest.title) rows.push([msg('剧名', 'Title'), latest.title, draft.title]);
+  for (const id of users) {
+    const remote = access(latest.grants.find(row => row.user_id === id));
+    const local = access(draft.grants.find(row => row.user_id === id));
+    if (remote !== local)
+      rows.push([members.find(person => person.userId === id)?.email ?? '#' + id, remote, local]);
   }
+  if (!rows.length)
+    return (
+      <p>
+        {msg('剧名和权限与服务器一致。', 'The title and permissions already match the server.')}
+      </p>
+    );
+  return (
+    <table>
+      <thead>
+        <tr>
+          <th>{msg('差异', 'Changes')}</th>
+          <th>{msg('服务器', 'Server')}</th>
+          <th>{msg('本地草稿', 'Local draft')}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(([who, remote, local]) => (
+          <tr key={who}>
+            <th scope="row">{who}</th>
+            <td>{remote}</td>
+            <td>{local}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function Review({ model, members }: { model: Drafts; members: TeamMember[] }) {
+  const { entry, error, draft, latest, conflict, missing, removeMissing, discard, acknowledge } =
+    model;
+  if (!error && !conflict && !missing.length && !entry?.uncertain) return null;
+  return (
+    <div className="fo-series-review" role="alert">
+      {error && <p>{error}</p>}
+      {entry?.uncertain && (
+        <>
+          <strong>
+            {msg(
+              '未能确认新建结果，请先在列表中核对。',
+              'Creation could not be verified. Check the list first.',
+            )}
+          </strong>
+          <div className="fo-cut-row">
+            <button type="button" onClick={discard}>
+              {msg('清空新建草稿', 'Discard new draft')}
+            </button>
+            <button type="button" onClick={acknowledge}>
+              {msg('确认未创建，恢复编辑', 'Not created. Resume editing')}
+            </button>
+          </div>
+        </>
+      )}
+      {conflict && (
+        <>
+          {latest ? (
+            <>
+              <strong>
+                {msg(
+                  `剧集权限已变更。草稿基于第 ${draft.revision} 版，服务器为第 ${latest.revision} 版。`,
+                  `Series access changed. Your draft uses revision ${draft.revision}. The server is at revision ${latest.revision}.`,
+                )}
+              </strong>
+              <Differences draft={draft} latest={latest} members={members} />
+              <p>
+                {msg(
+                  '使用服务器版本会丢弃这份草稿。保留草稿后需再次保存，届时将替换服务器上的剧名和全部权限。',
+                  'Using the server version discards this draft. Keeping it lets you edit before saving again. Saving replaces the server title and all permissions.',
+                )}
+              </p>
+            </>
+          ) : (
+            <p>
+              {msg(
+                '服务器列表里已找不到这部剧。请刷新或放弃这份草稿。',
+                'This series is no longer listed. Refresh or discard the draft.',
+              )}
+            </p>
+          )}
+          <div className="fo-cut-row">
+            <button type="button" onClick={discard}>
+              {latest
+                ? msg('使用服务器版本', 'Use server version')
+                : msg('放弃草稿', 'Discard draft')}
+            </button>
+            {latest && latest.revision > draft.revision && (
+              <button type="button" onClick={acknowledge}>
+                {msg('保留草稿继续编辑', 'Keep editing my draft')}
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      {!!missing.length && (
+        <>
+          <strong>
+            {msg('这些成员已不在当前授权名单中', 'These members can no longer be granted access')}
+          </strong>
+          <p>
+            {missing
+              .map(
+                row =>
+                  entry?.members.find(person => person.userId === row.user_id)?.email ??
+                  '#' + row.user_id,
+              )
+              .join(', ')}
+          </p>
+          <div className="fo-cut-row">
+            <button type="button" onClick={removeMissing}>
+              {msg('移除失效授权', 'Remove invalid grants')}
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+export default function SeriesAccess(props: SeriesProps) {
+  const { team, series, onReload } = props;
+  const model = useSeriesDrafts(props);
+  const { busy, selected, draft, drafts, change, choose, saved, save, canSave } = model;
   return (
     <fieldset className="fo-cut fo-series" disabled={busy}>
-      <div className="fo-cut-row">
+      <div className="fo-cut-row fo-series-controls">
         <select
           aria-label={msg('选择剧集', 'Select series')}
-          value={draft.id}
-          onChange={event => change(series.find(s => s.id === event.target.value) ?? fresh())}
+          value={selected}
+          onChange={event => choose(event.target.value)}
         >
-          <option value="">{msg('新建剧集', 'Create series')}</option>
+          <option value="">
+            {msg('新建剧集', 'Create series')}
+            {drafts.has('') ? ' *' : ''}
+          </option>
           {series.map(s => (
             <option key={s.id} value={s.id}>
               {s.title}
+              {series.some(t => s.id !== t.id && s.title === t.title) ? ' · ' + s.id : ''}
+              {drafts.has(s.id) ? ' *' : ''}
             </option>
           ))}
+          {[...drafts].map(
+            ([id, entry]) =>
+              id &&
+              !series.some(item => item.id === id) && (
+                <option key={id} value={id}>
+                  {entry.value.title + ' *'}
+                </option>
+              ),
+          )}
         </select>
         <input
           aria-label={msg('剧名', 'Series title')}
@@ -91,21 +198,27 @@ export default function SeriesAccess({ team, series, onChange }: Props) {
         <button
           type="button"
           className="is-primary"
-          disabled={!draft.title.trim()}
+          disabled={!canSave}
           onClick={() => void save()}
         >
-          {msg('保存权限', 'Save access')}
+          {busy ? msg('正在保存…', 'Saving…') : msg('保存权限', 'Save access')}
         </button>
-        {saved && (
-          <span role="status">
-            {msg(
-              '已保存，分集设置中可选择此剧。',
-              'Saved. Choose this series in episode settings.',
-            )}
-          </span>
+        {onReload && (
+          <button type="button" onClick={onReload}>
+            {msg('刷新剧集', 'Refresh series')}
+          </button>
         )}
       </div>
-      {error && <small role="alert">{error}</small>}
+      {saved && <span role="status">{saved}</span>}
+      {!!drafts.size && (
+        <small className="fo-series-unsaved">
+          {msg(
+            '带 * 的剧集有未保存的草稿。离开团队或刷新页面后草稿会丢失。',
+            'Series marked * have unsaved drafts. Leaving this team or reloading the page discards them.',
+          )}
+        </small>
+      )}
+      <Review model={model} members={team.members} />
       <p>
         {msg(
           '权限适用于这部剧的所有分集。能改的成员可以分配镜头、留言和审片。能交付的成员只能交付自己负责的镜头。',

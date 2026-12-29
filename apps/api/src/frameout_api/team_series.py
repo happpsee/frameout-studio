@@ -111,32 +111,32 @@ class SeriesLibrary:
     def listing(self, team: str, user: int) -> list[SeriesOut]:
         with self.session() as db:
             owner = require_member(db, team, user).role == "owner"
-            grants: dict[str, list[Grant]] = {}
-            for grant in db.scalars(select(Permission).join(Series).where(Series.team_id == team)):
-                if owner or grant.user_id == user:
-                    grants.setdefault(grant.series_id, []).append(
-                        Grant.model_validate(grant, from_attributes=True)
-                    )
-            result = []
-            for series in db.scalars(
-                select(Series).where(Series.team_id == team).order_by(Series.title, Series.id)
-            ):
-                rows = grants.get(series.id, [])
-                if not owner and not rows:
-                    continue
-                result.append(
-                    SeriesOut(
+            # One statement keeps each revision and its grants in the same snapshot.
+            query = (
+                select(Series, Permission)
+                .outerjoin(Permission, Permission.series_id == Series.id)
+                .where(Series.team_id == team)
+                .order_by(Series.title, Series.id, Permission.user_id)
+            )
+            if not owner:
+                query = query.where(Permission.user_id == user)
+            result: dict[str, SeriesOut] = {}
+            for series, grant in db.execute(query):
+                if series.id not in result:
+                    result[series.id] = SeriesOut(
                         id=series.id,
                         title=series.title,
                         revision=series.revision,
-                        edit=owner or rows[0].edit,
-                        deliver=owner or rows[0].deliver,
-                        grants=rows if owner else [],
+                        edit=owner or grant.edit,
+                        deliver=owner or grant.deliver,
                     )
-                )
-            return result
+                if owner and grant is not None:
+                    result[series.id].grants.append(
+                        Grant.model_validate(grant, from_attributes=True)
+                    )
+            return list(result.values())
 
-    def save(self, team: str, user: int, body: SeriesIn, sid: str | None = None) -> None:
+    def save(self, team: str, user: int, body: SeriesIn, sid: str | None = None) -> str:
         with self.session.begin() as db:
             lock_team(db, team)
             if require_member(db, team, user).role != "owner":
@@ -168,3 +168,4 @@ class SeriesLibrary:
                     raise StoreError(409, "SERIES_CHANGED", "剧集权限已改变，请刷新后再试")
                 db.execute(delete(Permission).where(Permission.series_id == sid))
             db.add_all(Permission(series_id=sid, **grant.model_dump()) for grant in body.grants)
+            return sid
