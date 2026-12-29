@@ -12,6 +12,7 @@ import { whoIs } from './people.ts';
 import { failure, send, type FetchImpl, RelayError } from './relay.ts';
 
 export const STORAGE_PATH = '/api/storage';
+const INDEX = 'frameout-projects-v1';
 const KEY = /^[\w.:-]{1,160}$/;
 // A little over the page's largest media file (100 MB).
 const LIMIT = '110mb';
@@ -57,6 +58,20 @@ export async function writeStored(file: string, bytes: Buffer | string) {
   }
 }
 
+// A stale tab may have an unchanged canvas even though another tab moved its entry
+// to the trash. Never acknowledge an edit to a project scheduled for automatic removal.
+async function inTrash(file: string, key: string): Promise<boolean> {
+  const id = /^frameout-(?:project|checkpoints)-([a-z0-9]+)$/.exec(key)?.[1];
+  if (!id) return false;
+  const data = await readStored(file);
+  if (!data) return false;
+  const index = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data));
+  if (index?.version !== 1 || !Array.isArray(index.projects)) throw unavailable();
+  return index.projects.some(
+    (entry: { id: string; deletedAt?: number }) => entry.id === id && entry.deletedAt !== undefined,
+  );
+}
+
 export function storageRoutes(settings: Settings, fetchImpl: FetchImpl): Router {
   const router = express.Router();
   const root = settings.storageDirectory;
@@ -78,7 +93,7 @@ export function storageRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
     next();
   });
   router.get('/:key', async (req, res) => {
-    if (relatedProjectFile(req.params.key)) {
+    if (req.params.key === INDEX || relatedProjectFile(req.params.key)) {
       // A replacement after this stat may cause a conservative conflict, never approval of stale data.
       const revision = await revisionOf(res.locals.file as string).catch(() => null);
       if (!revision) return send(res, failure(503, 'STORAGE_UNAVAILABLE', '项目存储暂时不可用'));
@@ -108,10 +123,19 @@ export function storageRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
     const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
     const user = res.locals.user as number;
     const peer = relatedProjectFile(req.params.key);
+    const index = req.params.key === INDEX;
     const commit = async () => {
+      const expected = req.get(STORAGE_REVISION);
+      if (index && expected !== undefined && expected !== (await revisionOf(file)))
+        return send(res, failure(409, 'VERSION_CONFLICT', '项目列表已更新'));
       if (peer) {
-        const expected = req.get(STORAGE_REVISION);
         const other = req.get(RELATED_REVISION);
+        if (
+          expected !== undefined &&
+          bytes.length &&
+          (await inTrash(storedFile(root!, user, INDEX), req.params.key))
+        )
+          return send(res, failure(409, 'VERSION_CONFLICT', '项目已移入回收站，请先备份当前编辑'));
         // A local-to-server copy may have stored the files but lost the response or failed
         // to add the index entry. A repeated create with identical bytes is a safe no-op.
         const current = await revisionOf(file);
@@ -135,10 +159,10 @@ export function storageRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
       }
       if (bytes.length) await writeStored(file, bytes);
       else await fs.rm(file, { force: true });
-      if (peer) res.set(STORAGE_REVISION, await revisionOf(file));
+      if (peer || index) res.set(STORAGE_REVISION, await revisionOf(file));
       res.status(204).end();
     };
-    if (peer || req.params.key === 'frameout-projects-v1') await inProjectTurn(root!, user, commit);
+    if (peer || index) await inProjectTurn(root!, user, commit);
     else await commit();
   });
   return router;

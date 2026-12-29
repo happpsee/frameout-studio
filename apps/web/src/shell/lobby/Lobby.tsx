@@ -1,3 +1,4 @@
+import IndexFailure from '../../core/project/IndexFailure';
 import { msg } from '../../i18n';
 import { useCallback, useEffect, useState } from 'react';
 import { studioExamples, type StudioExample, requestExample } from '../misc/examples';
@@ -105,6 +106,7 @@ export default function Lobby({ onOpenProject, onShowIntro, onOpenReview }: Lobb
         section={section}
         onSection={setSection}
       />
+      <IndexFailure />
       {section === 'teams' ? (
         <TeamsPage />
       ) : section === 'worlds' ? (

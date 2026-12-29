@@ -33,7 +33,16 @@ const desktopValues = new Map<string, string>();
 const loadedKeys = new Set<string>();
 const pendingWrites = new Map<string, Promise<void>>();
 export class ProjectConflict extends Error {}
+export class UnconfirmedIndexSave extends Error {}
 const failedProjectWrites = new Map<string, 'conflict' | 'failed'>();
+const indexListeners = new Set<() => void>();
+export function subscribeIndexFailure(listener: () => void) {
+  indexListeners.add(listener);
+  return () => {
+    indexListeners.delete(listener);
+  };
+}
+export const indexFailure = () => failedProjectWrites.get(PROJECTS_INDEX_KEY);
 export const hasFailedProjectWrites = () => failedProjectWrites.size > 0;
 
 /** A reopened project can come from the in-memory cache before its write finished or after it failed. */
@@ -127,9 +136,11 @@ export function writeStoredValue(
   const finish = (failure?: 'failed' | 'conflict') => {
     if (pendingWrites.get(key) !== write) return;
     pendingWrites.delete(key);
-    if (!relatedProjectFile(key) || storageBridge() !== storage) return;
+    const index = key === PROJECTS_INDEX_KEY && Boolean(storage.readForCache);
+    if ((!index && !relatedProjectFile(key)) || storageBridge() !== storage) return;
     if (failure) failedProjectWrites.set(key, failure);
     else failedProjectWrites.delete(key);
+    if (index) indexListeners.forEach(notify => notify());
   };
   void write.then(
     () => finish(),
@@ -155,3 +166,14 @@ export async function flushDesktopStorage(): Promise<void> {
 
 /** Writes not yet stored (desktop disk or server). */
 export const hasPendingWrites = () => pendingWrites.size > 0;
+
+// A different device may already have restored a trash entry. Never remove its canvas or
+// versions when the server refused the index update, or if that update could not be confirmed.
+export function removeAfterIndexSave(keys: readonly string[]) {
+  const purge = () => {
+    for (const key of keys) void removeStoredValue(key)?.catch(() => {});
+  };
+  const saving = pendingWrites.get(PROJECTS_INDEX_KEY);
+  if (saving) void saving.then(purge, () => {});
+  else if (!indexFailure()) purge();
+}

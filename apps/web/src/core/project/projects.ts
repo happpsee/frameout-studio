@@ -7,6 +7,8 @@ import {
   PROJECT_STORAGE_KEY,
   PROJECTS_INDEX_KEY,
   loadDesktopKeys,
+  removeAfterIndexSave,
+  UnconfirmedIndexSave,
   readStoredValue,
   removeStoredValue,
   writeStoredValue,
@@ -317,6 +319,7 @@ export async function saveImportedProject(state: ProjectState): Promise<ProjectS
     try {
       await writeStoredValue(PROJECTS_INDEX_KEY, raw);
     } catch (error) {
+      if (error instanceof UnconfirmedIndexSave) throw error;
       // Desktop writes update the in-memory value before disk I/O. Remove just our entry
       // from the latest list so another concurrently saved project is kept.
       const latest = readIndex().index;
@@ -333,7 +336,8 @@ export async function saveImportedProject(state: ProjectState): Promise<ProjectS
     }
     memoryIndex = null;
   } catch (error) {
-    await Promise.resolve(removeStoredValue(key)).catch(() => {});
+    if (error instanceof UnconfirmedIndexSave) listeners.forEach(listener => listener());
+    else await Promise.resolve(removeStoredValue(key)).catch(() => {});
     throw error;
   }
   listeners.forEach(listener => listener());
@@ -382,19 +386,14 @@ export function purgeDeletedProjects(now = Date.now()): void {
     entry => entry.deletedAt !== undefined && now - entry.deletedAt > DELETED_PROJECT_RETENTION_MS,
   );
   if (!expired.length) return;
-  const keys = expired.map(entry =>
-    entry.storage === 'legacy' ? null : projectDataKeys(entry.id),
+  const keys = expired.flatMap(entry =>
+    entry.storage === 'legacy' ? [] : Object.values(projectDataKeys(entry.id)),
   );
   const ids = new Set(expired.map(entry => entry.id));
   changeIndex(index => {
     index.projects = index.projects.filter(entry => !ids.has(entry.id));
   });
-  // The pre-project keys are a backup and are never removed.
-  for (const key of keys) {
-    if (!key) continue;
-    void removeStoredValue(key.project)?.catch(() => {});
-    void removeStoredValue(key.checkpoints)?.catch(() => {});
-  }
+  removeAfterIndexSave(keys);
 }
 
 export function subscribeProjects(listener: () => void): () => void {

@@ -115,3 +115,46 @@ it('rejects a stale browser draft after a personal-token API edit', async () => 
     await close();
   }
 });
+
+it('requires a current revision for conditional list writes, including the first empty library', async () => {
+  const { read, write, close } = await fixture();
+  try {
+    const key = 'frameout-projects-v1';
+    const original = JSON.stringify({ version: 1, projects: [] });
+    expect((await read(key)).headers.get(tag)).toBe('missing');
+    const created = await write(key, original, 'missing');
+    expect(created.status).toBe(204);
+    const before = created.headers.get(tag)!;
+    const pair = await Promise.all(
+      ['a', 'b'].map(id => write(key, JSON.stringify({ version: 1, projects: [{ id }] }), before)),
+    );
+    expect(pair.map(r => r.status).sort()).toEqual([204, 409]);
+    const current = await read(key);
+    const revision = current.headers.get(tag);
+    expect(revision).toBeTruthy();
+    expect(revision).not.toEqual(before);
+    expect((await write(key, original, 'missing')).status).toBe(409);
+    expect((await write(key, '', before)).status).toBe(409);
+    expect(await (await read(key)).text()).toBe(await current.text());
+  } finally {
+    await close();
+  }
+});
+
+it('refuses a stale browser edit when the project was moved to trash in a different window', async () => {
+  const { read, write, close } = await fixture();
+  try {
+    const key = 'frameout-project-old';
+    const idx = 'frameout-projects-v1';
+    await write(idx, JSON.stringify({ version: 1, projects: [{ id: 'old' }] }));
+    const version = (await write(key, 'original')).headers.get(tag)!;
+    await write(idx, JSON.stringify({ version: 1, projects: [{ id: 'old', deletedAt: 123 }] }));
+    expect((await write(key, 'new draft', version)).status).toBe(409);
+    expect((await write('frameout-checkpoints-old', '[]', 'missing', version)).status).toBe(409);
+    expect(await (await read(key)).text()).toBe('original');
+    await write(idx, JSON.stringify({ version: 1, projects: [{ id: 'old' }] }));
+    expect((await write(key, 'restored', version)).status).toBe(204);
+  } finally {
+    await close();
+  }
+});
