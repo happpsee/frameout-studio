@@ -14,6 +14,7 @@ export interface VideoJob {
   progress?: number;
   /** Desktop: the local task engine is polling it, not the page. */
   engine?: boolean;
+  grid?: import('./core/storyboard/pending-grid').PendingGrid;
 }
 export interface Card {
   id: string;

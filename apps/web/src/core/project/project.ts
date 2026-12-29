@@ -1,3 +1,4 @@
+import { readPendingGrid } from '../storyboard/pending-grid';
 import { frameLine, readShotLine } from '../storyboard/input-versions';
 import { editorText as t } from '../editor-text';
 import { restoreDirector } from '../director/session';
@@ -145,7 +146,7 @@ export function serializeWorkspace(project: WorkspaceSnapshot): WorkspaceSnapsho
           config: preferenceOnly(card.job.config),
           error: card.job.error,
           progress: card.job.progress,
-          ...(card.job.engine ? { engine: true } : {}),
+          ...(card.job.engine ? { engine: true, grid: readPendingGrid(card.job.grid) } : {}),
         };
       if (value.job && value.job.status !== 'succeeded') value.src = PENDING_MEDIA;
       return value;
@@ -284,6 +285,7 @@ function restoreWorkspace(input: unknown): WorkspaceSnapshot {
       if (card.job) {
         card.job = {
           ...card.job,
+          grid: card.job.engine ? readPendingGrid(card.job.grid) : undefined,
           prompt: card.job.prompt || card.prompt || '',
           config: preferenceOnly(card.job.config || {}),
         };

@@ -79,7 +79,12 @@ const plan = () =>
   comparisonRows(frames, comparisonModels(config, frames).slice(0, 2), project.cards);
 function harness() {
   const hook = renderHook(() => {
-    const engine = useEngineTasks({ projectId: 'p1', update });
+    const engine = useEngineTasks({
+      projectId: 'p1',
+      update,
+      getProject: () => project,
+      flush: async () => {},
+    });
     return useGeneration({ getProject: () => project, update, toast: vi.fn(), engine });
   });
   act(() => hook.result.current.setConfig(config));

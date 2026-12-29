@@ -168,6 +168,7 @@ function detachJobs(project: ProjectState): void {
       if (!card.job || card.job.status === 'succeeded') continue;
       card.job.id = '';
       delete card.job.engine;
+      delete card.job.grid;
       if (['failed', 'rejected', 'cancelled'].includes(card.job.status)) continue;
       card.job.status = 'failed';
       card.job.error = '原工程中的生成任务未随备份迁移，可手动重新生成';

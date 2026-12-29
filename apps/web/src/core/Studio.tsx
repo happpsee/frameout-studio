@@ -200,7 +200,7 @@ function StudioContent({
     setSettingsNotice(notice);
     setSettingsOpen(true);
   }, []);
-  const engineTasks = useEngineTasks({ projectId, update });
+  const engineTasks = useEngineTasks({ projectId, update, getProject, flush, toast });
   const generation = useGeneration({
     getProject,
     update,

@@ -1,3 +1,4 @@
+import { recoverGridSubmission, releaseMissingGrids } from './grid-queue';
 import { restorePaidJobs } from './restore-paid-jobs';
 import { frameLine } from '../storyboard/input-versions';
 import type { CastEntry } from '../world/cast';
@@ -9,7 +10,8 @@ import { PROVIDERS, isAccountKey } from '@frameout/shared';
 import type { AIConfig, Card, ProjectState, UpdateProject } from '../../types';
 import { isDesktop } from '../../platform';
 import { PENDING_MEDIA, placeholder, preferenceOnly, uid } from '../project/project';
-import { putMedia } from '../project/media-store';
+import { placeEngineResult, type EngineWorkspace } from './place-engine-result';
+import { gridTargets, type PendingGrid } from '../storyboard/pending-grid';
 import { markImageFailed, placeImageCard } from './failed-image';
 import {
   acknowledgeTask,
@@ -17,7 +19,6 @@ import {
   addVideoTask,
   cancelTask,
   isEnded,
-  taskResult,
   watchTasks,
   type EngineTask,
 } from './engine-tasks';
@@ -28,6 +29,7 @@ const WAITING_MEDIA = placeholder('图片生成中');
 export const engineImage = (card?: Card) => card?.label === ENGINE_IMAGE_LABEL;
 
 export interface EngineImageRequest {
+  grid?: PendingGrid;
   /** What the user wrote; becomes the card's name and prompt. */
   text: string;
   /** What is sent: with the shared notes and reference roles. */
@@ -75,47 +77,18 @@ export interface EngineVideoRequest {
 }
 
 /** How a generation ended, for the page that is still waiting on it. */
-export type EngineOutcome = { ok: true } | { ok: false; message: string };
+export type EngineOutcome = { ok: true; message?: string } | { ok: false; message: string };
 
-type Options = {
-  projectId: string;
-  update: UpdateProject;
-};
+type Options = EngineWorkspace & { projectId: string };
 
 const findCard = (draft: ProjectState, id?: string) => draft.cards.find(item => item.id === id);
-
-/** The finished file on its card. Images drop their job; videos keep it, as page generations do. */
-async function placeResult(task: EngineTask, update: UpdateProject) {
-  const blob = await taskResult(task.id);
-  const mediaId = await putMedia(blob);
-  const src = URL.createObjectURL(blob);
-  update(draft => {
-    const card = findCard(draft, task.context?.cardId);
-    if (!card) return;
-    Object.assign(card, {
-      src,
-      mediaId,
-      mimeType: blob.type,
-      generatedAt: new Date().toISOString(),
-    });
-    card.label = task.context?.label ?? (task.kind === 'video' ? 'AI 生成视频' : 'AI 生成图片');
-    if (task.kind !== 'video') {
-      card.kind = 'image';
-      delete card.job;
-    } else if (card.job) {
-      card.kind = 'video';
-      card.duration = card.job.config.duration;
-      card.job = { ...card.job, status: 'succeeded', engine: false, error: '' };
-    }
-  }, false);
-}
 
 /** Why it ended, on its card. A video the engine lost track of can still be queried by its job id. */
 function placeFailure(task: EngineTask, message: string, update: UpdateProject) {
   const cardId = task.context?.cardId;
   update(draft => {
     const card = findCard(draft, cardId);
-    if (!card?.job) return;
+    if (!card?.job || card.job.id !== task.id) return;
     if (task.kind !== 'video') markImageFailed(card, message, { ...card.job.config, key: '' });
     else if (task.status === 'interrupted' && task.providerJobId)
       card.job = {
@@ -159,6 +132,7 @@ function imagePlaceholder(request: EngineImageRequest, cardId: string, taskId: s
       status: 'queued',
       prompt: request.text,
       config: preferenceOnly(config),
+      ...(request.grid && { engine: true, grid: request.grid }),
     },
   };
 }
@@ -203,34 +177,83 @@ const paymentOf = (config: AIConfig) => ({
   teamBilling: isAccountKey(config.key) ? config.teamBilling : undefined,
 });
 
-export function useEngineTasks({ projectId, update }: Options) {
+async function submitImage(
+  options: Options,
+  request: EngineImageRequest,
+  cardId: string,
+  taskId: string,
+  signal: AbortSignal,
+  recover: () => Promise<string | undefined>,
+) {
+  const { config } = request;
+  const { projectId } = options;
+  if (request.grid) {
+    // Persist the local layout and shot revisions before handing off a paid request.
+    await options.flush();
+    if (
+      signal.aborted ||
+      findCard(options.getProject(), cardId)?.job?.id !== taskId ||
+      !gridTargets(request.grid, options.getProject())
+    )
+      throw new Error('Grid submission cancelled');
+  }
+  try {
+    await addImageTask({
+      id: taskId,
+      provider: config.provider,
+      baseUrl: config.baseUrl,
+      model: config.imageModel,
+      request: {
+        prompt: request.prompt,
+        references: request.references,
+        size: config.imageSize,
+      },
+      context: { projectId, cardId, label: request.label },
+      ...paymentOf(config),
+    });
+  } catch (error) {
+    if (!request.grid) throw error;
+    return recover();
+  }
+}
+
+function useTaskEvents(options: Options) {
+  const { projectId } = options;
   const enabled = isDesktop();
-  const waiters = useRef(new Map<string, (outcome: EngineOutcome) => void>());
-  const settling = useRef(new Set<string>());
-  const latestUpdate = useRef(update);
-  latestUpdate.current = update;
+  const waiters = useRef(
+    new Map<string, { resolve: (outcome: EngineOutcome) => void; observed?: boolean }>(),
+  );
+  const receive = useRef<((task: EngineTask) => void) | null>(null);
+  const latest = useRef(options);
+  latest.current = options;
 
   useEffect(() => {
     if (!enabled) return;
+    let live = true;
+    const settling = new Set<string>();
     const settle = async (task: EngineTask) => {
-      const update = latestUpdate.current;
-      if (!task.context?.cardId || settling.current.has(task.id)) return;
-      settling.current.add(task.id);
+      const workspace = latest.current;
+      if (!task.context?.cardId || settling.has(task.id)) return;
+      settling.add(task.id);
       let outcome: EngineOutcome = { ok: true };
       try {
-        if (task.status === 'succeeded') await placeResult(task, update);
-        else {
+        if (task.status === 'succeeded') {
+          const message = await placeEngineResult(task, workspace, () => live);
+          if (message) outcome = { ok: true, message };
+        } else {
           const message =
             task.status === 'cancelled'
               ? '已取消，没有发出请求'
               : (task.error?.message ?? '生成失败');
           outcome = { ok: false, message: displayProviderError(message) };
-          placeFailure(task, message, update);
+          const grid = findCard(workspace.getProject(), task.context.cardId)?.job?.grid;
+          placeFailure(task, message, workspace.update);
+          if (grid) await workspace.flush();
         }
-        await acknowledgeTask(task.id);
+        if (live) await acknowledgeTask(task.id);
       } catch {
         // Left in the engine: the next snapshot (a reconnect or the next launch) tries again.
-        settling.current.delete(task.id);
+        settling.delete(task.id);
         outcome = {
           ok: false,
           message: msg(
@@ -239,27 +262,62 @@ export function useEngineTasks({ projectId, update }: Options) {
           ),
         };
       }
-      waiters.current.get(task.id)?.(outcome);
+      const waiter = waiters.current.get(task.id);
+      if (waiter) waiter.resolve(outcome);
+      else if (live && outcome.ok && outcome.message) workspace.toast?.(outcome.message);
     };
     const seen = (task: EngineTask) => {
       if (task.context?.projectId !== projectId) return;
+      const waiter = waiters.current.get(task.id);
+      if (waiter) waiter.observed = true;
       if (isEnded(task.status)) void settle(task);
-      else if (task.status === 'running' || task.needsKey)
-        updatePendingTask(latestUpdate.current, task);
+      else if (
+        task.status === 'running' ||
+        task.needsKey ||
+        findCard(latest.current.getProject(), task.context.cardId)?.job?.grid
+      )
+        updatePendingTask(latest.current.update, task);
     };
-    return restorePaidJobs(projectId, seen, watchTasks);
+    receive.current = seen;
+    const stop = restorePaidJobs(projectId, seen, listener =>
+      watchTasks(event => {
+        if (!live) return;
+        if (event.type === 'snapshot')
+          releaseMissingGrids(
+            latest.current,
+            event.tasks,
+            id => waiters.current.has(id) || settling.has(id),
+          );
+        listener(event);
+      }),
+    );
+    return () => {
+      live = false;
+      receive.current = null;
+      stop();
+    };
   }, [enabled, projectId]);
 
+  return { enabled, waiters, receive };
+}
+
+export function useEngineTasks(options: Options) {
+  const { projectId, update } = options;
+  const { enabled, waiters, receive } = useTaskEvents(options);
   /** Hands the task to the engine and waits until its result is on the canvas. */
   async function hand(
     taskId: string,
     cardId: string,
-    add: () => Promise<void>,
+    add: () => Promise<void | string>,
     signal: AbortSignal,
   ): Promise<EngineOutcome> {
-    const done = new Promise<EngineOutcome>(resolve => waiters.current.set(taskId, resolve));
+    const done = new Promise<EngineOutcome>(resolve => waiters.current.set(taskId, { resolve }));
     try {
-      await add();
+      const unconfirmed = await add();
+      if (unconfirmed) {
+        waiters.current.delete(taskId);
+        return { ok: false, message: unconfirmed };
+      }
     } catch (error) {
       // Never reached the engine: nothing was sent or charged, so the placeholder can go.
       waiters.current.delete(taskId);
@@ -272,12 +330,13 @@ export function useEngineTasks({ projectId, update }: Options) {
     // A running one finishes anyway, and its result still replaces the placeholder.
     const stop = () => {
       void cancelTask(taskId).catch(() => {});
-      waiters.current.get(taskId)?.({
+      waiters.current.get(taskId)?.resolve({
         ok: false,
         message: msg('已停止本页等待', 'Stopped waiting locally'),
       });
     };
-    signal.addEventListener('abort', stop, { once: true });
+    if (signal.aborted) stop();
+    else signal.addEventListener('abort', stop, { once: true });
     try {
       return await done;
     } finally {
@@ -287,7 +346,6 @@ export function useEngineTasks({ projectId, update }: Options) {
   }
 
   async function run(request: EngineImageRequest, signal: AbortSignal): Promise<EngineOutcome> {
-    const { config } = request;
     const cardId = uid();
     const taskId = uid();
     const card = imagePlaceholder(request, cardId, taskId);
@@ -297,19 +355,15 @@ export function useEngineTasks({ projectId, update }: Options) {
       taskId,
       cardId,
       () =>
-        addImageTask({
-          id: taskId,
-          provider: config.provider,
-          baseUrl: config.baseUrl,
-          model: config.imageModel,
-          request: {
-            prompt: request.prompt,
-            references: request.references,
-            size: config.imageSize,
-          },
-          context: { projectId, cardId, label: request.label },
-          ...paymentOf(config),
-        }),
+        submitImage(options, request, cardId, taskId, signal, () =>
+          recoverGridSubmission(
+            options,
+            cardId,
+            taskId,
+            () => !!waiters.current.get(taskId)?.observed,
+            () => receive.current,
+          ),
+        ),
       signal,
     );
   }
@@ -360,7 +414,8 @@ export function useEngineTasks({ projectId, update }: Options) {
 function updatePendingTask(update: UpdateProject, task: EngineTask) {
   update(draft => {
     const job = findCard(draft, task.context?.cardId)?.job;
-    if (!job) return;
+    if (!job || job.id !== task.id) return;
+    if (job.grid) job.status = task.status;
     if (task.needsKey) {
       job.error =
         task.teamBilling || task.paymentSource === 'account'
@@ -371,7 +426,7 @@ function updatePendingTask(update: UpdateProject, task: EngineTask) {
           : msg('等待提交时的供应商密钥', 'Waiting for the original provider key.');
       return;
     }
-    job.status = 'running';
+    if (!job.grid) job.status = 'running';
     job.error = '';
     if (task.progress !== undefined) job.progress = task.progress;
   }, false);

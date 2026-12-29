@@ -6,6 +6,7 @@ import { freeSpot, STEP_X } from '../canvas/canvas-layout';
 import { formatYuan } from '../generation/pricing';
 import type { useGeneration } from '../generation/useGeneration';
 import { useWorldLibrary } from '../world/useWorldLibrary';
+import { pendingGrid } from './pending-grid';
 import { waitingShots } from './shot-cards';
 import { fillGrid, minSide, planGrid } from './shot-grid';
 import './shot-grid.css';
@@ -34,7 +35,7 @@ export default function ShotGrid({
   const [running, setRunning] = useState(false);
   const submitting = useRef(false);
   const library = useWorldLibrary();
-  const shots = waitingShots(project.cards.filter(card => ids.includes(card.id)));
+  const shots = waitingShots(project.cards).filter(card => ids.includes(card.id));
   if (shots.length < 2 || shots.length !== ids.length) return null;
   const minimum = minSide(shots.length);
   const side = Math.max(minimum, choice);
@@ -61,11 +62,14 @@ export default function ShotGrid({
         mode: 'image',
         prompt: plan.prompt,
         references: plan.references,
+        grid: pendingGrid(shots, side, project),
         position,
         onCard: id => {
           masterId = id;
         },
       });
+      // Desktop settlement owns both the original and its tiles, including after a restart.
+      if (generation.engineOn) return;
       const master = getProject().cards.find(card => card.id === masterId);
       if (!master || master.job || master.kind !== 'image') return;
       await fillGrid(master, shots, side, update);

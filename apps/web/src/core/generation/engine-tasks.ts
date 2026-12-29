@@ -60,6 +60,13 @@ async function call(path: string, body?: unknown): Promise<Response> {
   return response;
 }
 
+export async function listTasks(): Promise<EngineTask[]> {
+  const result = await (await call('')).json();
+  if (!Array.isArray(result?.tasks) || result.tasks.some((task: EngineTask) => !task?.id))
+    throw new Error('Invalid task list');
+  return result.tasks;
+}
+
 export interface ImageTaskInput {
   id: string;
   provider: ProviderId;
