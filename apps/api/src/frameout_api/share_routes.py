@@ -58,10 +58,15 @@ def bounds(value: str, size: int) -> tuple[int, int] | None:
 def share_routes(shares: Shares, signed_in: Callable[..., Any]) -> APIRouter:
     router = APIRouter()
     Me = Annotated[tuple[User, str], Depends(signed_in)]
+    flag = os.getenv("FRAMEOUT_DISABLE_FILM_SHARING", "")
+    if flag not in {"", "0", "1"}:
+        raise ValueError("FRAMEOUT_DISABLE_FILM_SHARING 只能留空或填 0、1")
     public = os.getenv("FRAMEOUT_PUBLIC_URL", "").rstrip("/")
     parsed = urlsplit(public)
-    configured = bool(
-        parsed.scheme in {"https", "http"}
+    enabled = bool(
+        flag != "1"
+        and shares.storage.enabled
+        and parsed.scheme in {"https", "http"}
         and parsed.hostname
         and not parsed.username
         and not parsed.query
@@ -76,24 +81,32 @@ def share_routes(shares: Shares, signed_in: Callable[..., Any]) -> APIRouter:
 
     Owner = Annotated[int, Depends(signed_owner)]
 
+    def viewable(token: str) -> FilmShare:
+        # Check before looking up a title, revealing a file size or opening object storage.
+        if not enabled:
+            raise missing()
+        return shares.shared(token)
+
     def link(item: FilmShare) -> Link:
         return Link(
             id=item.token,
             title=item.title,
             created_at=item.created_at.replace(tzinfo=UTC),
-            url=f"{public}/s/{item.token}" if configured else "",
+            url=f"{public}/s/{item.token}" if enabled else "",
         )
 
     @router.get("/shares")
     def mine(owner: Owner) -> Links:
         return Links(
-            enabled=configured and shares.storage.enabled,
+            enabled=enabled,
             shares=[link(item) for item in shares.mine(owner)],
         )
 
     @router.post("/shares", status_code=201)
     async def create(request: Request, owner: Owner) -> Link:
-        if not configured or not shares.storage.enabled:
+        if not enabled:
+            if flag == "1":
+                raise StoreError(403, "FILM_SHARING_DISABLED", "管理员已暂停成片分享")
             raise StoreError(503, "SHARING_OFF", "请先配置成片分享的公网地址和对象存储")
         length = request.headers.get("content-length", "")
         if not length.isdecimal():
@@ -111,7 +124,7 @@ def share_routes(shares: Shares, signed_in: Callable[..., Any]) -> APIRouter:
     @router.get("/s/{token}", response_class=HTMLResponse)
     def watch(token: str) -> HTMLResponse:
         try:
-            share = shares.shared(token)
+            share = viewable(token)
         except StoreError:
             return HTMLResponse(page(None), status_code=404, headers=PRIVATE)
         return HTMLResponse(page(share), headers=PRIVATE)
@@ -121,7 +134,7 @@ def share_routes(shares: Shares, signed_in: Callable[..., Any]) -> APIRouter:
     def media(
         request: Request, token: str, index: int, range: Annotated[str | None, Header()] = None
     ) -> Response:
-        share = shares.shared(token)
+        share = viewable(token)
         if not 0 <= index < len(share.sizes):
             raise missing()
         size = share.sizes[index]

@@ -209,3 +209,96 @@ def test_invalid_and_clamped_ranges() -> None:
         assert bounds(invalid, 20) is None
     assert bounds("bytes=1-99", 20) == (1, 19)
     assert bounds("bytes=-99", 20) == (0, 19)
+
+
+SHARING_POLICY = "FRAMEOUT_DISABLE_FILM_SHARING"
+
+
+def assert_unavailable(api: TestClient, token: str) -> None:
+    for suffix in ["", "/0", "/1", "/2"]:
+        for method in ["HEAD", "GET"]:
+            for extra in [{}, {"Range": "bytes=1-3"}, {"Range": "bytes=900-"}]:
+                reply = api.request(method, "/s/" + token + suffix, headers={**INTERNAL, **extra})
+                assert reply.status_code == 404
+                assert "accept-ranges" not in reply.headers and "content-range" not in reply.headers
+                assert "Private film" not in reply.text and token not in reply.text
+                assert FILM not in reply.content and JPEG not in reply.content
+
+
+def test_sharing_pause_stops_uploads_and_public_reads_but_allows_owner_revocation(
+    bucket: type[PrivateBucket], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db = f"sqlite:///{tmp_path / 'film.db'}"
+    monkeypatch.setenv(SHARING_POLICY, "")
+    api = TestClient(create_app(db, "internal", tmp_path))
+    owner = register(api, "owner@example.org")
+    other = register(api, "other@example.org")
+    payload = {"title": "Private film"}
+    keep, drop = [
+        api.post("/shares", headers=owner, files=FILES, data=payload).json() for _ in range(2)
+    ]
+    assert len(bucket.objects) == 6
+
+    monkeypatch.setenv(SHARING_POLICY, "1")
+    paused = TestClient(create_app(db, "internal", tmp_path))
+    listing = paused.get("/shares", headers=owner).json()
+    assert listing["enabled"] is False
+    assert sorted(listing["shares"], key=lambda link: link["id"]) == sorted(
+        [{**keep, "url": ""}, {**drop, "url": ""}], key=lambda link: link["id"]
+    )
+    assert paused.get("/shares", headers=other).json() == {"enabled": False, "shares": []}
+    blocked = paused.post("/shares", headers=owner, files=FILES, data=payload)
+    assert blocked.status_code == 403 and blocked.json()["error"]["code"] == "FILM_SHARING_DISABLED"
+    assert paused.post("/shares", headers=INTERNAL).status_code == 401
+    assert_unavailable(paused, keep["id"])
+    assert not bucket.ranges and len(bucket.objects) == 6
+    delete = "/shares/" + drop["id"]
+    assert paused.delete(delete, headers=other).status_code == 404
+    assert paused.delete(delete, headers=owner).status_code == 204
+    assert len(bucket.objects) == 3
+
+    monkeypatch.setenv(SHARING_POLICY, "0")
+    resumed = TestClient(create_app(db, "internal", tmp_path))
+    assert resumed.get("/shares", headers=owner).json() == {"enabled": True, "shares": [keep]}
+    assert_unavailable(resumed, drop["id"])
+    path = "/s/" + keep["id"]
+    assert "Private film" in resumed.get(path, headers=INTERNAL).text
+    assert resumed.head(path + "/0", headers=INTERNAL).status_code == 200
+    seek = resumed.get(path + "/0", headers={**INTERNAL, "Range": "bytes=1-3"})
+    assert seek.status_code == 206 and seek.content == FILM[1:4]
+    assert resumed.get(path + "/2", headers=INTERNAL).content == JPEG
+
+
+@pytest.mark.parametrize("missing", ["FRAMEOUT_S3_BUCKET", "FRAMEOUT_PUBLIC_URL"])
+def test_incomplete_config_does_not_publish_unusable_links_or_prevent_revocation(
+    missing: str, bucket: type[PrivateBucket], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db = f"sqlite:///{tmp_path / 'film.db'}"
+    monkeypatch.delenv(SHARING_POLICY, raising=False)
+    api = TestClient(create_app(db, "internal", tmp_path))
+    owner = register(api, "owner@example.org")
+    link = api.post("/shares", headers=owner, files=FILES, data={"title": "Private film"}).json()
+    with monkeypatch.context() as settings:
+        settings.delenv(missing)
+        incomplete = TestClient(create_app(db, "internal", tmp_path))
+        assert incomplete.get("/shares", headers=owner).json() == {
+            "enabled": False,
+            "shares": [{**link, "url": ""}],
+        }
+        blocked = incomplete.post("/shares", headers=owner)
+        assert blocked.status_code == 503 and blocked.json()["error"]["code"] == "SHARING_OFF"
+        assert_unavailable(incomplete, link["id"])
+        assert incomplete.delete("/shares/" + link["id"], headers=owner).status_code == 204
+        # A missing bucket prevents file cleanup but cannot undo the durable revocation.
+        assert len(bucket.objects) == (3 if missing == "FRAMEOUT_S3_BUCKET" else 0)
+    restored = TestClient(create_app(db, "internal", tmp_path))
+    assert restored.get("/shares", headers=owner).json() == {"enabled": True, "shares": []}
+    assert restored.get("/s/" + link["id"], headers=INTERNAL).status_code == 404
+
+
+@pytest.mark.parametrize("value", ["true", "01", " 1 ", "private-value"])
+def test_bad_sharing_policy_stops_startup(value: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(SHARING_POLICY, value)
+    with pytest.raises(ValueError, match=SHARING_POLICY) as error:
+        create_app("sqlite://", "internal")
+    assert "private-value" not in str(error.value)
