@@ -47,7 +47,7 @@ type Snapshot = Pick<ProjectState, (typeof UNDOABLE)[number]>;
 // Every key is written, absent ones as undefined, so undoing also takes back what an edit added.
 const snapshot = (project: ProjectState): Snapshot =>
   Object.fromEntries(UNDOABLE.map(key => [key, project[key]])) as Snapshot;
-const UNSAVED = Symbol('unsaved');
+type StoredWrite = { value: string; after?: Promise<void>; pending?: Promise<void> };
 function restore(projectId: string): ProjectState {
   const project = restoreSaved(projectDataKeys(projectId));
   // A rename made in the project list while the project was closed is the newer name.
@@ -200,50 +200,53 @@ export function useWorkspace(projectId: string) {
     },
     [update, createCheckpoint],
   );
-  const written = useRef(new Map<string, string>());
-  const savedCheckpoints = useRef<ProjectState['checkpoints'] | typeof UNSAVED>(UNSAVED);
-  const writeChanged = useCallback((key: string, value: string): void | Promise<void> => {
-    if (written.current.get(key) === value) return;
-    const write = writeStoredValue(key, value);
-    written.current.set(key, value);
-    if (write)
-      return write.catch(error => {
-        if (written.current.get(key) === value) written.current.delete(key);
-        throw error;
-      });
-  }, []);
+  const written = useRef(new Map<string, StoredWrite>());
+  const savedCheckpoints = useRef<ProjectState['checkpoints']>(undefined);
+  const writeChanged = useCallback(
+    (key: string, value: string, after?: Promise<void>, fallback?: () => string) => {
+      const previous = written.current.get(key);
+      if (previous?.value === value && (!after || previous.after === after))
+        return previous.pending;
+      const entry: StoredWrite = { value, after };
+      const write = writeStoredValue(key, value, after, fallback);
+      written.current.set(key, entry);
+      if (write)
+        entry.pending = write.then(
+          () => {
+            entry.pending = undefined;
+          },
+          error => {
+            if (written.current.get(key) === entry) written.current.delete(key);
+            throw error;
+          },
+        );
+      return entry.pending;
+    },
+    [],
+  );
   const recordSave = useProjectSync(projectId, projectRef, update);
   const writeProject = useCallback(
     (project: ProjectState, workspace: ProjectState): void | Promise<void> => {
       const checkpoints = project.checkpoints;
-      const writeMain = (withCheckpoints = false) =>
-        writeChanged(
-          keys.project,
-          JSON.stringify(
-            withCheckpoints
-              ? { ...workspace, checkpoints: serializeCheckpoints(checkpoints) }
-              : workspace,
-          ),
-        );
-      if (checkpoints === savedCheckpoints.current) return writeMain();
-      // Write versions first; if that fails, keep them inside the project so they are not lost.
-      let write: void | Promise<void>;
-      try {
-        write = writeChanged(keys.checkpoints, JSON.stringify(serializeCheckpoints(checkpoints)));
-      } catch (error) {
-        writeMain(true);
-        throw error;
-      }
-      savedCheckpoints.current = checkpoints;
-      if (!write) return writeMain();
-      return write.then(
-        () => writeMain(),
-        async error => {
-          if (savedCheckpoints.current === checkpoints) savedCheckpoints.current = UNSAVED;
-          await writeMain(true);
+      const inline = () =>
+        JSON.stringify({ ...workspace, checkpoints: serializeCheckpoints(checkpoints) });
+      const versions = written.current.get(keys.checkpoints);
+      let pending = versions?.pending;
+      if (!versions || checkpoints !== savedCheckpoints.current) {
+        try {
+          pending = writeChanged(
+            keys.checkpoints,
+            JSON.stringify(serializeCheckpoints(checkpoints)),
+          );
+          savedCheckpoints.current = checkpoints;
+        } catch (error) {
+          writeChanged(keys.project, inline());
           throw error;
-        },
-      );
+        }
+      }
+      // Queue the main file immediately so later edits cannot pass it, and reopening sees it.
+      // Until the versions are durable every edit needs the same dependency and its own fallback.
+      return writeChanged(keys.project, JSON.stringify(workspace), pending, pending && inline);
     },
     [writeChanged, keys],
   );

@@ -84,12 +84,14 @@ export function readStoredValue(key: string): string | null {
 
 /**
  * Stores a value. On desktop it is readable at once and written to disk in order; with `after`,
- * the disk write waits for that promise and is skipped if it fails.
+ * the disk write waits for that promise. On failure, write the optional fallback in this
+ * same queue position (never over a newer edit) and still report the error to the caller.
  */
 export function writeStoredValue(
   key: string,
   value: string,
   after?: Promise<unknown>,
+  fallback?: () => string,
 ): void | Promise<void> {
   const storage = storageBridge();
   if (!storage) {
@@ -100,9 +102,18 @@ export function writeStoredValue(
   loadedKeys.add(key);
   const previous = pendingWrites.get(key);
   const ready = (previous ?? Promise.resolve()).catch(() => {});
-  const write = (after ? ready.then(() => after) : ready).then(() =>
-    storage.write(key, new TextEncoder().encode(value).buffer),
-  );
+  const save = (data: string) => storage.write(key, new TextEncoder().encode(data).buffer);
+  // Observe both promises immediately, even if the dependency fails before the previous write ends.
+  const write = (after ? Promise.allSettled([ready, after]) : ready).then(async results => {
+    const dependency = results?.[1];
+    if (dependency?.status !== 'rejected') return save(value);
+    if (fallback) {
+      const inline = fallback();
+      if (pendingWrites.get(key) === write) desktopValues.set(key, inline);
+      await save(inline);
+    }
+    throw dependency.reason;
+  });
   pendingWrites.set(key, write);
   const forget = () => {
     if (pendingWrites.get(key) === write) pendingWrites.delete(key);
