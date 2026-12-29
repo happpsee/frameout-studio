@@ -20,6 +20,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
 from .store import Base, StoreError, User
 from .team_media import MAX_MEDIA_BYTES, TeamPictures
+from .team_notices import notify
 from .teams import NOT_FOUND, Member
 
 HASH = re.compile(r"^[0-9a-f]{64}$")
@@ -149,6 +150,17 @@ class TeamLibrary:
             )
             db.add(version)
             db.flush()
+            if last:
+                users = set(db.scalars(select(Member.user_id).where(Member.team_id == team_id)))
+                notify(
+                    db,
+                    team_id,
+                    user_id,
+                    users,
+                    "asset",
+                    str(content.get("name", "")),
+                    version.number,
+                )
             return self._view(db, version)
 
     def latest(self, team_id: str, user_id: int) -> list[VersionView]:

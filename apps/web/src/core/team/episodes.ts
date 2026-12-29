@@ -7,7 +7,12 @@ import { restoreProject } from '../project/project';
 import { prepareProject, projectDataKeys } from '../project/projects';
 import type { TeamDetail } from './teams';
 
-export type Episode = { id: string; title: string; editor_id: number | null };
+export type Episode = {
+  id: string;
+  title: string;
+  editor_id: number | null;
+  series_id: string | null;
+};
 export type Decision = 'approved' | 'redo';
 export type Opinion = {
   at_ms: number;
@@ -29,7 +34,14 @@ export type Slot = {
   status: 'assigned' | 'submitted' | Decision;
   takes: Take[];
 };
-export type Cut = Episode & { me: number; can_direct: boolean; shots: Slot[] };
+export type Cut = Episode & {
+  me: number;
+  can_direct: boolean;
+  can_comment: boolean;
+  viewers: number[];
+  deliverers: number[];
+  shots: Slot[];
+};
 export type Run = (request: Promise<Cut>, focus?: number) => Promise<boolean>;
 export const teamPath = (team: TeamDetail) => '/teams/' + team.id + '/episodes';
 export const nameOf = (team: TeamDetail, id: number) =>

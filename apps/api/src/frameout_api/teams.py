@@ -251,6 +251,9 @@ class Teams:
             member = self._member(db, team_id, member_id)
             if member.role == "owner":
                 raise StoreError(409, "OWNER_STAYS", "团队创建者不能离开自己的团队")
+            from .team_notices import forget_team
+
+            forget_team(db, team_id, member_id)
             db.delete(member)
 
     def join_invited(self, user: User) -> None:
