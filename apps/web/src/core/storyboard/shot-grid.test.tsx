@@ -1,16 +1,35 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { produce } from 'immer';
 import type { Card, ProjectState, UpdateProject } from '../../types';
 import { defaults } from '../../shell/settings/preferences';
 import { initialState } from '../project/project';
 import { projectCost } from '../generation/pricing';
-import type { useGeneration } from '../generation/useGeneration';
+import { useEngineTasks } from '../generation/useEngineTasks';
+import type { EngineEvent } from '../generation/engine-tasks';
+import { useGeneration } from '../generation/useGeneration';
 import { DRAFT_LABEL } from '../canvas/card-links';
 import { fillGrid, planGrid, minSide } from './shot-grid';
 import { outdatedCards } from './outdated';
 import { frameLine } from './input-versions';
 import ShotGrid from './ShotGrid';
+
+const engine = vi.hoisted(() => ({ listener: (_event: EngineEvent) => {}, add: vi.fn() }));
+vi.mock('../../platform', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../platform')>()),
+  isDesktop: () => true,
+}));
+vi.mock('../generation/engine-tasks', async importOriginal => ({
+  ...(await importOriginal<typeof import('../generation/engine-tasks')>()),
+  giveKey: async () => {},
+  addImageTask: engine.add,
+  taskResult: async () => new Blob(['png'], { type: 'image/png' }),
+  acknowledgeTask: async () => {},
+  watchTasks: (listener: (event: EngineEvent) => void) => {
+    engine.listener = listener;
+    return () => {};
+  },
+}));
 
 const fake = vi.hoisted(() => ({ draw: vi.fn(), put: vi.fn(), discard: vi.fn(), close: vi.fn() }));
 vi.mock('../project/media-store', async importOriginal => ({
@@ -159,4 +178,58 @@ it('does not partially overwrite the storyboard on storage failure or concurrent
   expect(project.cards[2].prompt).toBe('edited');
   expect(project.cards[0].label).toBe(DRAFT_LABEL);
   expect(fake.discard).toHaveBeenCalledTimes(4);
+});
+
+it('waits for the desktop engine task, then splits the completed master exactly once', async () => {
+  URL.createObjectURL = () => 'blob:master';
+  function Studio() {
+    const tasks = useEngineTasks({ projectId: 'p1', update });
+    const generation = useGeneration({
+      getProject: () => project,
+      update,
+      toast: vi.fn(),
+      engine: tasks,
+    });
+    return (
+      <>
+        <button onClick={() => generation.setConfig(config)}>connect</button>
+        <ShotGrid
+          project={project}
+          ids={project.cards.slice(0, 3).map(card => card.id)}
+          getProject={() => project}
+          update={update}
+          busy={generation.active}
+          generation={generation}
+          toast={vi.fn()}
+        />
+      </>
+    );
+  }
+  render(<Studio />);
+  fireEvent.click(screen.getByText('connect'));
+  fireEvent.click(screen.getByText('按宫格一起出'));
+  fireEvent.click(screen.getByText('生成 1 张并切分'));
+  await waitFor(() => expect(engine.add).toHaveBeenCalledOnce());
+  const pending = project.cards[3];
+  expect(pending.job?.status).toBe('queued');
+  expect(fake.draw).not.toHaveBeenCalled();
+  const event: EngineEvent = {
+    type: 'task',
+    task: {
+      id: pending.job!.id,
+      kind: 'image',
+      status: 'succeeded',
+      needsKey: false,
+      context: { projectId: 'p1', cardId: pending.id, label: 'AI 生成图片' },
+    },
+  };
+  await act(async () => {
+    engine.listener(event);
+    engine.listener(event);
+  });
+  await waitFor(() => expect(project.cards[2].mediaId).toBe('tile-3'));
+  expect(project.cards[3].job).toBeUndefined();
+  expect(project.cards[3].mediaId).toBe('tile-0');
+  expect(fake.draw).toHaveBeenCalledTimes(3);
+  expect(engine.add).toHaveBeenCalledOnce();
 });
