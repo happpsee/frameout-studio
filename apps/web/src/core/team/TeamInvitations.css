@@ -1,0 +1,125 @@
+.fo-invitations {
+  min-width: 0;
+  max-width: 820px;
+  padding: 18px;
+  color: var(--fo-text-1);
+  background: var(--fo-panel);
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-l);
+  font-size: var(--fo-t-sm);
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+.fo-invitations header,
+.fo-invitations header > span,
+.fo-invitations form,
+.fo-invitations li,
+.fo-invitation-address small,
+.fo-invitation-actions,
+.fo-invitation-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.fo-invitations header {
+  gap: 6px 14px;
+}
+.fo-invitations h2 {
+  margin: 0;
+  font-size: var(--fo-t-lg);
+}
+.fo-invitations header > span,
+.fo-invitations p,
+.fo-invitation-address small {
+  margin: 0;
+  color: var(--fo-text-5);
+  font-size: var(--fo-t-xs);
+}
+.fo-invitations header strong {
+  padding: 2px 9px;
+  color: var(--fo-text-1);
+  font-weight: 500;
+  background: var(--fo-hover);
+  border-radius: 999px;
+}
+.fo-invitations button:not(.fo-primary-button) {
+  padding: 6px 10px;
+  background: var(--fo-field);
+  color: var(--fo-text-2);
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-m);
+  font-size: var(--fo-t-xs);
+}
+.fo-invitations header > button:not(.fo-primary-button) {
+  margin-left: auto;
+  background: transparent;
+}
+.fo-invitations button:not(.fo-primary-button, :disabled):hover {
+  background: var(--fo-hover);
+  border-color: var(--fo-line-4);
+}
+.fo-invitations form {
+  flex-wrap: nowrap;
+  margin: 14px 0 6px;
+}
+.fo-invitations input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  font: inherit;
+  line-height: 1.4;
+  color: var(--fo-text-1);
+  background: var(--fo-field);
+  border: 1px solid var(--fo-line-2);
+  border-radius: var(--fo-radius-m);
+}
+.fo-invitations p + p,
+.fo-invitations p.fo-invitations-full {
+  margin-top: 6px;
+}
+.fo-invitations p.fo-invitations-full {
+  color: var(--fo-danger);
+}
+.fo-invitations ul {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.fo-invitations li {
+  justify-content: space-between;
+  padding: 12px 0;
+  border-top: 1px solid var(--fo-line);
+}
+.fo-invitations li:last-child {
+  padding-bottom: 0;
+}
+.fo-invitation-address {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fo-invitation-address small {
+  margin-top: 2px;
+  gap: 2px 10px;
+}
+.fo-invitation-address small > span {
+  color: var(--fo-text-3);
+}
+.fo-invitation-address small .is-expired {
+  color: var(--fo-danger);
+}
+.fo-invitation-confirm {
+  font-size: var(--fo-t-xs);
+}
+@media (max-width: 640px) {
+  .fo-invitations {
+    padding: 14px;
+  }
+  .fo-invitations header > span {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .fo-invitation-confirm span {
+    flex-basis: 100%;
+  }
+}

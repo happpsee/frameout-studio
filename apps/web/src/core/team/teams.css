@@ -9,8 +9,8 @@
   line-height: 1.6;
 }
 .fo-team-members {
-  max-width: 720px;
-  margin: 0 0 16px;
+  max-width: 820px;
+  margin: 0;
   padding: 0;
   list-style: none;
   border-top: 1px solid var(--fo-line);
@@ -33,7 +33,6 @@
   font-style: normal;
   color: var(--fo-text-faint);
 }
-.fo-team-members li.is-pending > span:first-child,
 .fo-team-role {
   color: var(--fo-text-faint);
 }
@@ -49,26 +48,17 @@
   color: var(--fo-text-1);
   background: var(--fo-hover);
 }
-.fo-team-invite {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  max-width: 720px;
-}
-.fo-team-invite input {
-  flex: 1;
-  min-width: 220px;
-  padding: 8px 10px;
-  font: inherit;
-  font-size: var(--fo-t-sm);
-  color: var(--fo-text-1);
-  background: var(--fo-field);
-  border: 1px solid var(--fo-line);
-  border-radius: var(--fo-radius-m);
-}
-.fo-team-invite small {
-  flex-basis: 100%;
-  color: var(--fo-text-faint);
+@media (max-width: 580px) {
+  .fo-team-members li {
+    grid-template-columns: auto auto 1fr;
+    gap: 6px 14px;
+  }
+  .fo-team-members li > span:first-child {
+    grid-column: 1 / -1;
+  }
+  .fo-team-members button {
+    justify-self: end;
+  }
 }
 .fo-team-leave {
   display: flex;

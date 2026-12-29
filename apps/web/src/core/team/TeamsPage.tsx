@@ -4,14 +4,14 @@ import { type FormEvent, useEffect, useState, useSyncExternalStore } from 'react
 import { msg } from '../../i18n';
 import TeamWorkspace from './TeamWorkspace';
 import TeamReadStatus from './TeamReadStatus';
+import TeamInvitations from './TeamInvitations';
 import Icon from '../../ui/Icon';
 import { SignIn } from '../../shell/settings/AccountSection';
 import { accountSnapshot, subscribeAccount } from '../../shell/settings/account';
 import {
   allowPublishing,
-  cancelInvite,
   createTeam,
-  inviteToTeam,
+  refreshMembers,
   removeFromTeam,
   subscribeTeams,
   teamDetail,
@@ -98,77 +98,11 @@ function Members({ team, onChange }: { team: TeamDetail; onChange: (team: TeamDe
             )}
           </li>
         ))}
-        {team.invites.map(invite => (
-          <li key={`invite-${invite.id}`} className="is-pending">
-            <span>{invite.email}</span>
-            <span className="fo-team-role">
-              {team.mailInvites
-                ? msg('等待确认', 'Pending confirmation')
-                : msg('等对方注册', 'Not signed up yet')}
-            </span>
-            <span />
-            {team.owner ? (
-              <button
-                type="button"
-                aria-label={msg(`取消邀请 ${invite.email}`, `Cancel invite for ${invite.email}`)}
-                onClick={() => run(cancelInvite(team.id, invite.id))}
-              >
-                {msg('取消', 'Cancel')}
-              </button>
-            ) : (
-              <span />
-            )}
-          </li>
-        ))}
       </ul>
-      {team.owner && <Invite team={team} onInvited={next => run(Promise.resolve(next))} />}
+      {team.owner && <TeamInvitations team={team} onChange={onChange} />}
       <TeamWallet key={team.id} team={team} />
       {error && <small role="alert">{error}</small>}
     </>
-  );
-}
-
-function Invite({ team, onInvited }: { team: TeamDetail; onInvited: (team: TeamDetail) => void }) {
-  const [email, setEmail] = useState('');
-  const [error, setError] = useState('');
-  const [sending, setSending] = useState(false);
-  const ready = !sending && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim());
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (!ready) return;
-    setSending(true);
-    inviteToTeam(team.id, email.trim())
-      .then(
-        next => (setEmail(''), setError(''), onInvited(next)),
-        e => setError(failed(e)),
-      )
-      .finally(() => setSending(false));
-  };
-  return (
-    <form className="fo-team-invite" onSubmit={submit}>
-      <input
-        type="email"
-        value={email}
-        aria-label={msg('邀请成员的邮箱', 'Email to invite')}
-        placeholder={msg('输入邮箱邀请成员', 'Invite by email')}
-        onChange={event => setEmail(event.target.value)}
-      />
-      <button type="submit" className="fo-primary-button" disabled={!ready}>
-        {sending ? msg('处理中…', 'Working…') : msg('邀请', 'Invite')}
-      </button>
-      <small>
-        {team.mailInvites
-          ? msg(
-              '邀请链接将发到这个邮箱，7 天内有效。再次邀请会使原链接失效。',
-              'An invitation will be sent to this email. Links expire in 7 days or when replaced.',
-            )
-          : msg(
-              '已注册帧外账号的邮箱直接加入；还没注册的，用这个邮箱注册后自动加入。',
-              'A registered email joins at once; anyone else joins when they sign up with it.',
-            )}
-      </small>
-      {error && <small role="alert">{error}</small>}
-    </form>
   );
 }
 
@@ -252,7 +186,12 @@ function TeamPanel({ id, onLeft }: { id: string; onLeft: () => void }) {
       />
     );
   return (
-    <TeamWorkspace team={team}>
+    <TeamWorkspace
+      team={team}
+      onReopenMembers={() => {
+        void refreshMembers(id).then(setTeam, () => setTeam(null));
+      }}
+    >
       <Members team={team} onChange={setTeam} />
       <Leave team={team} onLeft={onLeft} />
     </TeamWorkspace>

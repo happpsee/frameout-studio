@@ -11,9 +11,11 @@ from typing import ClassVar
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import inspect
 
 from frameout_api.main import create_app
 from frameout_api.share_routes import bounds
+from frameout_api.store import Store
 
 INTERNAL = {"X-Internal-Token": "internal"}
 FILM = b"0000ftypisom12345678"
@@ -277,12 +279,16 @@ def test_existing_share_migrates_without_expiry(
     with sqlite3.connect(db) as conn:
         conn.execute("ALTER TABLE film_shares DROP COLUMN expires_at")
     monkeypatch.setenv("FRAMEOUT_FILM_SHARE_MAX_DAYS", "1")
+    # Exercise the shared schema upgrade without generating FastAPI routes in parallel.
     with ThreadPoolExecutor(max_workers=2) as workers:
-        started = list(workers.map(lambda _: create_app(url, "internal", tmp_path), range(2)))
-    for app in started:
-        api = TestClient(app)
-        assert api.get("/shares", headers=owner).json()["shares"] == [old]
-        assert api.get("/s/" + old["id"] + "/0", headers=INTERNAL).content == FILM
+        stores = list(workers.map(Store, [url, url]))
+    for store in stores:
+        columns = inspect(store.engine).get_columns("film_shares")
+        assert "expires_at" in {column["name"] for column in columns}
+        store.engine.dispose()
+    api = TestClient(create_app(url, "internal", tmp_path))
+    assert api.get("/shares", headers=owner).json()["shares"] == [old]
+    assert api.get("/s/" + old["id"] + "/0", headers=INTERNAL).content == FILM
 
 
 def test_invalid_and_clamped_ranges() -> None:

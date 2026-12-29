@@ -14,6 +14,7 @@ from sqlalchemy import select
 
 from frameout_api.invite_mail import InviteMail
 from frameout_api.main import create_app
+from frameout_api.store import Store
 from frameout_api.teams import InviteLink
 
 INTERNAL = {"X-Internal-Token": "internal"}
@@ -220,14 +221,20 @@ def test_legacy_invite_keeps_seven_days_on_concurrent_upgrade(
     app.state.store.engine.dispose()
     with sqlite3.connect(db) as conn:
         conn.execute("ALTER TABLE team_invite_links DROP COLUMN lifetime_days")
+        conn.execute("ALTER TABLE team_invites DROP COLUMN nonce")
     monkeypatch.setenv("FRAMEOUT_INVITE_DAYS", "1")
+    # Race the migration itself. Route construction uses process-global Pydantic state.
     with ThreadPoolExecutor(max_workers=2) as workers:
-        started = list(workers.map(lambda _: create_app(url, "internal", tmp_path), range(2)))
-    for service in started:
-        api = TestClient(service)
-        details = api.get(path, headers=owner).json()
-        invite = details["invites"][0]
-        assert team["invite_days"] == 7 and details["invite_days"] == 1
-        assert datetime.fromisoformat(invite["expires_at"]) == created + timedelta(days=7)
-        assert invite["expired"] is False
+        stores = list(workers.map(Store, [url, url]))
+    for store in stores:
+        with store.session() as session:
+            link = session.scalar(select(InviteLink))
+            assert link and link.lifetime_days == 7
+        store.engine.dispose()
+    api = TestClient(create_app(url, "internal", tmp_path))
+    details = api.get(path, headers=owner).json()
+    invite = details["invites"][0]
+    assert team["invite_days"] == 7 and details["invite_days"] == 1
+    assert datetime.fromisoformat(invite["expires_at"]) == created + timedelta(days=7)
+    assert invite["expired"] is False
     assert api.post(ACCEPT, json={"token": sent[0]}, headers=invited).status_code == 200

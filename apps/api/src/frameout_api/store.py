@@ -193,10 +193,11 @@ class Store:
                     db.execute(text("ALTER TABLE api_tokens ADD COLUMN expires_at TIMESTAMP"))
                 if "request_id" not in columns:
                     db.execute(text("ALTER TABLE api_tokens ADD COLUMN request_id VARCHAR(36)"))
-        # Preserve the original lifetime of existing film links and email invitations.
+        # Existing links retain their lifetime. Old local invites use a stable fallback revision.
         for table, column, definition in (
             ("film_shares", "expires_at", "TIMESTAMP"),
             ("team_invite_links", "lifetime_days", "INTEGER NOT NULL DEFAULT 7"),
+            ("team_invites", "nonce", "VARCHAR"),
         ):
             if table not in Base.metadata.tables:
                 continue
