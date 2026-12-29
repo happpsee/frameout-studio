@@ -268,3 +268,25 @@
   margin-top: 12px;
   font-size: var(--fo-t-xs);
 }
+.fo-team-read {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  max-width: 640px;
+  padding: 18px 20px;
+  font-size: var(--fo-t-sm);
+  line-height: 1.6;
+  background: var(--fo-panel);
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-l);
+}
+.fo-team-read [role='alert'] strong {
+  display: block;
+  font-weight: 500;
+  color: var(--fo-text-1);
+}
+.fo-team-read [role='alert'] span {
+  color: var(--fo-text-5);
+}

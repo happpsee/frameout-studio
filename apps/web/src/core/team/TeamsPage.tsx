@@ -3,6 +3,7 @@
 import { type FormEvent, useEffect, useState, useSyncExternalStore } from 'react';
 import { msg } from '../../i18n';
 import TeamWorkspace from './TeamWorkspace';
+import TeamReadStatus from './TeamReadStatus';
 import Icon from '../../ui/Icon';
 import { SignIn } from '../../shell/settings/AccountSection';
 import { accountSnapshot, subscribeAccount } from '../../shell/settings/account';
@@ -14,7 +15,7 @@ import {
   removeFromTeam,
   subscribeTeams,
   teamDetail,
-  teamsSnapshot,
+  teamListSnapshot,
   type TeamDetail,
 } from './teams';
 import '../world/worlds.css';
@@ -88,9 +89,7 @@ function Members({ team, onChange }: { team: TeamDetail; onChange: (team: TeamDe
               <button
                 type="button"
                 aria-label={msg(`移除 ${member.email}`, `Remove ${member.email}`)}
-                onClick={() =>
-                  run(removeFromTeam(team.id, member.userId, false).then(() => teamDetail(team.id)))
-                }
+                onClick={() => run(removeFromTeam(team.id, member.userId, false))}
               >
                 {msg('移除', 'Remove')}
               </button>
@@ -229,23 +228,49 @@ function SignedOut() {
   );
 }
 
-export default function TeamsPage() {
-  const { signedIn } = useSyncExternalStore(subscribeAccount, accountSnapshot);
-  const teams = useSyncExternalStore(subscribeTeams, teamsSnapshot);
-  const [teamId, setTeamId] = useState<string>();
-  const [team, setTeam] = useState<TeamDetail>();
-  const [error, setError] = useState('');
-  const chosen = teams.find(item => item.id === teamId) ?? teams[0];
+// Each visit owns its own member actions, drafts, wallet and detail request. A response
+// from a previous visit cannot update a newly opened team, even on a quick A → B → A.
+function TeamPanel({ id, onLeft }: { id: string; onLeft: () => void }) {
+  const [team, setTeam] = useState<TeamDetail | null>();
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!chosen) return setTeam(undefined);
     let current = true;
-    teamDetail(chosen.id).then(
-      next => current && (setTeam(next), setError('')),
-      e => current && setError(failed(e)),
+    teamDetail(id).then(
+      next => current && setTeam(next),
+      () => current && setTeam(null),
     );
     return () => void (current = false);
-  }, [chosen]);
-  if (!signedIn) return <SignedOut />;
+  }, [id, attempt]);
+  if (!team)
+    return (
+      <TeamReadStatus
+        loading={team === undefined}
+        retryDetail={() => {
+          setTeam(undefined);
+          setAttempt(value => value + 1);
+        }}
+      />
+    );
+  return (
+    <TeamWorkspace team={team}>
+      <Members team={team} onChange={setTeam} />
+      <Leave team={team} onLeft={onLeft} />
+    </TeamWorkspace>
+  );
+}
+
+export default function TeamsPage() {
+  const { signedIn, sessionId } = useSyncExternalStore(subscribeAccount, accountSnapshot);
+  return signedIn ? <SignedInTeams key={sessionId} /> : <SignedOut />;
+}
+
+function SignedInTeams() {
+  const { teams, status } = useSyncExternalStore(subscribeTeams, teamListSnapshot);
+  const [selection, select] = useState<{ id?: string }>({});
+  const chosen = teams.find(item => item.id === selection.id) ?? teams[0];
+  // A late create or leave must not undo a more recent choice in the sidebar.
+  const chooseIfCurrent = (id?: string) =>
+    select(current => (current === selection ? { id } : current));
   return (
     <main className="fo-worlds">
       <aside className="fo-worlds-list" aria-label={msg('团队', 'Teams')}>
@@ -254,15 +279,19 @@ export default function TeamsPage() {
             key={item.id}
             type="button"
             aria-pressed={item.id === chosen?.id}
-            onClick={() => setTeamId(item.id)}
+            onClick={() => select({ id: item.id })}
           >
             <strong>{item.name}</strong>
             <span>{item.owner ? msg('你创建的', 'Yours') : msg('成员', 'Member')}</span>
           </button>
         ))}
-        <NewTeam onCreated={setTeamId} />
+        <NewTeam onCreated={chooseIfCurrent} />
       </aside>
-      {!chosen ? (
+      {status !== 'ready' ? (
+        <section className="fo-worlds-main">
+          <TeamReadStatus loading={status === 'loading'} />
+        </section>
+      ) : !chosen ? (
         <section className="fo-worlds-empty">
           <h1>{msg('建一个团队，和大家共用资产', 'Make a team to share assets')}</h1>
           <p>
@@ -281,13 +310,7 @@ export default function TeamsPage() {
               'Teams share published assets and delivered shots. Projects and canvases stay private. Publishers can add asset versions.',
             )}
           </p>
-          {error && <small role="alert">{error}</small>}
-          {team?.id === chosen.id && (
-            <TeamWorkspace key={team.id} team={team}>
-              <Members team={team} onChange={setTeam} />
-              <Leave team={team} onLeft={() => setTeamId(undefined)} />
-            </TeamWorkspace>
-          )}
+          <TeamPanel key={chosen.id} id={chosen.id} onLeft={() => chooseIfCurrent()} />
         </section>
       )}
     </main>
