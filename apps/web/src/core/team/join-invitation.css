@@ -1,14 +1,17 @@
 .fo-join {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   min-height: 100dvh;
-  padding: 24px;
+  padding: clamp(12px, 4vw, 24px);
   background: var(--fo-canvas, #101010);
 }
 .fo-join .fo-account {
   width: min(100%, 480px);
   padding: clamp(18px, 5vw, 32px);
-  gap: 18px;
+  margin: 0;
+  gap: 16px;
+  overflow-wrap: anywhere;
 }
 .fo-join .fo-join-brand {
   color: var(--fo-lime);
@@ -31,12 +34,43 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .fo-join .fo-account-me {
-  overflow-wrap: anywhere;
+  gap: 8px;
 }
 .fo-join .fo-account button {
   min-height: 40px;
-  cursor: pointer;
+  font-size: 14px;
 }
-.fo-join [role='alert'] {
+.fo-join p[role='alert'] {
   color: var(--fo-danger);
+}
+.fo-join .fo-account button:not(.is-primary) {
+  border: 1px solid var(--fo-line-3);
+}
+.fo-join .fo-account button:not(.is-primary):hover {
+  background: var(--fo-hover);
+}
+.fo-join .fo-account-sign input {
+  min-width: 0;
+}
+.fo-join .fo-account-actions {
+  flex-wrap: wrap;
+}
+.fo-join .fo-account-sign label {
+  color: var(--fo-text-4);
+}
+.fo-join-details {
+  display: grid;
+  gap: 6px;
+  padding: 16px;
+  border-radius: var(--fo-radius-m);
+  background: var(--fo-field);
+  line-height: 1.4;
+}
+.fo-join-details span {
+  color: var(--fo-text-5);
+  font-size: var(--fo-t-sm);
+}
+.fo-join-details strong {
+  font-size: 18px;
+  margin-bottom: 8px;
 }

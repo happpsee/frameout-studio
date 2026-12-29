@@ -25,6 +25,11 @@ class AcceptIn(BaseModel):
     token: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
 
 
+class InvitePreviewOut(BaseModel):
+    name: str
+    expires_at: datetime
+
+
 class PublishIn(BaseModel):
     can_publish: bool
 
@@ -91,6 +96,13 @@ def team_routes(teams: Teams, signed_in: Callable[..., Any]) -> APIRouter:
     @router.post("", status_code=201)
     def create(body: TeamIn, me: Me) -> TeamDetail:
         return detail(teams.view(teams.create(me[0].id, body.name), me[0].id))
+
+    @router.post("/invitations/preview")
+    def preview(body: AcceptIn, me: Me) -> InvitePreviewOut:
+        if is_api_token(me[1]):
+            raise StoreError(403, "NEEDS_SIGN_IN", "请先登录再查看邀请")
+        name, expires_at = teams.preview(me[0], body.token)
+        return InvitePreviewOut(name=name, expires_at=expires_at)
 
     @router.post("/invitations/accept")
     def accept(body: AcceptIn, me: Me) -> TeamDetail:
