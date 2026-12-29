@@ -85,6 +85,7 @@ it('saves the canvas selection, opens the library in another project, then requi
   act(() => workflow.dropTemplate.current?.(template.id, point));
   fireEvent.dragEnd(grip);
   expect(screen.getByText(/预估总价/)).toBeTruthy();
+  expect(screen.getByText('ark · 图片 · 自有密钥')).toBeTruthy();
   expect(workflow.dropTemplate.current).toBeNull();
   await user.click(screen.getByRole('button', { name: '预览模板计划' }));
   expect(prepareTemplate).toHaveBeenLastCalledWith(

@@ -20,7 +20,19 @@ export function quote(
   fromText = false,
 ) {
   // Priced where it will run: the user's key, the 帧外账号, or 万相.
-  const config = sourced(settings, kind);
+  return configuredQuote(sourced(settings, kind), kind, references, fromText);
+}
+
+// The Wan adapter selects the text model whenever no first frame is sent.
+export const requestedVideoModel = (config: Omit<AIConfig, 'key'>, fromText: boolean) =>
+  fromText && config.provider === 'dashscope' ? 'wan2.6-t2v' : config.videoModel;
+
+export function configuredQuote(
+  config: Omit<AIConfig, 'key'>,
+  kind: 'image' | 'video',
+  references: number,
+  fromText: boolean,
+) {
   const preset = PROVIDERS[config.provider];
   return kind === 'image'
     ? imagePrice({
@@ -31,7 +43,7 @@ export function quote(
       })
     : videoPrice({
         provider: config.provider,
-        model: fromText && config.provider === 'dashscope' ? 'wan2.6-t2v' : config.videoModel,
+        model: requestedVideoModel(config, fromText),
         resolution: config.resolution,
         seconds: Number(config.duration || preset?.videoDurations[0] || 5),
       });

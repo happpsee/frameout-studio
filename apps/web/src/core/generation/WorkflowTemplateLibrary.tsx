@@ -1,4 +1,5 @@
 import { msg } from '../../i18n';
+import TemplatePayment from './TemplatePayment';
 import { TEMPLATE_TYPE, type TemplateOrigin } from './template-drop';
 import { useState } from 'react';
 import type { Card, ProjectState, Workflow, WorkflowStep } from '../../types';
@@ -275,6 +276,7 @@ export default function WorkflowTemplateLibrary({
               />
             </label>
           ))}
+          <TemplatePayment steps={template.steps} />
           <strong>
             {msg('预估总价', 'Estimated total')} ·{' '}
             {templatePrice(template.steps.map(step => ({ ...step, status: 'queued' })))}

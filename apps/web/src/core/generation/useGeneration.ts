@@ -69,6 +69,8 @@ type GenerationRequest = {
   prompt: string;
   mode: GenerationMode;
   config?: AIConfig;
+  /** Template settings have already been checked against the approved provider and payer. */
+  template?: boolean;
   position?: { x: number; y: number };
   /** The card being regenerated: place the new take beside it and keep their history together. */
   near?: Card;
@@ -346,7 +348,13 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       reader.readAsDataURL(blob);
     });
   }
-  async function poll(id: string, client: VideoClient, task: ActiveTask, first?: VideoResult) {
+  async function poll(
+    id: string,
+    client: VideoClient,
+    task: ActiveTask,
+    key: string,
+    first?: VideoResult,
+  ) {
     const started = Date.now();
     let result = first;
     while (current(task)) {
@@ -384,7 +392,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
         return;
       }
       if (result.status === 'failed') {
-        const message = redact(result.error || '供应商返回生成失败', config.key);
+        const message = redact(result.error || '供应商返回生成失败', key);
         patchJob(id, { status: 'failed', error: message });
         throw new Error(message);
       }
@@ -404,7 +412,10 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
     if (taskRef.current) return;
     const video = Boolean(source) || (request?.mode ?? mode) === 'video';
     // The user's own key, or the 帧外账号, as chosen for images and for videos.
-    const generationConfig = sourced(request?.config ?? config, video ? 'video' : 'image');
+    const generationConfig =
+      request?.template && request.config
+        ? request.config
+        : sourced(request?.config ?? config, video ? 'video' : 'image');
     const text = (request?.prompt ?? prompt).trim();
     if (!text) {
       toast(
@@ -550,9 +561,12 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
         : undefined;
       const referenceImages = [...base, ...cast.cards];
       // A storyboard shot's video goes under its picture; others where asked, or beside the source.
-      const videoSpot = source?.storyboard
-        ? shotVideoSpot(source, getProject().cards)
-        : (request?.position ?? position(request?.near ?? source));
+      const videoSpot =
+        request?.template && request.position
+          ? request.position
+          : source?.storyboard
+            ? shotVideoSpot(source, getProject().cards)
+            : (request?.position ?? position(request?.near ?? source));
       const soundClips = request?.sounds ?? [];
       const images = referenceImages.length
         ? await Promise.all(
@@ -646,7 +660,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       if (mounted.current)
         patchJob(id, { id: result.id, status: current(task) ? result.status : 'paused' });
       if (!current(task)) return;
-      await poll(id, client, task, result);
+      await poll(id, client, task, generationConfig.key, result);
     } catch (error) {
       const message = redact(error instanceof Error ? error.message : error, generationConfig.key);
       if (mounted.current && ownsTask(task) && task.cardId) {
@@ -683,7 +697,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       finish(task);
     }
   }
-  async function resume(card: Card) {
+  async function resume(card: Card, templateConfig?: AIConfig) {
     if (taskRef.current || !card.job) return;
     if (!card.job.id && ['failed', 'rejected'].includes(card.job.status)) {
       toast(
@@ -704,7 +718,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       return;
     }
     // Videos are checked on the key, or the 帧外账号, that videos are made with now.
-    const resumeConfig = sourced(config, 'video');
+    const resumeConfig = templateConfig ?? sourced(config, 'video');
     if (!resumeConfig.key) {
       needSettings(
         msg(
@@ -731,7 +745,12 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
     if (!task) return;
     task.cardId = card.id;
     try {
-      await poll(card.id, createClient({ ...previous, key: resumeConfig.key }), task);
+      await poll(
+        card.id,
+        createClient({ ...previous, key: resumeConfig.key }),
+        task,
+        resumeConfig.key,
+      );
     } catch (error) {
       const message = redact(error instanceof Error ? error.message : error, resumeConfig.key);
       if (mounted.current && ownsTask(task)) {

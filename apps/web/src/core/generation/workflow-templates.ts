@@ -17,7 +17,8 @@ import {
   writeStoredValue,
 } from '../project/desktop-storage';
 import { checkInputRoles, readInput, readyMedia } from './workflow-inputs';
-import { formatYuan, quote } from './pricing';
+import { formatYuan } from './pricing';
+import { templateQuote, templateSettings } from './template-billing';
 
 type Slot = { id: string; name: string; kind: 'image' | 'sound' | 'note' };
 type TemplateStep = Required<
@@ -195,7 +196,7 @@ export function instantiateTemplate(
       mode: step.mode,
       prompt: text,
       status: 'queued',
-      config: preferenceOnly(step.config),
+      config: templateSettings(preferenceOnly(step.config), step),
       textIds,
       inputs: step.inputs.map(input => ({
         ...input,
@@ -295,13 +296,7 @@ export function templatePrice(steps: WorkflowStep[]) {
   let unknown = 0;
   for (const step of steps) {
     if (step.status === 'succeeded' || step.outputCardId) continue;
-    const price =
-      step.config &&
-      quote(
-        { ...step.config, key: '' },
-        step.mode,
-        step.inputs?.filter(input => input.role === 'reference').length,
-      );
+    const price = templateQuote(step);
     if (price == null) unknown++;
     else known += price;
   }
