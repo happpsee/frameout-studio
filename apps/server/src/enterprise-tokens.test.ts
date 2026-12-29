@@ -48,6 +48,8 @@ it('limits enterprise provisioning to cloud routes and checks PATs after revocat
       if (!settings.accountApi) {
         expect(made.status).toBe(404);
         expect((await call('/revoke-all', confirm)).status).toBe(404);
+        for (const suffix of ['/issue-once', '/status', '/revoke-request'])
+          expect((await call(suffix, { subject: 'alice' })).status).toBe(404);
         expect((await call('/revoke', { subject: 'alice', token_id: 1 })).status).toBe(404);
         const unknown = await fetch(base + '/api/account/unsupported', {
           method: 'POST',
@@ -203,6 +205,51 @@ it('checks each request and fails closed without signing out during account outa
       answer = () => new Response(null, { status: 401 });
       expect((await storage()).status).toBe(401);
       expect((await pat()).status).toBe(401);
+    },
+  );
+});
+
+it('relays only exact receipt operations to the account backend with the original UTF-8', async () => {
+  const payload = { subject: 'alice', request_id: 'ed1b09ff-3e4f-43f7-a898-491002753f06' };
+  const seen: string[][] = [];
+  await withAccounts(
+    async (url, init) => {
+      const headers = new Headers(init.headers);
+      seen.push([
+        url,
+        String(init.body),
+        headers.get('authorization') ?? '',
+        headers.get('x-internal-token') ?? '',
+      ]);
+      return Response.json({ state: 'active', expires_at: null });
+    },
+    async base => {
+      for (const suffix of ['/issue-once', '/status', '/revoke-request']) {
+        const url = base + path + suffix;
+        const body = JSON.stringify(
+          suffix === '/issue-once' ? { ...payload, name: '新项目' } : payload,
+          null,
+          2,
+        );
+        const send = (target: string, raw: string) =>
+          fetch(target, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', authorization: 'Bearer operator' },
+            body: raw,
+          });
+        expect((await fetch(url)).status).toBe(404);
+        expect((await send(url + '?subject=other', body)).status).toBe(422);
+        const reply = await send(url, body);
+        expect(reply.status).toBe(200);
+        expect(reply.headers.get('cache-control')).toBe('no-store');
+        expect(seen.pop()).toEqual([
+          accountApi.url + '/enterprise/tokens' + suffix,
+          body,
+          'Bearer operator',
+          'internal',
+        ]);
+      }
+      expect(seen).toHaveLength(0);
     },
   );
 });

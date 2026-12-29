@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import ForeignKey, String, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
 from .store import Base, StoreError, User
@@ -43,11 +44,20 @@ def _limit(name: str, maximum: int) -> int | None:
     return int(digits)
 
 
+class EnterpriseIssue(Base):
+    """Keep a spent request ID even after the credential itself is deleted."""
+
+    __tablename__ = "enterprise_issues"
+    request_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    identity_id: Mapped[int] = mapped_column(ForeignKey("identities.id"))
+
+
 class ApiToken(Base):
     __tablename__ = "api_tokens"
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     name: Mapped[str] = mapped_column(String(60))
+    request_id: Mapped[str | None] = mapped_column(String(36), default=None)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
     used_at: Mapped[datetime | None] = mapped_column(default=None)
@@ -69,7 +79,12 @@ class ApiTokens:
         self.max_tokens = _limit("FRAMEOUT_PAT_MAX_PER_USER", MAX_TOKENS) or MAX_TOKENS
 
     def create(
-        self, user_id: int, name: str, expires_in_days: int | None = None
+        self,
+        user_id: int,
+        name: str,
+        expires_in_days: int | None = None,
+        *,
+        receipt: EnterpriseIssue | None = None,
     ) -> tuple[ApiToken, str]:
         days = self.max_days if expires_in_days is None else expires_in_days
         if days is not None and not 1 <= days <= (self.max_days or MAX_DAYS):
@@ -84,6 +99,16 @@ class ApiTokens:
                 db.connection().exec_driver_sql("BEGIN IMMEDIATE")
             else:
                 db.execute(select(User.id).where(User.id == user_id).with_for_update())
+            if receipt is not None:
+                # The primary key serializes concurrent attempts across instances. Policy errors
+                # and interrupted writes roll back the receipt together with the token.
+                db.add(receipt)
+                try:
+                    db.flush()
+                except IntegrityError:
+                    raise StoreError(
+                        409, "REQUEST_ALREADY_USED", "此请求编号已使用，请核对签发状态"
+                    ) from None
             now = _now()
             count = db.execute(
                 select(func.count(ApiToken.id)).where(
@@ -103,6 +128,7 @@ class ApiTokens:
             row = ApiToken(
                 user_id=user_id,
                 name=name,
+                request_id=receipt.request_id if receipt is not None else None,
                 token_hash=_hash(token),
                 created_at=now,
                 expires_at=now + timedelta(days=days) if days is not None else None,

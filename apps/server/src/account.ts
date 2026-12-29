@@ -50,6 +50,12 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const REVOKE_ALL = '/enterprise/tokens/revoke-all';
+const RECEIPTS = [
+  '/enterprise/tokens/issue-once',
+  '/enterprise/tokens/status',
+  '/enterprise/tokens/revoke-request',
+];
+const strictRoute = (path: string) => path === REVOKE_ALL || RECEIPTS.includes(path);
 /** The browser's account routes, and where each goes on the account backend. */
 const BACKEND: Record<string, { method: string; path: string }> = {
   [`POST ${REVOKE_ALL}`]: { method: 'POST', path: REVOKE_ALL },
@@ -75,6 +81,7 @@ const TEAM_METHODS = new Set(['GET', 'POST', 'PATCH', 'DELETE']);
 const ORDER_PATH = /^\/orders\/(FO\w{1,30})$/;
 const TOKEN_PATH = /^\/tokens\/(\d{1,12})$/;
 function backendRoute(method: string, path: string) {
+  if (method === 'POST' && RECEIPTS.includes(path)) return { method, path };
   if (TEAM_PATH.test(path) && TEAM_METHODS.has(method)) return { method, path };
   if (method === 'DELETE' && /^\/shares\/[\w-]{32}$/.test(path)) return { method, path };
   const order = ORDER_PATH.exec(path);
@@ -108,7 +115,7 @@ export function backend(
       ...(o.authorization ? { authorization: o.authorization } : {}),
       ...(o.body === undefined ? {} : { 'content-type': 'application/json' }),
     },
-    body: path === REVOKE_ALL && typeof o.body === 'string' ? o.body : JSON.stringify(o.body),
+    body: strictRoute(path) && typeof o.body === 'string' ? o.body : JSON.stringify(o.body),
     redirect: 'error',
     signal: AbortSignal.timeout(15_000),
   });
@@ -165,12 +172,16 @@ function mediaRoute(settings: Settings, fetchImpl: FetchImpl): express.RequestHa
 
 // Validate the exact destructive operation here, then pass the original JSON to FastAPI
 // so it can also reject duplicate keys instead of silently taking the last subject.
-function confirmedRevocation(input: unknown) {
+function confirmedTarget(path: string, input: unknown) {
   if (!Buffer.isBuffer(input)) return;
   try {
     const json = new TextDecoder('utf-8', { fatal: true }).decode(input);
     const body = parsed(json);
-    if (!isObject(body) || Object.keys(body).length !== 2 || body.scope !== 'sessions_and_tokens')
+    if (!isObject(body)) return;
+    if (
+      path === REVOKE_ALL &&
+      (Object.keys(body).length !== 2 || body.scope !== 'sessions_and_tokens')
+    )
       return;
     const { subject } = body;
     if (
@@ -193,7 +204,7 @@ export function accountRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
   const media = mediaRoute(settings, fetchImpl);
   router.get('/teams/:team/media/:hash', media);
   router.put('/teams/:team/media/:hash', express.raw({ type: 'image/*', limit: '20mb' }), media);
-  router.post(REVOKE_ALL, express.raw({ type: 'application/json', limit: '8kb' }));
+  router.post([REVOKE_ALL, ...RECEIPTS], express.raw({ type: 'application/json', limit: '8kb' }));
   // A published asset is a little JSON; its pictures go up one by one above.
   router.use(express.json({ limit: '256kb' }));
   router.all('/{*path}', async (req, res) => {
@@ -205,8 +216,10 @@ export function accountRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
     try {
       if (settings.accountApi) {
         let body = hasBody(req.method, req.path) ? req.body : undefined;
-        if (route.path === REVOKE_ALL) {
-          body = confirmedRevocation(body);
+        if (strictRoute(route.path)) {
+          body = confirmedTarget(route.path, body);
+          if ((!body || req.url.includes('?')) && route.path !== REVOKE_ALL)
+            return send(res, failure(422, 'INVALID_REQUEST', '请核对企业身份和请求参数'));
           if (!body || req.url.includes('?'))
             return send(
               res,
