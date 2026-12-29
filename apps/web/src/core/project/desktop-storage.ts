@@ -50,12 +50,15 @@ export function lastStoredWrite(key: string): Promise<void> | 'saved' | 'failed'
   return pendingWrites.get(key) ?? failedProjectWrites.get(key) ?? 'saved';
 }
 
-async function readDesktopValue(key: string) {
+async function readDesktopValue(key: string, signal?: AbortSignal) {
   const storage = storageBridge()!;
   const { bytes, accept } = storage.readForCache
-    ? await storage.readForCache(key)
+    ? await storage.readForCache(key, signal)
     : { bytes: await storage.read(key), accept: undefined };
-  return { key, value: bytes ? new TextDecoder().decode(bytes) : null, accept };
+  const projectFile =
+    key.startsWith('frameout-project-') || key.startsWith('frameout-checkpoints-');
+  const value = bytes ? new TextDecoder('utf-8', { fatal: projectFile }).decode(bytes) : null;
+  return { key, value, accept };
 }
 function remember({ key, value, accept }: Awaited<ReturnType<typeof readDesktopValue>>) {
   accept?.();
@@ -70,30 +73,53 @@ export async function loadDesktopStorage(): Promise<void> {
   desktopValues.clear();
   failedProjectWrites.clear();
   loadedKeys.clear();
-  const values = await Promise.all(settings.map(readDesktopValue));
+  const values = await Promise.all(settings.map(key => readDesktopValue(key)));
   for (const entry of values) remember(entry);
 }
 
-/**
- * Desktop: reads keys that are not in memory yet, so readStoredValue can return them.
- * `check` may throw to refuse a damaged value; nothing is kept in memory then.
- */
-export async function loadDesktopKeys(
+/** Validate the whole pair (including earlier reads by a report) before accepting new revisions. */
+type Read = (key: string) => string | null;
+export function loadDesktopKeys(keys: readonly string[]): Promise<void>;
+export function loadDesktopKeys<T>(
   keys: readonly string[],
-  check?: (key: string, value: string) => void,
-): Promise<void> {
-  if (!storageBridge()) return;
+  check: (read: Read) => T,
+  signal?: AbortSignal,
+): Promise<T>;
+export async function loadDesktopKeys<T>(
+  keys: readonly string[],
+  check?: (read: Read) => T,
+  signal?: AbortSignal,
+): Promise<T | undefined> {
+  signal?.throwIfAborted();
+  if (!storageBridge()) return check?.(readStoredValue);
   const missing = keys.filter(key => !loadedKeys.has(key) && !desktopValues.has(key));
   const values = await Promise.all(
     missing.map(async key => {
       await pendingWrites.get(key)?.catch(() => {});
-      return readDesktopValue(key);
+      signal?.throwIfAborted();
+      return readDesktopValue(key, signal);
     }),
   );
+  signal?.throwIfAborted();
   // A value written while reading is newer than the file.
   const fresh = values.filter(({ key }) => !loadedKeys.has(key));
-  for (const { key, value } of fresh) if (value) check?.(key, value);
+  let result: T | undefined;
+  try {
+    result = check?.(key => {
+      const entry = fresh.find(item => item.key === key);
+      return entry ? entry.value || null : readStoredValue(key);
+    });
+  } catch (error) {
+    // Retry should reread a bad cached file, without losing pending or failed edits.
+    for (const key of keys) {
+      if (lastStoredWrite(key) !== 'saved') continue;
+      loadedKeys.delete(key);
+      desktopValues.delete(key);
+    }
+    throw error;
+  }
   for (const entry of fresh) remember(entry);
+  return result;
 }
 
 export function readStoredValue(key: string): string | null {

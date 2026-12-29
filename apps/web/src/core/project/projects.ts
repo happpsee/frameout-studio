@@ -1,6 +1,6 @@
 import type { ProjectWorld } from '../world/cast';
 import { cleanTeam, type Team } from '../team/teams';
-import { editorText as t } from '../editor-text';
+import { readProject } from './read-project';
 import type { Note, ProjectState } from '../../types';
 import {
   CHECKPOINTS_STORAGE_KEY,
@@ -13,7 +13,6 @@ import {
   removeStoredValue,
   writeStoredValue,
 } from './desktop-storage';
-import { storageBridge } from '../../platform';
 import {
   DEFAULT_PROJECT_TITLE,
   initialState,
@@ -408,21 +407,10 @@ export function subscribeProjects(listener: () => void): () => void {
   };
 }
 
-/** Desktop or server storage: loads the project's files so the studio can read them synchronously. */
-export async function prepareProject(id: string): Promise<void> {
-  if (!storageBridge()) return;
+/** Read and validate the complete project before mounting an editor with autosave. */
+export async function prepareProject(id: string, signal?: AbortSignal): Promise<ProjectState> {
   const keys = projectDataKeys(id);
-  await loadDesktopKeys([keys.project, keys.checkpoints], (key, value) => {
-    if (key !== keys.project) return;
-    let saved;
-    try {
-      saved = JSON.parse(value);
-    } catch {
-      saved = null;
-    }
-    if (saved?.version !== 1 || !Array.isArray(saved.cards) || !Array.isArray(saved.sequence))
-      throw new Error(t('项目文件格式无法读取'));
-  });
+  return loadDesktopKeys([keys.project, keys.checkpoints], read => readProject(keys, read), signal);
 }
 
 export function lastOpenedProjectId(): string | null {

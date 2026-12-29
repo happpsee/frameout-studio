@@ -151,14 +151,13 @@ describe('one workspace per project', () => {
     expect(JSON.parse(localStorage.getItem(projectDataKeys(b.id).project)!).cards).toEqual([]);
   });
 
-  it('keeps a copy of a project that cannot be read before autosave replaces it', () => {
+  it('refuses an unreadable save even if the editor is mounted directly', () => {
     const project = createProject();
     const key = projectDataKeys(project.id).project;
     localStorage.setItem(key, '{damaged');
-    const { result } = renderHook(() => useWorkspace(project.id));
-    expect(result.current.project.cards).toEqual([]);
+    expect(() => renderHook(() => useWorkspace(project.id))).toThrow('项目文件格式无法读取');
     save();
-    expect(localStorage.getItem(key + '-damaged')).toBe('{damaged');
+    expect(localStorage.getItem(key)).toBe('{damaged');
   });
 });
 

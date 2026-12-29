@@ -69,3 +69,32 @@
   font: inherit;
   cursor: pointer;
 }
+
+.fo-studio dialog.fo-project-load {
+  width: 420px;
+  padding: 24px;
+}
+.fo-project-load h2 {
+  margin: 0;
+  font-size: var(--fo-t-lg);
+  font-weight: 500;
+  color: var(--fo-text-1);
+}
+.fo-project-load p {
+  margin: 14px 0 24px;
+  font-size: var(--fo-t-sm);
+  line-height: 1.65;
+  color: var(--fo-text-2);
+}
+.fo-project-load strong {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--fo-text-1);
+  font-weight: 500;
+  margin-bottom: 4px;
+}
+.fo-project-load > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 22px;
+}

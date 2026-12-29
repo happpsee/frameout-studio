@@ -79,6 +79,10 @@ export function deferredPage<P extends object>(load: () => Promise<PageModule<P>
     return pending;
   }
 
+  function useReady() {
+    return typeof useSyncExternalStore(subscribe, snapshot) === 'object';
+  }
+
   function Page(props: P & { active?: boolean }) {
     const page = useSyncExternalStore(subscribe, snapshot);
     const visible = props.active !== false;
@@ -94,6 +98,12 @@ export function deferredPage<P extends object>(load: () => Promise<PageModule<P>
     // Do not mount a late result behind the lobby. Once shown, the editor hides itself.
     if (!visible && !mounted) return null;
     if (ready) return <page.default {...props} />;
+    return <Status />;
+  }
+
+  function Status() {
+    const page = useSyncExternalStore(subscribe, snapshot);
+    if (typeof page === 'object') return null;
     return page !== 'loading' ? (
       <div className="fo-page-status" role="alert">
         <span>
@@ -126,10 +136,13 @@ export function deferredPage<P extends object>(load: () => Promise<PageModule<P>
     );
   }
 
-  return { Page, preload };
+  return { Page, preload, useReady, Status };
 }
 
-export const { Page: Studio, preload: preloadStudio } = deferredPage(
-  () => import('../core/Studio'),
-);
+export const {
+  Page: Studio,
+  preload: preloadStudio,
+  useReady: useStudioReady,
+  Status: StudioStatus,
+} = deferredPage(() => import('../core/Studio'));
 export const { Page: Lobby, preload: preloadLobby } = deferredPage(() => import('./lobby/Lobby'));

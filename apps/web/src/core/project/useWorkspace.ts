@@ -13,6 +13,7 @@ import {
   uid,
 } from './project';
 import { findProject, projectDataKeys } from './projects';
+import { readProject } from './read-project';
 import { getMedia } from './media-store';
 import { usesServerStorage } from './server-storage';
 import { lastStoredWrite, readStoredValue, writeStoredValue } from './desktop-storage';
@@ -48,47 +49,21 @@ type Snapshot = Pick<ProjectState, (typeof UNDOABLE)[number]>;
 const snapshot = (project: ProjectState): Snapshot =>
   Object.fromEntries(UNDOABLE.map(key => [key, project[key]])) as Snapshot;
 type StoredWrite = { value: string; after?: Promise<void>; pending?: Promise<void> };
-function restore(projectId: string): ProjectState {
+function restore(projectId: string, loaded?: ProjectState): ProjectState {
   const keys = projectDataKeys(projectId);
-  const project = restoreSaved(keys);
+  const project =
+    loaded ??
+    (readStoredValue(keys.project) === null ? initialState() : readProject(keys, readStoredValue));
   const previous = lastStoredWrite(keys.project);
   if (usesServerStorage() && previous !== 'saved') return project;
   // A rename made in the project list while the project was closed is the newer name.
   const title = findProject(projectId)?.title;
   return title && title !== project.title ? { ...project, title } : project;
 }
-function restoreSaved(keys: { project: string; checkpoints: string }): ProjectState {
-  const raw = readStoredValue(keys.project);
-  try {
-    const saved = JSON.parse(raw || 'null');
-    if (raw && (saved?.version !== 1 || !Array.isArray(saved.cards))) keepDamaged(keys, raw);
-    // Older saves (and a fallback after a failed snapshot write) keep versions inside the project.
-    if (saved && typeof saved === 'object' && !Array.isArray(saved.checkpoints)) {
-      try {
-        const checkpoints = JSON.parse(readStoredValue(keys.checkpoints) || 'null');
-        if (Array.isArray(checkpoints)) saved.checkpoints = checkpoints;
-      } catch {
-        /* A damaged version list must not discard the project. */
-      }
-    }
-    return restoreProject(saved);
-  } catch {
-    if (raw) keepDamaged(keys, raw);
-    return initialState();
-  }
-}
-/** Autosave will replace a project that cannot be read; keep a copy of it first. */
-function keepDamaged(keys: { project: string }, raw: string) {
-  try {
-    void writeStoredValue(keys.project + '-damaged', raw)?.catch(() => {});
-  } catch {
-    /* Storage is full; nothing more can be done here. */
-  }
-}
 
 /** The open project's contents, undo history and autosave. Mount once per project. */
-export function useWorkspace(projectId: string) {
-  const [project, setProject] = useState(() => restore(projectId));
+export function useWorkspace(projectId: string, loaded?: ProjectState) {
+  const [project, setProject] = useState(() => restore(projectId, loaded));
   const [keys] = useState(() => projectDataKeys(projectId));
   const projectRef = useRef(project);
   const undoStack = useRef<Snapshot[]>([]);

@@ -6,7 +6,7 @@ import { msg } from '../i18n';
 import { displayProjectTitle } from './project/project';
 import { editorText as t, assetCount } from './editor-text';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Card } from '../types';
+import type { Card, ProjectState } from '../types';
 import { outdatedCards, outdatedCount } from './storyboard/outdated';
 import { useWorldLibrary } from './world/useWorldLibrary';
 import { useWorkspace } from './project/useWorkspace';
@@ -102,6 +102,7 @@ function needsInitialFit(projectId: string) {
 interface StudioProps {
   /** Mount with key={projectId}: undo history and generation state belong to one project. */
   projectId: string;
+  loaded?: ProjectState;
   reviewShot?: string;
   onCloseReview?: () => void;
   /** Back to the project list. */
@@ -120,6 +121,7 @@ export default function Studio(props: StudioProps) {
 
 function StudioContent({
   projectId,
+  loaded,
   reviewShot,
   onCloseReview,
   onClose,
@@ -141,7 +143,7 @@ function StudioContent({
     renameProject,
     createCheckpoint,
     restoreCheckpoint,
-  } = useWorkspace(projectId);
+  } = useWorkspace(projectId, loaded);
   const library = useWorldLibrary();
   const outdated = useMemo(
     () => outdatedCards({ cards: project.cards, production: project.production }, library),
@@ -263,6 +265,7 @@ function StudioContent({
   });
   const { cancelGesture, fit: fitCanvas, zoomBy, setTool } = canvas;
   useExampleImport({
+    projectId,
     active: isActive,
     projectRef,
     update,
