@@ -11,6 +11,7 @@ import {
   type Slot,
   type Take,
 } from './episodes';
+import type { Notice } from './TeamInbox';
 import type { TeamDetail } from './teams';
 
 type Props = {
@@ -18,13 +19,21 @@ type Props = {
   shot: Slot;
   path: string;
   canDirect: boolean;
+  canComment?: boolean;
+  viewers?: number[];
+  target?: Notice;
   run: Run;
   next: () => void;
   playing: boolean;
 };
 
 export default function EpisodeReview(props: Props) {
-  const [version, select] = useState(0);
+  const [version, select] = useState(() =>
+    Math.max(
+      0,
+      props.shot.takes.findIndex(t => t.version === props.target?.version),
+    ),
+  );
   const { shot } = props;
   const take = shot.takes[props.playing ? 0 : version];
   if (!take) return null;
@@ -59,6 +68,9 @@ function ReviewPlayer({
   next,
   playing,
   canDirect,
+  canComment = true,
+  viewers,
+  target,
   take,
   latest,
 }: Props & { take: Take; latest: boolean }) {
@@ -103,7 +115,11 @@ function ReviewPlayer({
           ref={player}
           controls
           playsInline
-          onLoadedMetadata={() => setReady(true)}
+          onLoadedMetadata={e => {
+            setReady(true);
+            if (!playing && target?.version === take.version && target.at_ms !== null)
+              e.currentTarget.currentTime = target.at_ms / 1000;
+          }}
           onTimeUpdate={e => setAt(Math.round(e.currentTarget.currentTime * 1000))}
           onError={() => setError(msg('无法播放这个版本', 'Unable to play this version.'))}
           onEnded={latest && playing ? next : undefined}
@@ -112,7 +128,7 @@ function ReviewPlayer({
       ) : (
         !error && <p role="status">{msg('载入镜头…', 'Loading shot…')}</p>
       )}
-      {latest && (
+      {latest && canComment && (
         <div className="fo-cut-opinion">
           <textarea
             rows={2}
@@ -131,11 +147,13 @@ function ReviewPlayer({
               onChange={e => setMention(e.target.value)}
             >
               <option value="">{msg('@ 成员', '@ Member')}</option>
-              {team.members.map(m => (
-                <option key={m.userId} value={m.userId}>
-                  {m.email}
-                </option>
-              ))}
+              {team.members
+                .filter(m => !viewers || viewers.includes(m.userId))
+                .map(m => (
+                  <option key={m.userId} value={m.userId}>
+                    {m.email}
+                  </option>
+                ))}
             </select>
             <button type="button" disabled={!ready || !message.trim()} onClick={() => void send()}>
               {msg('留言', 'Comment')}

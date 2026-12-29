@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
 import { msg } from '../../i18n';
 import { accountCall } from '../../shell/settings/account';
-import { nameOf, post, statusName, teamPath, type Cut, type Episode, type Run } from './episodes';
+import { nameOf, statusName, teamPath, type Cut, type Episode, type Run } from './episodes';
+import { EpisodeForm, Assignment } from './EpisodeForms';
+import type { Series } from './SeriesAccess';
+import type { Notice } from './TeamInbox';
 import EpisodeDelivery from './EpisodeDelivery';
 import EpisodeReview from './EpisodeReview';
 import type { TeamDetail } from './teams';
@@ -11,16 +14,16 @@ const reason = (error: unknown) =>
   error instanceof Error ? error.message : msg('无法打开成片', 'Could not load the cut.');
 type Props = { team: TeamDetail };
 
-function useEpisode(team: TeamDetail) {
+function useEpisode(team: TeamDetail, target?: Notice) {
   const root = teamPath(team);
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [cut, setCut] = useState<Cut>();
-  const [focus, setFocus] = useState<number>();
+  const [focus, setFocus] = useState<number | undefined>(target?.number ?? undefined);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [form, setForm] = useState<'new' | 'edit'>();
   const [playing, setPlaying] = useState(false);
-  const [refresh, reload] = useState<{ id?: string }>({});
+  const [refresh, reload] = useState<{ id?: string }>({ id: target?.episode_id ?? undefined });
 
   useEffect(() => {
     let active = true;
@@ -30,7 +33,11 @@ function useEpisode(team: TeamDetail) {
       try {
         const items = await accountCall<Episode[]>(root);
         if (!active) return;
-        const id = items.find(item => item.id === refresh.id)?.id ?? items[0]?.id;
+        if (refresh.id && !items.some(item => item.id === refresh.id))
+          throw new Error(
+            msg('分集已移除，或你已无权查看。', 'This episode is no longer available to you.'),
+          );
+        const id = refresh.id ?? items[0]?.id;
         const current = id ? await accountCall<Cut>(root + '/' + id) : undefined;
         if (!active) return;
         setEpisodes(items);
@@ -58,7 +65,12 @@ function useEpisode(team: TeamDetail) {
       const updated = await request;
       setEpisodes(items => [
         ...items.filter(item => item.id !== updated.id),
-        { id: updated.id, title: updated.title, editor_id: updated.editor_id },
+        {
+          id: updated.id,
+          title: updated.title,
+          editor_id: updated.editor_id,
+          series_id: updated.series_id,
+        },
       ]);
       setCut(updated);
       if (number !== undefined || cut?.id !== updated.id) setFocus(number);
@@ -89,8 +101,12 @@ function useEpisode(team: TeamDetail) {
   };
 }
 
-export default function TeamEpisodes({ team }: Props) {
-  const view = useEpisode(team);
+export default function TeamEpisodes({
+  team,
+  series,
+  target,
+}: Props & { series: Series[]; target?: Notice }) {
+  const view = useEpisode(team, target);
   const { root, cut, focus, setFocus, playing, setPlaying, form, setForm, busy, error, run } = view;
   const path = root + '/' + cut?.id;
   const shot = cut?.shots.find(item => item.number === focus) ?? cut?.shots[0];
@@ -99,10 +115,11 @@ export default function TeamEpisodes({ team }: Props) {
   const next = clips.find(item => item.number > (shot?.number ?? 0));
   return (
     <fieldset className="fo-cut" disabled={busy} aria-label={msg('分集成片', 'Episode cuts')}>
-      <EpisodeHeader team={team} view={view} />
+      <EpisodeHeader team={team} view={view} series={series} />
       {form && (
         <EpisodeForm
           key={form}
+          series={series}
           team={team}
           cut={form === 'edit' ? cut : undefined}
           run={run}
@@ -121,7 +138,15 @@ export default function TeamEpisodes({ team }: Props) {
       )}
       {cut && (
         <>
-          {cut.can_direct && <Assignment key={cut.id} team={team} path={path} run={run} />}
+          {cut.can_direct && (
+            <Assignment
+              deliverers={cut.deliverers}
+              key={cut.id}
+              team={team}
+              path={path}
+              run={run}
+            />
+          )}
           {!shot && <p>{msg('本集还没分配镜头。', 'No shots assigned yet.')}</p>}
           {shot && (
             <div className="fo-cut-layout">
@@ -162,12 +187,21 @@ export default function TeamEpisodes({ team }: Props) {
                     shot={shot}
                     path={path}
                     canDirect={cut.can_direct}
+                    canComment={cut.can_comment}
+                    viewers={cut.viewers}
+                    target={
+                      target && target.episode_id === cut.id && target.number === shot.number
+                        ? target
+                        : undefined
+                    }
                     run={run}
                     playing={playing}
                     next={() => (next ? setFocus(next.number) : setPlaying(false))}
                   />
                 )}
-                {shot.assignee_id === cut.me && ['assigned', 'redo'].includes(shot.status) ? (
+                {shot.assignee_id === cut.me &&
+                cut.deliverers.includes(cut.me) &&
+                ['assigned', 'redo'].includes(shot.status) ? (
                   <EpisodeDelivery path={path} shot={shot} run={run} />
                 ) : (
                   !shot.takes.length && (
@@ -188,130 +222,11 @@ export default function TeamEpisodes({ team }: Props) {
   );
 }
 
-function EpisodeForm({
+function EpisodeHeader({
   team,
-  cut,
-  run,
-  close,
-}: Props & { cut?: Cut; run: Run; close: () => void }) {
-  const [title, setTitle] = useState(cut?.title ?? '');
-  const [editor, selectEditor] = useState(String(cut?.editor_id ?? ''));
-  return (
-    <form
-      className="fo-cut-row"
-      onSubmit={e => {
-        e.preventDefault();
-        void run(
-          post(
-            teamPath(team) + (cut ? '/' + cut.id : ''),
-            { title: title.trim(), editor_id: editor ? Number(editor) : null },
-            cut ? 'PATCH' : 'POST',
-          ),
-        );
-      }}
-    >
-      <input
-        required
-        maxLength={80}
-        aria-label={msg('分集名称', 'Episode title')}
-        placeholder={msg('分集名称', 'Episode title')}
-        value={title}
-        onChange={e => setTitle(e.target.value)}
-      />
-      <label>
-        {msg('本集剪辑', 'Editor')}{' '}
-        <select value={editor} onChange={e => selectEditor(e.target.value)}>
-          <option value="">{msg('仅创建者审片', 'Owner only')}</option>
-          {team.members
-            .filter(m => !m.owner)
-            .map(m => (
-              <option key={m.userId} value={m.userId}>
-                {m.email}
-              </option>
-            ))}
-        </select>
-      </label>
-      <button className="is-primary" disabled={!title.trim()}>
-        {msg('保存', 'Save')}
-      </button>
-      <button type="button" onClick={close}>
-        {msg('取消', 'Cancel')}
-      </button>
-    </form>
-  );
-}
-
-function Assignment({ team, path, run }: Props & { path: string; run: Run }) {
-  const [first, setFirst] = useState('1');
-  const [last, setLast] = useState('1');
-  const [artist, setArtist] = useState('');
-  const [replace, setReplace] = useState(false);
-  return (
-    <form
-      className="fo-cut-row fo-cut-assign"
-      onSubmit={async e => {
-        e.preventDefault();
-        if (
-          await run(
-            post(path + '/assign', {
-              first: Number(first),
-              last: Number(last),
-              assignee_id: Number(artist),
-              reassign: replace,
-            }),
-            Number(first),
-          )
-        )
-          setReplace(false);
-      }}
-    >
-      <label>
-        {msg('起始镜号', 'First shot')}{' '}
-        <input
-          type="number"
-          min={1}
-          max={9999}
-          value={first}
-          required
-          onChange={e => setFirst(e.target.value)}
-        />
-      </label>
-      <label>
-        {msg('截止镜号', 'Last shot')}{' '}
-        <input
-          type="number"
-          min={Number(first) || 1}
-          max={Math.min(9999, Number(first) + 199)}
-          value={last}
-          required
-          onChange={e => setLast(e.target.value)}
-        />
-      </label>
-      <select
-        required
-        aria-label={msg('负责人', 'Assignee')}
-        value={artist}
-        onChange={e => setArtist(e.target.value)}
-      >
-        <option value="">{msg('选择负责人', 'Choose assignee')}</option>
-        {team.members.map(m => (
-          <option key={m.userId} value={m.userId}>
-            {m.email}
-          </option>
-        ))}
-      </select>
-      <label>
-        <input type="checkbox" checked={replace} onChange={e => setReplace(e.target.checked)} />{' '}
-        {msg('允许改派', 'Reassign')}
-      </label>
-      <button className="is-primary" disabled={!artist}>
-        {msg('分配镜头', 'Assign shots')}
-      </button>
-    </form>
-  );
-}
-
-function EpisodeHeader({ team, view }: Props & { view: ReturnType<typeof useEpisode> }) {
+  view,
+  series,
+}: Props & { view: ReturnType<typeof useEpisode>; series: Series[] }) {
   const { root, episodes, cut, run, playing, setPlaying, setFocus, reload, setForm } = view;
   const clips = cut?.shots.filter(item => item.takes.length) ?? [];
   const approved = cut?.shots.filter(item => item.status === 'approved').length ?? 0;
@@ -325,6 +240,7 @@ function EpisodeHeader({ team, view }: Props & { view: ReturnType<typeof useEpis
         >
           {episodes.map(ep => (
             <option key={ep.id} value={ep.id}>
+              {ep.series_id && (series.find(item => item.id === ep.series_id)?.title ?? '') + ' · '}
               {ep.title}
             </option>
           ))}

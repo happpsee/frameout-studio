@@ -2,7 +2,7 @@
 // library. A team shares published assets and delivered shots. each member's projects and canvases stay their own.
 import { type FormEvent, useEffect, useState, useSyncExternalStore } from 'react';
 import { msg } from '../../i18n';
-import TeamEpisodes from './TeamEpisodes';
+import TeamWorkspace from './TeamWorkspace';
 import Icon from '../../ui/Icon';
 import { SignIn } from '../../shell/settings/AccountSection';
 import { accountSnapshot, subscribeAccount } from '../../shell/settings/account';
@@ -230,7 +230,6 @@ function SignedOut() {
 export default function TeamsPage() {
   const { signedIn } = useSyncExternalStore(subscribeAccount, accountSnapshot);
   const teams = useSyncExternalStore(subscribeTeams, teamsSnapshot);
-  const [episodes, setEpisodes] = useState(false);
   const [teamId, setTeamId] = useState<string>();
   const [team, setTeam] = useState<TeamDetail>();
   const [error, setError] = useState('');
@@ -282,27 +281,10 @@ export default function TeamsPage() {
           </p>
           {error && <small role="alert">{error}</small>}
           {team?.id === chosen.id && (
-            <>
-              <nav
-                className="fo-cut-row fo-cut-tabs"
-                aria-label={msg('团队工作区', 'Team workspace')}
-              >
-                <button type="button" aria-pressed={!episodes} onClick={() => setEpisodes(false)}>
-                  {msg('成员管理', 'Members')}
-                </button>
-                <button type="button" aria-pressed={episodes} onClick={() => setEpisodes(true)}>
-                  {msg('分集成片', 'Episode cuts')}
-                </button>
-              </nav>
-              {episodes ? (
-                <TeamEpisodes key={team.id} team={team} />
-              ) : (
-                <>
-                  <Members team={team} onChange={setTeam} />
-                  <Leave team={team} onLeft={() => setTeamId(undefined)} />
-                </>
-              )}
-            </>
+            <TeamWorkspace key={team.id} team={team}>
+              <Members team={team} onChange={setTeam} />
+              <Leave team={team} onLeft={() => setTeamId(undefined)} />
+            </TeamWorkspace>
           )}
         </section>
       )}

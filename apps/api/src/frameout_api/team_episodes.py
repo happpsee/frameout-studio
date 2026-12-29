@@ -12,7 +12,9 @@ from sqlalchemy.orm import Mapped, Session, declared_attr, mapped_column, sessio
 from sqlalchemy.orm.exc import StaleDataError
 
 from .store import Base, StoreError
-from .teams import NOT_FOUND, Member
+from .team_notices import notify
+from .team_series import Scope, SeriesEpisode, access_for, require_member, set_series, visible_links
+from .teams import NOT_FOUND
 
 
 class Episode(Base):
@@ -63,6 +65,7 @@ class Note(Base):
 class EpisodeIn(BaseModel):
     title: str = Field(min_length=1, max_length=80)
     editor_id: int | None = None
+    series_id: str | None = None
 
 
 class Assign(BaseModel):
@@ -112,22 +115,14 @@ class EpisodeOut(EpisodeIn):
 class Cut(EpisodeOut):
     me: int
     can_direct: bool
+    can_comment: bool
+    viewers: list[int]
+    deliverers: list[int]
     shots: list[ShotOut]
 
 
 def conflict() -> StoreError:
     return StoreError(409, "SHOT_CHANGED", "镜头已更新，请刷新后再试")
-
-
-def member(db: Session, team: str, user: int) -> Member:
-    person = db.get(Member, (team, user))
-    if not person:
-        raise NOT_FOUND
-    return person
-
-
-def direct(actor: Member, episode: Episode) -> bool:
-    return actor.role == "owner" or episode.editor_id == actor.user_id
 
 
 class Episodes:
@@ -137,33 +132,43 @@ class Episodes:
     @contextmanager
     def access(
         self, team: str, user: int, episode: str
-    ) -> Iterator[tuple[Session, Member, Episode]]:
+    ) -> Iterator[tuple[Session, Scope, Episode]]:
         try:
             with self.session.begin() as db:
-                actor = member(db, team, user)
+                actor = require_member(db, team, user)
                 item = db.get(Episode, episode)
                 if not item or item.team_id != team:
                     raise NOT_FOUND
-                yield db, actor, item
+                yield db, access_for(db, actor, episode, item.editor_id), item
         except (IntegrityError, StaleDataError) as error:
             raise conflict() from error
 
     def list(self, team: str, user: int) -> list[EpisodeOut]:
         with self.session() as db:
-            member(db, team, user)
+            links = visible_links(db, require_member(db, team, user))
             rows = db.scalars(
                 select(Episode).where(Episode.team_id == team).order_by(Episode.title, Episode.id)
             )
-            return [EpisodeOut.model_validate(item, from_attributes=True) for item in rows]
+            return [
+                EpisodeOut(
+                    id=item.id,
+                    title=item.title,
+                    editor_id=item.editor_id,
+                    series_id=links.get(item.id),
+                )
+                for item in rows
+                if item.id not in links or links[item.id]
+            ]
 
     def save(self, team: str, user: int, body: EpisodeIn, episode: str | None = None) -> str:
         with self.session.begin() as db:
-            if member(db, team, user).role != "owner":
+            actor = require_member(db, team, user)
+            if actor.role != "owner":
                 raise StoreError(403, "OWNER_ONLY", "仅团队创建者可创建分集或指定剪辑")
             if not body.title.strip():
                 raise StoreError(422, "EMPTY_TITLE", "请填写本集名称")
             if body.editor_id is not None:
-                member(db, team, body.editor_id)
+                require_member(db, team, body.editor_id)
             if episode is None:
                 item = Episode(id=secrets.token_hex(8), team_id=team)
                 db.add(item)
@@ -173,11 +178,15 @@ class Episodes:
                     raise NOT_FOUND
                 item = found
             item.title = body.title.strip()
-            item.editor_id = body.editor_id
+            if episode is None or "series_id" in body.model_fields_set:
+                db.flush()
+                set_series(db, actor, item.id, body.series_id)
+                db.flush()
+            item.editor_id = None if db.get(SeriesEpisode, item.id) else body.editor_id
             return item.id
 
     def read(self, team: str, user: int, episode: str) -> Cut:
-        with self.access(team, user, episode) as (db, actor, item):
+        with self.access(team, user, episode) as (db, scope, item):
             rows = db.scalars(select(Shot).where(Shot.episode_id == episode).order_by(Shot.number))
             shots = {s.number: ShotOut.model_validate(s, from_attributes=True) for s in rows}
             takes = {}
@@ -195,15 +204,20 @@ class Episodes:
                 title=item.title,
                 editor_id=item.editor_id,
                 me=user,
-                can_direct=direct(actor, item),
+                can_direct=user in scope.editors,
+                can_comment=not scope.series_id or user in scope.editors,
+                viewers=sorted(scope.viewers),
+                deliverers=sorted(scope.deliverers),
+                series_id=scope.series_id,
                 shots=list(shots.values()),
             )
 
     def assign(self, team: str, user: int, episode: str, body: Assign) -> None:
-        with self.access(team, user, episode) as (db, actor, item):
-            if not direct(actor, item):
+        with self.access(team, user, episode) as (db, scope, _item):
+            if user not in scope.editors:
                 raise StoreError(403, "DIRECT_ONLY", "仅团队创建者或本集剪辑能分配镜头")
-            member(db, team, body.assignee_id)
+            if body.assignee_id not in scope.deliverers:
+                raise StoreError(403, "NO_DELIVERY", "负责人需要本剧的交付权限")
             if not 0 <= body.last - body.first < 200:
                 raise StoreError(422, "BAD_RANGE", "每次可连续分配 1 至 200 个镜头")
             existing = {
@@ -237,9 +251,9 @@ class Episodes:
         take: Take | None = None,
     ) -> None:
         # Verify before storage, then verify again after the upload, under the transaction.
-        with self.access(team, user, episode) as (db, _, _):
+        with self.access(team, user, episode) as (db, scope, item):
             shot = db.get(Shot, (episode, number))
-            if not shot or shot.assignee_id != user:
+            if user not in scope.deliverers or not shot or shot.assignee_id != user:
                 raise StoreError(403, "NOT_ASSIGNED", "只能交付自己负责的镜头")
             if shot.revision != revision or shot.status not in ("assigned", "redo"):
                 raise conflict()
@@ -248,10 +262,21 @@ class Episodes:
                 shot.status = "submitted"
                 take.version = shot.version
                 db.add(take)
+                notify(
+                    db,
+                    team,
+                    user,
+                    scope.editors,
+                    "delivered",
+                    item.title,
+                    shot.version,
+                    episode,
+                    number,
+                )
 
     def review(self, team: str, user: int, episode: str, body: Review) -> None:
-        with self.access(team, user, episode) as (db, actor, item):
-            if body.decision and not direct(actor, item):
+        with self.access(team, user, episode) as (db, scope, item):
+            if (scope.series_id or body.decision) and user not in scope.editors:
                 raise StoreError(403, "DIRECT_ONLY", "仅团队创建者或本集剪辑能标记通过或重做")
             take = db.get(Take, body.take_id)
             if not take or take.episode_id != episode:
@@ -259,20 +284,52 @@ class Episodes:
             shot = db.get(Shot, (episode, take.number))
             if not shot or shot.version != take.version or body.revision != shot.revision:
                 raise conflict()
-            if body.mention_id is not None:
-                member(db, team, body.mention_id)
+            if body.mention_id is not None and body.mention_id not in scope.viewers:
+                raise NOT_FOUND
             if body.at_ms > take.duration_ms or (not body.message.strip() and not body.decision):
                 raise StoreError(422, "INVALID_NOTE", "请填写意见并选择镜头内的时间")
+            if body.mention_id is not None:
+                notify(
+                    db,
+                    team,
+                    user,
+                    {body.mention_id},
+                    "mention",
+                    item.title,
+                    take.version,
+                    episode,
+                    take.number,
+                    body.at_ms,
+                )
+            if (
+                body.decision == "redo"
+                and shot.status != "redo"
+                and shot.assignee_id in scope.viewers
+            ):
+                notify(
+                    db,
+                    team,
+                    user,
+                    {shot.assignee_id},
+                    "redo",
+                    item.title,
+                    take.version,
+                    episode,
+                    take.number,
+                    body.at_ms,
+                )
             if body.decision:
                 shot.status = body.decision
             db.add(Note(author_id=user, **body.model_dump(exclude={"revision"})))
 
     def clip(self, team: str, user: int, take_id: str) -> Take:
         with self.session() as db:
-            member(db, team, user)
+            actor = require_member(db, team, user)
             take = db.scalar(
                 select(Take).join(Episode).where(Take.id == take_id, Episode.team_id == team)
             )
             if not take:
+                raise NOT_FOUND
+            if visible_links(db, actor).get(take.episode_id, "") is None:
                 raise NOT_FOUND
             return take

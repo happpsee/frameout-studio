@@ -22,12 +22,15 @@ from .oidc import Oidc, oidc_from_env, oidc_routes
 from .orders import Orders
 from .payment_routes import payment_routes
 from .payments import Channel, channels_from_env
+from .series_routes import series_routes
 from .share_routes import share_routes
 from .shares import Shares
 from .store import Store, StoreError, User
 from .team_episodes import Episodes
 from .team_library import TeamLibrary
+from .team_notices import Notices
 from .team_routes import team_routes
+from .team_series import SeriesLibrary
 from .teams import Teams
 from .video_store import VideoStore
 
@@ -127,6 +130,10 @@ def create_app(
     app.include_router(api_token_routes(api_tokens, signed_in), dependencies=[Internal])
     app.include_router(
         share_routes(Shares(store.session, VideoStore("shares/")), signed_in),
+        dependencies=[Internal],
+    )
+    app.include_router(
+        series_routes(SeriesLibrary(store.session), Notices(store.session), signed_in),
         dependencies=[Internal],
     )
     teams = Teams(store.session)
