@@ -1,0 +1,80 @@
+.fo-studio .fo-export-dialog {
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+}
+.fo-film-publish {
+  margin-block: 12px;
+  padding-block: 10px;
+  border-block: 1px solid var(--fo-line);
+}
+.fo-film-publish summary {
+  color: var(--fo-accent);
+  font-weight: 600;
+}
+.fo-film-publish p {
+  font-size: var(--fo-t-xs);
+  line-height: 1.6;
+  color: var(--fo-text-3);
+}
+.fo-share-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin: 10px 0 4px;
+  padding: 0;
+  border: none;
+  min-width: 0;
+  font-size: var(--fo-t-xs);
+}
+.fo-share-form label {
+  display: grid;
+  gap: 6px;
+}
+.fo-share-form input,
+.fo-share-form textarea {
+  color: var(--fo-text-1);
+  background: var(--fo-field);
+  font: inherit;
+  padding: 9px 10px;
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-m);
+  min-width: 0;
+  resize: vertical;
+}
+.fo-share-form p {
+  margin: 0;
+}
+.fo-share-stills {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-block: 6px;
+}
+.fo-share-stills button {
+  position: relative;
+  flex-shrink: 0;
+  width: 90px;
+  padding: 2px;
+  border: 2px solid transparent;
+  border-radius: var(--fo-radius-m);
+}
+.fo-share-stills button[aria-pressed='true'] {
+  border-color: var(--fo-lime);
+}
+.fo-share-stills img {
+  width: 100%;
+  display: block;
+  object-fit: cover;
+  aspect-ratio: 16/9;
+  border-radius: var(--fo-radius-s);
+}
+.fo-share-stills span {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  background: var(--fo-lime);
+  color: var(--fo-on-lime);
+  width: 18px;
+  line-height: 18px;
+  border-radius: 50%;
+}

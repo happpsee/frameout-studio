@@ -15,6 +15,7 @@ import {
   VIDEO_MANIFESTS,
   type OfficialProvider,
 } from '@frameout/shared';
+import { forwardUpload } from './share-proxy.ts';
 import type { Settings } from './config.ts';
 import {
   failure,
@@ -58,6 +59,7 @@ const BACKEND: Record<string, { method: string; path: string }> = {
   'GET /payment-channels': { method: 'GET', path: '/payments/channels' },
   'POST /orders': { method: 'POST', path: '/me/orders' },
   // Personal API tokens, for the engine API and the agent plugin.
+  'GET /shares': { method: 'GET', path: '/shares' },
   'GET /tokens': { method: 'GET', path: '/me/tokens' },
   'POST /tokens': { method: 'POST', path: '/me/tokens' },
 };
@@ -70,6 +72,7 @@ const ORDER_PATH = /^\/orders\/(FO\w{1,30})$/;
 const TOKEN_PATH = /^\/tokens\/(\d{1,12})$/;
 function backendRoute(method: string, path: string) {
   if (TEAM_PATH.test(path) && TEAM_METHODS.has(method)) return { method, path };
+  if (method === 'DELETE' && /^\/shares\/[\w-]{32}$/.test(path)) return { method, path };
   const order = ORDER_PATH.exec(path);
   if (order && method === 'GET') return { method, path: `/me/orders/${order[1]}` };
   const token = TOKEN_PATH.exec(path);
@@ -158,6 +161,7 @@ function mediaRoute(settings: Settings, fetchImpl: FetchImpl): express.RequestHa
 
 export function accountRoutes(settings: Settings, fetchImpl: FetchImpl): Router {
   const router = express.Router();
+  router.post('/shares', (req, res) => forwardUpload(req, res, settings, fetchImpl, '/shares'));
   const media = mediaRoute(settings, fetchImpl);
   router.get('/teams/:team/media/:hash', media);
   router.put('/teams/:team/media/:hash', express.raw({ type: 'image/*', limit: '20mb' }), media);

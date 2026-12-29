@@ -11,6 +11,7 @@ import { agentRoutes } from './agent/routes.ts';
 import { mcpRoutes } from './mcp.ts';
 import { failure, relay, send, type FetchImpl } from './relay.ts';
 import { MEDIAKIT_PROXY, mediakitRoutes } from './mediakit.ts';
+import { publicShareRoutes } from './share-proxy.ts';
 import { ACCOUNT_PATH, accountRelay, accountRoutes, backend } from './account.ts';
 import { startHoldSweeper } from './video-holds.ts';
 import { PAY_NOTIFY_PATH, payNotifyRoutes, startPaymentReconciler } from './payments.ts';
@@ -77,6 +78,7 @@ export function createApp(
     providerRoutes(settings, baseUrl => taskEngine?.setKey('manifest', baseUrl, null)),
   );
   app.use(ACCOUNT_PATH, accountRoutes(settings, fetchImpl));
+  app.use('/s', publicShareRoutes(settings, fetchImpl));
   app.use(STORAGE_PATH, storageRoutes(settings, fetchImpl));
   app.use(PAY_NOTIFY_PATH, payNotifyRoutes(settings, fetchImpl));
   // In the cloud: holds nobody came back for are settled or given back; unpaid orders checked.

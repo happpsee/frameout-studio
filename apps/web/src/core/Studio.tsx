@@ -1086,6 +1086,7 @@ export default function Studio({
       {isActive && exporting && (
         <ExportDialog
           shots={exporting.items}
+          cards={project.cards}
           skipped={exporting.skipped}
           sounds={exporting.sounds}
           subtitles={exporting.subtitles}

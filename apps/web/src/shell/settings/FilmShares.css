@@ -1,0 +1,52 @@
+.fo-film-shares {
+  display: block;
+  font-size: var(--fo-t-sm);
+  color: var(--fo-text-2);
+  min-width: 0;
+}
+.fo-film-shares summary {
+  cursor: pointer;
+  width: fit-content;
+  padding-block: 4px;
+}
+.fo-share-link {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding-block: 14px;
+  border-bottom: 1px solid var(--fo-line);
+  font-size: var(--fo-t-xs);
+}
+.fo-share-link-head,
+.fo-share-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.fo-share-link-head strong {
+  margin-right: auto;
+  font-size: var(--fo-t-sm);
+  overflow-wrap: anywhere;
+}
+.fo-share-link-head time {
+  color: var(--fo-text-3);
+}
+.fo-share-link a {
+  color: var(--fo-accent);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.fo-share-actions button {
+  padding: 6px 10px;
+  font-size: inherit;
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-m);
+  color: var(--fo-text-2);
+}
+.fo-share-actions button:hover {
+  background: var(--fo-field);
+}
+.fo-share-actions button.fo-share-danger {
+  color: var(--fo-danger);
+}

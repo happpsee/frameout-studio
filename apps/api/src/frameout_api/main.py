@@ -21,10 +21,13 @@ from .oidc import Oidc, oidc_from_env, oidc_routes
 from .orders import Orders
 from .payment_routes import payment_routes
 from .payments import Channel, channels_from_env
+from .share_routes import share_routes
+from .shares import Shares
 from .store import Store, StoreError, User
 from .team_library import TeamLibrary
 from .team_routes import team_routes
 from .teams import Teams
+from .video_store import VideoStore
 
 
 class Health(BaseModel):
@@ -120,6 +123,10 @@ def create_app(
 
     Internal = Depends(internal)
     app.include_router(api_token_routes(api_tokens, signed_in), dependencies=[Internal])
+    app.include_router(
+        share_routes(Shares(store.session, VideoStore("shares/")), signed_in),
+        dependencies=[Internal],
+    )
     teams = Teams(store.session)
     app.include_router(team_routes(teams, signed_in), dependencies=[Internal])
     media = media_dir or Path(os.environ.get("FRAMEOUT_MEDIA_DIR", "./team-media"))
