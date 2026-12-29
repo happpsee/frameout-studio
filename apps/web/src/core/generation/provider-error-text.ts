@@ -44,6 +44,18 @@ const messages: Readonly<Record<string, string>> = {
     'The provider’s safety review rejected the content. Adjust the prompt or reference images and try again.',
   '图片可能含有真人人像，被供应商的安全审核拒绝，请换一张图后再试':
     'The provider’s safety review flagged a possible real person. Try another image.',
+  'ImagineArt 仅支持用自己的 Key 连接官方地址':
+    'ImagineArt requires your own key and its official endpoint.',
+  'ImagineArt 的公开模型列表无法验证 Key': 'The public ImagineArt model list cannot verify a key.',
+  'ImagineArt 参考图格式或大小无效': 'Invalid reference image format or size for ImagineArt.',
+  'ImagineArt 参考图上传失败，未提交生成请求':
+    'Reference upload failed. No generation request was sent to ImagineArt.',
+  '请选择内置的 ImagineArt 模型和图片比例': 'Choose a listed ImagineArt model and aspect ratio.',
+  'ImagineArt 提示词最多 2000 字符': 'ImagineArt prompts can contain up to 2,000 characters.',
+  '仅 ImagineArt 2.0 支持参考图，最多 3 张':
+    'Choose ImagineArt 2.0 for up to three reference images.',
+  'ImagineArt 图片生成失败，请查看供应商控制台':
+    'Image generation failed. Check the ImagineArt dashboard.',
   '参考图最多 10 张': 'Use up to 10 reference images.',
   '参考图需为公开 HTTPS 图片或 Base64 图片': 'References must be public HTTPS or Base64 images.',
   '参考图仅支持 OpenAI 与火山方舟官方接口':

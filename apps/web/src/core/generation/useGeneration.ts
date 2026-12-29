@@ -459,6 +459,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
         entries: request?.cast,
         room: pictureRoom({
           provider: generationConfig.provider,
+          imageModel: generationConfig.imageModel,
           video,
           base: base.length,
           firstFrame: Boolean(source || request?.lastFrame),

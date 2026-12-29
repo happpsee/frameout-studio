@@ -97,7 +97,12 @@ async function castFor(
   const cast = await prepareCast({
     text: prompt,
     world: deps.project.world,
-    room: pictureRoom({ provider: deps.config.provider, base, ...o }),
+    room: pictureRoom({
+      provider: deps.config.provider,
+      imageModel: deps.config.imageModel,
+      base,
+      ...o,
+    }),
   });
   try {
     const pictures = await Promise.all(cast.cards.map(card => encodeReference(card)));

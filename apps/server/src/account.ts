@@ -250,6 +250,7 @@ async function platformCall(
   if (
     !isObject(envelope) ||
     envelope.provider === 'fal' ||
+    envelope.provider === 'imagineart' ||
     !Object.hasOwn(OFFICIAL_BASE_URLS, String(envelope.provider))
   )
     return failure(400, 'UNSUPPORTED_PROVIDER', '帧外账号不支持这个服务商');

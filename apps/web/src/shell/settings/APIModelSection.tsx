@@ -102,9 +102,11 @@ export default function APIModelSection({
             )
           : msg(
               preset.note,
-              draft.provider === 'ark'
-                ? 'Enable your chosen models in the Ark console. Image-to-video keeps the aspect ratio of the first frame.'
-                : 'The browser connects directly. Your service must allow cross-origin requests and support the selected image or video API. Use the model name from your provider.',
+              draft.provider === 'imagineart'
+                ? 'ImagineArt bills your key for each generation. Select 2.0 to edit with up to three reference images.'
+                : draft.provider === 'ark'
+                  ? 'Enable your chosen models in the Ark console. Image-to-video keeps the aspect ratio of the first frame.'
+                  : 'The browser connects directly. Your service must allow cross-origin requests and support the selected image or video API. Use the model name from your provider.',
             )}
         {!parameters &&
           msg(

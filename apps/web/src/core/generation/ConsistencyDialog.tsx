@@ -1,7 +1,7 @@
 import { msg } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import type { Card, Provider } from '../../types';
-import { MAX_NOTES, MAX_REFERENCES, supportsReferences } from './consistency';
+import { MAX_NOTES, referenceLimit, supportsReferences } from './consistency';
 import Icon from '../../ui/Icon';
 import ProductionRules from './ProductionRules';
 
@@ -10,6 +10,11 @@ function referenceNote(provider: Provider) {
     return msg(
       'OpenAI 通过图片编辑接口参照这些图；gpt-image-1.5 会尽量保留人物面部特征。',
       'OpenAI uses these references when editing images. GPT Image 1.5 aims to preserve facial features.',
+    );
+  if (provider === 'imagineart')
+    return msg(
+      '使用参考图时请选择 ImagineArt 2.0，最多 3 张。生成前会将图片上传到 ImagineArt。',
+      'Choose ImagineArt 2.0 for up to three references. These images are uploaded to ImagineArt before generation.',
     );
   if (provider === 'ark')
     return msg(
@@ -135,7 +140,7 @@ export default function ConsistencyDialog({
       <div className="fo-consistency-label">
         {msg('参考图', 'Reference images')}{' '}
         <span>
-          {references.length} / {MAX_REFERENCES}
+          {references.length} / {referenceLimit(provider)}
         </span>
       </div>
       {references.length ? (

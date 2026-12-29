@@ -1,7 +1,7 @@
 // A project's place in a world: which world it belongs to, and its cast (the characters, props,
 // scenes and styles this episode uses, each in one look). Writing a shot that names a cast member
 // brings in that member's pictures and description, so the user never picks references by hand.
-import { PROVIDER_CAPABILITIES } from '@frameout/shared';
+import { IMAGINEART_IMAGE, PROVIDER_CAPABILITIES } from '@frameout/shared';
 import { msg } from '../../i18n';
 import type { Card, Provider } from '../../types';
 import { REFERENCE_ROLES } from '../generation/consistency';
@@ -41,10 +41,15 @@ const PER_MEMBER = 2;
  */
 export function pictureRoom(o: {
   provider: Provider;
+  imageModel?: string;
   video: boolean;
   base: number;
   firstFrame?: boolean;
 }) {
+  if (!o.video && o.provider === 'imagineart')
+    return o.imageModel && o.imageModel !== IMAGINEART_IMAGE.defaultModel
+      ? 0
+      : Math.max(0, IMAGINEART_IMAGE.maxReferences - o.base);
   const takes = o.video
     ? o.provider === 'ark' && !o.firstFrame
     : PROVIDER_CAPABILITIES[o.provider].references;

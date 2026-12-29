@@ -2,7 +2,13 @@
 // Which failures may be retried: docs/architecture/retry-and-concurrency.md §3.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { AIError, createClient, MAX_MEDIA_BYTES, type Catalog } from '@frameout/shared';
+import {
+  AIError,
+  UNKNOWN_MESSAGE,
+  createClient,
+  MAX_MEDIA_BYTES,
+  type Catalog,
+} from '@frameout/shared';
 import { withRetry } from './retry.ts';
 import { TASK_ID, type Execute, type Outcome } from './task.ts';
 
@@ -31,8 +37,7 @@ export interface ImageExecutorOptions {
   catalog?: Catalog;
 }
 
-export const UNKNOWN_MESSAGE =
-  '供应商没有给出明确结果，可能已经生成并计费，未自动重试。请先到供应商控制台确认，再决定是否重新生成';
+export { UNKNOWN_MESSAGE };
 const NOT_SAVED_MESSAGE =
   '图片可能已经生成并计费，但没能保存到本机。请检查网络和磁盘空间，再决定是否重新生成';
 
@@ -112,7 +117,8 @@ export function createImageExecutor({
         },
       );
       ({ src } = await withRetry(() => client.generateImage({ prompt, references }), {
-        retries: 2,
+        // ImagineArt submits once. Its adapter retries only status requests.
+        retries: task.provider === 'imagineart' ? 0 : 2,
         retryable: notCarriedOut,
       }));
     } catch (error) {
@@ -124,7 +130,9 @@ export function createImageExecutor({
       const inline = /^data:(image\/[a-z]+);base64,(.*)$/s.exec(src);
       const { bytes, mime } = inline
         ? { bytes: Buffer.from(inline[2], 'base64'), mime: inline[1] }
-        : await withRetry(() => download(src, fetcher, timeoutMs), { retries: 2 });
+        : await withRetry(() => download(src, fetcher, timeoutMs), {
+            retries: task.provider === 'imagineart' ? 0 : 2,
+          });
       if (!bytes.length || bytes.length > MAX_MEDIA_BYTES) throw new Error('Image size');
       const file = resultPath(directory, task.id);
       await fs.writeFile(file, bytes, { mode: 0o600 });

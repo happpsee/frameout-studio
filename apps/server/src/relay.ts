@@ -7,6 +7,8 @@ import {
   customVideo,
   officialCatalog,
   FLUX_IMAGE,
+  IMAGINEART_IMAGE,
+  imagineArtRoute,
   isSigningKey,
   KLING_JWT_SCHEME,
   manifestAuthorization,
@@ -133,9 +135,12 @@ export function endpointOf(envelope: Record<string, unknown>, catalog: Catalog):
     throw new RelayError(
       400,
       'UNSUPPORTED_PROVIDER',
-      '此转发仅支持 OpenAI、火山方舟、阿里云百炼、DeepSeek、FLUX、可灵、海螺、Vidu 和服务端添加的视频服务',
+      '此转发仅支持 OpenAI、火山方舟、阿里云百炼、DeepSeek、FLUX、ImagineArt、可灵、海螺、Vidu 和服务端添加的视频服务',
     );
-  const base = provider === 'fal' ? OFFICIAL_BASE_URLS.fal : catalog.baseUrls[provider];
+  const base =
+    provider === 'fal' || provider === 'imagineart'
+      ? OFFICIAL_BASE_URLS[provider]
+      : catalog.baseUrls[provider];
   if (asked !== base && asked !== OFFICIAL_BASE_URLS[provider]) {
     throw new RelayError(
       400,
@@ -169,9 +174,14 @@ export function validateTarget(envelope: unknown, catalog: Catalog = officialCat
     throw new RelayError(400, 'INVALID_OPERATION', '不支持此接口或请求方式');
   }
   const flux = provider === 'fal' && method === 'POST' && path === FLUX_IMAGE.path;
-  const image = flux || path === '/images/generations' || path === '/images/edits';
+  const imagine = provider === 'imagineart' && imagineArtRoute(method, path);
+  const image =
+    flux ||
+    (imagine && path === IMAGINEART_IMAGE.create) ||
+    path === '/images/generations' ||
+    path === '/images/edits';
   const video = manifest && routeOf(manifest, method, path);
-  let allowed = flux || Boolean(video);
+  let allowed = imagine || flux || Boolean(video);
   if (provider === 'openai' || provider === 'ark') {
     allowed ||=
       method === 'POST' && (path === '/images/generations' || path === '/chat/completions');
@@ -237,7 +247,8 @@ async function forward(target: Target, fetchImpl: FetchImpl, signal: AbortSignal
       );
       // Keep the provider's code (e.g. a safety-review code) so the client can explain it.
       const code = isObject(error) ? (error.code ?? error.type) : payload.code;
-      if (typeof code === 'string' && /^[\w.-]{1,120}$/.test(code)) upstreamCode = code;
+      if (typeof code === 'string' && !code.includes(target.apiKey) && /^[\w.-]{1,120}$/.test(code))
+        upstreamCode = code;
     }
     const status = response.status >= 400 && response.status <= 599 ? response.status : 502;
     return failure(

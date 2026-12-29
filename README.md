@@ -59,9 +59,12 @@ On macOS, open the resulting `帧外.app`. On Windows x64, run `FRAMEOUT.exe` in
 | OpenAI                                   | Yes              | No               | Yes              |
 | Volcengine Ark (火山方舟)                | Yes              | Yes              | Yes              |
 | fal · FLUX.1 Schnell                     | Yes              | No               | No               |
+| ImagineArt                               | Yes              | No               | 2.0 only, up to 3 |
 | Custom compatible service (experimental) | Yes              | Yes              | No               |
 
 The backend forwards OpenAI, Ark and FLUX requests to their official endpoints by default. Use your own fal key for FLUX.1 Schnell text-to-image. fal bills each generation. OpenAI-compatible services connect directly from the browser and need to allow cross-origin requests.
+
+Choose **ImagineArt** in **API settings** and enter your [ImagineArt key](https://platform.imagine.art/keys). The web relay forwards API calls to the official service. Choose 2.0, 1.5, 1.5 Pro or Z-Image Turbo for text prompts. With up to three references, 2.0 uploads local images directly to ImagineArt using signed URLs and switches to edit mode. ImagineArt bills generation. FRAMEOUT submits each generation once and retries only status checks. If the result is unclear, check your [ImagineArt dashboard](https://platform.imagine.art/) before submitting again.
 
 On desktop, open **API settings**, find **Import a video service manifest (JSON)**, and confirm its full base URL. The key you enter for the imported service is tied to that address and authentication scheme. Older keys saved before this change need to be entered again. Check the provider for pricing. See the [manifest fields and example](deploy/README.md#自定义视频服务清单).
 

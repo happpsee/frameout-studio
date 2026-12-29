@@ -39,7 +39,12 @@ type Props = {
 /** What generating these pictures would cost, each with the sheet pictures its names bring in. */
 function picturesPrice(shots: Card[], project: ProjectState, config: AIConfig, library: Library) {
   const base = supportsReferences(config.provider) ? referenceCards(project).length : 0;
-  const room = pictureRoom({ provider: config.provider, video: false, base });
+  const room = pictureRoom({
+    provider: config.provider,
+    imageModel: config.imageModel,
+    video: false,
+    base,
+  });
   let total = 0;
   for (const shot of shots) {
     const hits = library ? castInText(shot.prompt ?? '', project.world, library) : [];

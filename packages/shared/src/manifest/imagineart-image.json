@@ -1,0 +1,19 @@
+{
+  "models": {
+    "imagineart-2.0": "ImagineArt 2.0",
+    "imagineart-1.5": "ImagineArt 1.5",
+    "imagineart-1.5-pro": "ImagineArt 1.5 Pro",
+    "z-image-turbo": "Z-Image Turbo"
+  },
+  "defaultModel": "imagineart-2.0",
+  "editModel": "imagineart-2.0-edit",
+  "maxReferences": 3,
+  "maxPrompt": 2000,
+  "sizes": ["16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3"],
+  "create": "/image/generate",
+  "poll": "/generations/{id}/status",
+  "intervalMs": 3000,
+  "upload": "/assets/files/uploads",
+  "uploadPoll": "/assets/files/{id}/status",
+  "uploadIntervalMs": 2000
+}
