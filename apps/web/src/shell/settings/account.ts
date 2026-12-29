@@ -70,6 +70,12 @@ export const accountVideoLabel = (service: AccountVideoService) =>
   })[service];
 
 let token = '';
+// Scopes private caches to this sign-in, even before /me returns. Balance updates keep the same id.
+let sessionId = 0;
+function setToken(next: string) {
+  token = next;
+  sessionId++;
+}
 /** The 百炼 key for this session, when it is not remembered in the keychain. */
 let wanKey = '';
 /** The DeepSeek key for this session, when it is not remembered in the keychain. */
@@ -91,15 +97,16 @@ let accountVideo: AccountVideoService = 'ark';
 /** Why the last 企业账号 sign-in did not work, shown by the sign-in form. */
 let problem = '';
 let snapshot: {
+  sessionId: number;
   view: AccountView | null;
   sources: Record<Capability, Source>;
   accountVideo: AccountVideoService;
   signedIn: boolean;
   problem: string;
-} = { view, sources, accountVideo, signedIn: false, problem };
+} = { sessionId, view, sources, accountVideo, signedIn: false, problem };
 const listeners = new Set<() => void>();
 function changed() {
-  snapshot = { view, sources, accountVideo, signedIn: Boolean(token), problem };
+  snapshot = { sessionId, view, sources, accountVideo, signedIn: Boolean(token), problem };
   listeners.forEach(listener => listener());
 }
 
@@ -137,7 +144,10 @@ export function loadAccount() {
   const service = readStoredValue(ACCOUNT_VIDEO_KEY);
   if ((ACCOUNT_VIDEO_SERVICES as readonly (string | null)[]).includes(service))
     accountVideo = service as AccountVideoService;
-  token ||= rememberedKey('frameout-account') || serverSession();
+  if (!token) {
+    const saved = rememberedKey('frameout-account') || serverSession();
+    if (saved) setToken(saved);
+  }
   changed();
   if (backFromOidc()) return;
   if (token) void refreshAccount();
@@ -239,15 +249,16 @@ async function signIn(
 }
 
 async function adopt(signed: Signed, remember: boolean) {
-  token = signed.token;
+  setToken(signed.token);
   view = {
     id: signed.account.id,
     email: signed.account.email,
     balanceFen: signed.account.balance_fen,
   };
   problem = '';
-  if (remember && canRememberKeys()) await rememberKey('frameout-account', token);
   changed();
+  if (remember && canRememberKeys()) await rememberKey('frameout-account', token);
+  if (token !== signed.token) return;
   // On a server that keeps people's work: from now on the projects are the ones stored there.
   rememberServerSession(token);
 }
@@ -259,7 +270,7 @@ export const login = (email: string, password: string, remember: boolean) =>
 
 async function forget(session: string) {
   if (!session || token !== session) return;
-  token = '';
+  setToken('');
   view = null;
   changed();
   rememberServerSession(null);
@@ -435,7 +446,7 @@ export function sourced(config: AIConfig, capability: Capability, images = false
 
 /** Tests only. */
 export function resetAccountForTests() {
-  token = '';
+  setToken('');
   wanKey = '';
   deepseekKey = '';
   klingKey = '';

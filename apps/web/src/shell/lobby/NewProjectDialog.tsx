@@ -2,7 +2,8 @@
 // way the canvas is theirs alone; a team project can also use that team's asset library.
 import { type FormEvent, useState, useSyncExternalStore } from 'react';
 import { msg } from '../../i18n';
-import { subscribeTeams, teamsSnapshot, type Team } from '../../core/team/teams';
+import TeamReadStatus from '../../core/team/TeamReadStatus';
+import { subscribeTeams, teamListSnapshot, type Team } from '../../core/team/teams';
 import { accountSnapshot, subscribeAccount } from '../settings/account';
 import { LobbyDialog } from './LobbyDialogs';
 import { PERSONAL, type Owner } from './ProjectOwners';
@@ -13,12 +14,14 @@ export default function NewProjectDialog(props: {
   onCreate: (team: Team | undefined) => void;
   onClose: () => void;
 }) {
-  const { signedIn } = useSyncExternalStore(subscribeAccount, accountSnapshot);
+  const { signedIn, sessionId } = useSyncExternalStore(subscribeAccount, accountSnapshot);
   // Only the teams the user is in now, not ones an old project names.
-  const teams = useSyncExternalStore(subscribeTeams, teamsSnapshot);
-  const [owner, setOwner] = useState<Owner>(
-    teams.some(team => team.id === props.initial) ? props.initial : PERSONAL,
-  );
+  const { teams, status } = useSyncExternalStore(subscribeTeams, teamListSnapshot);
+  const [selection, select] = useState({ sessionId, value: props.initial });
+  const owner =
+    sessionId === selection.sessionId && teams.some(team => team.id === selection.value)
+      ? selection.value
+      : PERSONAL;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     props.onCreate(teams.find(team => team.id === owner));
@@ -31,7 +34,7 @@ export default function NewProjectDialog(props: {
         name="owner"
         value={value}
         checked={owner === value}
-        onChange={() => setOwner(value)}
+        onChange={() => select({ sessionId, value })}
       />
       <span>
         <strong>{title}</strong>
@@ -59,18 +62,22 @@ export default function NewProjectDialog(props: {
               ),
             ),
           )}
-          {!teams.length && (
-            <p className="fo-lobby-owner-none">
-              {signedIn
-                ? msg(
-                    '你还没有加入团队。加入后，新建项目时可以选择团队，用团队共享的角色和场景。',
-                    'You are not in a team yet. Once you are, a project can use the team’s shared assets.',
-                  )
-                : msg(
-                    '登录帧外账号并加入团队后，可以建团队项目，用团队共享的角色和场景。',
-                    'Sign in to a FRAMEOUT account and join a team to make team projects.',
-                  )}
-            </p>
+          {status !== 'ready' ? (
+            <TeamReadStatus loading={status === 'loading'} />
+          ) : (
+            !teams.length && (
+              <p className="fo-lobby-owner-none">
+                {signedIn
+                  ? msg(
+                      '你还没有加入团队。加入后，新建项目时可以选择团队，用团队共享的角色和场景。',
+                      'You are not in a team yet. Once you are, a project can use the team’s shared assets.',
+                    )
+                  : msg(
+                      '登录帧外账号并加入团队后，可以建团队项目，用团队共享的角色和场景。',
+                      'Sign in to a FRAMEOUT account and join a team to make team projects.',
+                    )}
+              </p>
+            )
           )}
         </fieldset>
         <div className="fo-lobby-dialog-actions">

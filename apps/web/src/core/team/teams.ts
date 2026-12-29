@@ -1,6 +1,7 @@
 // The teams the signed-in 帧外账号 belongs to. A team shares assets; each member's projects and
-// canvases stay their own. Signed out, or before the service knows of teams, there are none, and
-// every project is personal.
+// canvases stay their own. Memberships and pending requests belong to one sign-in only.
+import { queue } from '@frameout/shared';
+import { msg } from '../../i18n';
 import { accountCall, accountSnapshot, subscribeAccount } from '../../shell/settings/account';
 
 export interface Team {
@@ -30,26 +31,48 @@ type RawDetail = RawTeam & {
   members: { user_id: number; email: string; role: string; can_publish: boolean }[];
   invites: { id: number; email: string }[];
 };
-const myTeam = (raw: RawTeam): MyTeam | undefined => {
+function myTeam(raw: RawTeam): MyTeam {
   const team = cleanTeam(raw);
-  return team && { ...team, owner: raw.role === 'owner', canPublish: Boolean(raw.can_publish) };
-};
-const detail = (raw: RawDetail): TeamDetail => ({
-  ...myTeam(raw)!,
-  members: raw.members.map(member => ({
-    userId: member.user_id,
-    email: member.email,
-    owner: member.role === 'owner',
-    canPublish: member.can_publish,
-  })),
-  invites: raw.invites,
-  mailInvites: raw.mail_invites,
-});
+  if (!team || typeof raw.name !== 'string') throw new Error('Invalid team');
+  return { ...team, owner: raw.role === 'owner', canPublish: Boolean(raw.can_publish) };
+}
+function detail(raw: RawDetail, expected?: string): TeamDetail {
+  if (
+    !raw ||
+    (expected && raw.id !== expected) ||
+    !Array.isArray(raw.members) ||
+    !Array.isArray(raw.invites) ||
+    raw.members.some(member => typeof member?.email !== 'string') ||
+    raw.invites.some(invite => typeof invite?.email !== 'string')
+  )
+    throw new Error(msg('团队详情格式有误', 'Invalid team details'));
+  return {
+    ...myTeam(raw),
+    members: raw.members.map(member => ({
+      userId: member.user_id,
+      email: member.email,
+      owner: member.role === 'owner',
+      canPublish: member.can_publish,
+    })),
+    invites: raw.invites,
+    mailInvites: raw.mail_invites,
+  };
+}
 
-let teams: MyTeam[] = [];
-let loadedFor: boolean | null = null;
+interface TeamList {
+  teams: MyTeam[];
+  status: 'loading' | 'ready' | 'error';
+}
+const signedOut: TeamList = { teams: [], status: 'ready' };
+const loading: TeamList = { teams: [], status: 'loading' };
+let state: TeamList = signedOut;
+let loadedFor: number | undefined;
+let latest = 0;
 const listeners = new Set<() => void>();
-const changed = () => listeners.forEach(listener => listener());
+function publish(next: TeamList) {
+  state = next;
+  listeners.forEach(listener => listener());
+}
 
 export const cleanTeam = (raw: unknown): Team | undefined => {
   const team = raw as Partial<Team> | null;
@@ -58,25 +81,42 @@ export const cleanTeam = (raw: unknown): Team | undefined => {
     : undefined;
 };
 
-/** Asks the service again; signed out, the list is empty. */
+/** Recheck ownership on read, including the first render after time without subscribers. */
+export function teamListSnapshot() {
+  const { signedIn, sessionId } = accountSnapshot();
+  if (!signedIn) return signedOut;
+  return loadedFor === sessionId ? state : loading;
+}
+export const teamsSnapshot = () => teamListSnapshot().teams;
+
 export async function loadTeams() {
-  const signedIn = accountSnapshot().signedIn;
-  loadedFor = signedIn;
-  const reply = signedIn
-    ? await accountCall<{ teams?: RawTeam[] }>('/teams').catch(() => null)
-    : null;
-  teams = (reply?.teams ?? []).map(myTeam).filter((team): team is MyTeam => Boolean(team));
-  changed();
+  const { signedIn, sessionId } = accountSnapshot();
+  const request = ++latest;
+  const keepList = loadedFor === sessionId && state.status === 'ready';
+  loadedFor = sessionId;
+  if (!signedIn) return publish(signedOut);
+  if (!keepList) publish(loading);
+  let result: TeamList;
+  try {
+    const reply = await accountCall<{ teams: RawTeam[] }>('/teams');
+    if (!Array.isArray(reply?.teams)) throw new Error('Invalid team list');
+    const teams = reply.teams.map(myTeam);
+    if (new Set(teams.map(team => team.id)).size !== teams.length)
+      throw new Error('Duplicate team');
+    result = { teams, status: 'ready' };
+  } catch {
+    result = { teams: [], status: 'error' };
+  }
+  if (request === latest && accountSnapshot().sessionId === sessionId) publish(result);
 }
 
-export const teamsSnapshot = () => teams;
 export function subscribeTeams(listener: () => void) {
   listeners.add(listener);
-  // Signing in or out changes whose teams these are.
-  const stop = subscribeAccount(() => {
-    if (accountSnapshot().signedIn !== loadedFor) void loadTeams();
-  });
-  if (loadedFor === null) void loadTeams();
+  const check = () => {
+    if (accountSnapshot().sessionId !== loadedFor) void loadTeams();
+  };
+  const stop = subscribeAccount(check);
+  check();
   return () => {
     listeners.delete(listener);
     stop();
@@ -90,26 +130,58 @@ const send = (method: string, body?: unknown): RequestInit => ({
   ...(body === undefined ? {} : { body: JSON.stringify(body) }),
 });
 
+function requireSession(sessionId: number) {
+  if (sessionId !== accountSnapshot().sessionId)
+    throw new Error(msg('登录账号已变更', 'The signed-in account changed'));
+}
+
+// Serialize changes to one team, including the read after a removal. Other teams and other
+// sign-ins have independent queues. Recheck both before sending and before any follow-up.
+const queueKey = (session: number, team: string) => `members:${session}:${team}`;
+function change<T>(id: string, work: (session: number) => Promise<T>) {
+  const { sessionId } = accountSnapshot();
+  return queue(queueKey(sessionId, id), () => {
+    requireSession(sessionId);
+    return work(sessionId);
+  });
+}
+
 export async function createTeam(name: string) {
+  const { sessionId } = accountSnapshot();
   const made = detail(await accountCall<RawDetail>('/teams', send('POST', { name })));
+  requireSession(sessionId);
   await loadTeams();
   return made;
 }
-export const teamDetail = async (id: string) =>
-  detail(await accountCall<RawDetail>(`/teams/${id}`));
-export const inviteToTeam = async (id: string, email: string) =>
-  detail(await accountCall<RawDetail>(`/teams/${id}/invites`, send('POST', { email })));
-export const cancelInvite = async (id: string, invite: number) =>
-  detail(await accountCall<RawDetail>(`/teams/${id}/invites/${invite}`, send('DELETE')));
-export const allowPublishing = async (id: string, member: number, allowed: boolean) =>
-  detail(
-    await accountCall<RawDetail>(
-      `/teams/${id}/members/${member}`,
-      send('PATCH', { can_publish: allowed }),
-    ),
-  );
+
+const readDetail = async (id: string) => detail(await accountCall<RawDetail>(`/teams/${id}`), id);
+
+export async function teamDetail(id: string) {
+  const { sessionId } = accountSnapshot();
+  // Reopening waits for edits already made here, without queuing behind stale reads.
+  await queue(queueKey(sessionId, id), () => {});
+  requireSession(sessionId);
+  return readDetail(id);
+}
+
+const edit = (id: string, path: string, init: RequestInit) =>
+  change(id, async () => detail(await accountCall<RawDetail>(`/teams/${id}${path}`, init), id));
+
+export const inviteToTeam = (id: string, email: string) =>
+  edit(id, '/invites', send('POST', { email }));
+export const cancelInvite = (id: string, invite: number) =>
+  edit(id, `/invites/${invite}`, send('DELETE'));
+export const allowPublishing = (id: string, member: number, allowed: boolean) =>
+  edit(id, `/members/${member}`, send('PATCH', { can_publish: allowed }));
+
 /** The creator removes someone, or a member leaves (member = themselves). */
-export async function removeFromTeam(id: string, member: number, leaving: boolean) {
-  await accountCall(`/teams/${id}/members/${member}`, send('DELETE'));
-  if (leaving) await loadTeams();
+export function removeFromTeam(id: string, member: number, leaving: false): Promise<TeamDetail>;
+export function removeFromTeam(id: string, member: number, leaving: true): Promise<void>;
+export function removeFromTeam(id: string, member: number, leaving: boolean) {
+  return change(id, async session => {
+    await accountCall(`/teams/${id}/members/${member}`, send('DELETE'));
+    requireSession(session);
+    if (leaving) return loadTeams();
+    return readDetail(id);
+  });
 }
