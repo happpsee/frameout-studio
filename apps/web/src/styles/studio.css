@@ -2294,7 +2294,10 @@ body[data-studio='true'] {
 }
 
 /* Compact web toolbar. Keep the same controls and their accessible names in both languages. */
-@media (max-width: 1100px) {
+@media (max-width: 1240px) {
+  .fo-studio:not(.is-desktop) .fo-project-title-input {
+    max-width: 100%;
+  }
   .fo-studio:not(.is-desktop) .fo-header-actions {
     gap: 7px;
   }
@@ -2312,7 +2315,8 @@ body[data-studio='true'] {
   }
 }
 
-@media (max-width: 740px) {
+/* The canvas/list tabs take up space again above 820px. */
+@media (max-width: 740px), (min-width: 821px) and (max-width: 950px) {
   .fo-studio:not(.is-desktop) .fo-header {
     padding-inline: 8px;
     gap: 4px;
@@ -2343,19 +2347,34 @@ body[data-studio='true'] {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-@media (max-width: 360px) {
+/* Keep the shot plan label, sharing the remaining row between icon and language buttons. */
+@media (max-width: 440px) {
   .fo-studio:not(.is-desktop) .fo-header {
     padding-inline: 4px;
-    gap: 2px;
-  }
-  .fo-studio:not(.is-desktop) .fo-header-actions {
-    gap: 1px;
-  }
-  .fo-header .fo-language-switch {
-    padding-inline: 2px;
+    gap: 0;
   }
   .fo-studio:not(.is-desktop) .fo-back-projects {
-    padding-inline: 4px;
+    width: 10vw;
+    justify-content: center;
+    padding-inline: 0;
+  }
+  .fo-studio:not(.is-desktop) .fo-header-actions {
+    flex: 1;
+    gap: 0;
+  }
+  .fo-studio:not(.is-desktop) .fo-header-actions > button:not(.fo-flow-button) {
+    flex: 1 1 32px;
+    min-width: 0;
+    min-height: 38px;
+    padding-inline: 0;
+  }
+  .fo-studio:not(.is-desktop) .fo-header-actions .fo-flow-button {
+    padding-inline: 1px;
+  }
+  .fo-studio:not(.is-desktop)
+    .fo-header
+    :is(.fo-language-switch > svg, .fo-fine-cut-button > span:not([data-icon])) {
+    display: none;
   }
 }
 
