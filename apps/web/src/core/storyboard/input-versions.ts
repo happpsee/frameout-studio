@@ -6,7 +6,8 @@ import { updateCrc } from '../project/checksum';
 import type { AssetLook, WorldAsset, WorldLibrary } from '../world/world-library';
 
 const encoder = new TextEncoder();
-const version = (value: unknown) => ~updateCrc(-1, encoder.encode(JSON.stringify(value))) >>> 0;
+export const version = (value: unknown) =>
+  ~updateCrc(-1, encoder.encode(JSON.stringify(value))) >>> 0;
 export const isVersion = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
 

@@ -74,6 +74,7 @@ type GenerationRequest = {
   config?: AIConfig;
   /** Template settings have already been checked against the approved provider and payer. */
   template?: boolean;
+  grid?: EngineImageRequest['grid'];
   position?: { x: number; y: number };
   /** The card being regenerated: place the new take beside it and keep their history together. */
   near?: Card;
@@ -570,6 +571,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
               config: generationConfig,
               at: request?.position ?? position(request?.near),
               label,
+              grid: request?.grid,
               referenceIds: linked.map(card => card.id),
               ...castRecord,
               textIds: request?.textIds,
@@ -581,9 +583,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
           );
           if (!current(task)) return;
           // A failure is already on the canvas as a failed card; only say so.
-          const message = outcome.ok
-            ? msg('图片已加入画布', 'Image added to the canvas')
-            : outcome.message;
+          const message = outcome.message ?? msg('图片已加入画布', 'Image added to the canvas');
           toast(message);
           notify(outcome.ok ? 'succeeded' : 'failed', message);
           return;
@@ -872,6 +872,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
     link.click();
   }
   return {
+    engineOn,
     mode,
     setMode,
     prompt,

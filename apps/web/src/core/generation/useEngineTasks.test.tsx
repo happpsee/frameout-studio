@@ -43,7 +43,9 @@ function setup() {
   const update = (recipe: (draft: ProjectState) => void) => {
     project = produce(project, recipe);
   };
-  const { result } = renderHook(() => useEngineTasks({ projectId: 'p1', update }));
+  const { result } = renderHook(() =>
+    useEngineTasks({ projectId: 'p1', update, getProject: () => project, flush: async () => {} }),
+  );
   const run = (prompt: string, takeGroupId?: string) =>
     result.current!.run(
       {

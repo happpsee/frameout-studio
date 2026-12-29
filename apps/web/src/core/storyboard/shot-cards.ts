@@ -141,12 +141,21 @@ export function placeShots(draft: ProjectState, note: Note, shots: AiShot[]): st
 }
 
 /** Shot cards still waiting to be generated, in reading order. */
-export const waitingShots = (cards: Card[]) =>
-  cards
+export function waitingShots(cards: Card[]) {
+  const pending = new Set(
+    cards.flatMap(({ job }) =>
+      job?.engine && job.grid && ['queued', 'running', 'submitting'].includes(job.status)
+        ? job.grid.cells.map(cell => cell.id)
+        : [],
+    ),
+  );
+  return cards
     .filter(
       card =>
+        !pending.has(card.id) &&
         card.label === DRAFT_LABEL &&
         card.storyboard &&
         shotText(card.prompt ?? '', card.storyboard, 'image'),
     )
     .sort((a, b) => a.y - b.y || a.x - b.x);
+}

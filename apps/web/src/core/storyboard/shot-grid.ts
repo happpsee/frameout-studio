@@ -58,8 +58,14 @@ export function planGrid(
 }
 
 /** Write every tile first. If cutting or storage fails leave both the paid master and drafts intact. */
-export async function fillGrid(master: Card, shots: Card[], side: number, update: UpdateProject) {
-  const bitmap = await createImageBitmap(await readCardMedia(master));
+export async function fillGrid(
+  master: Card,
+  shots: Card[],
+  side: number,
+  update: UpdateProject,
+  original?: Blob,
+) {
+  const bitmap = await createImageBitmap(original ?? (await readCardMedia(master)));
   const media: string[] = [];
   try {
     const cells = gridCells(bitmap.width, bitmap.height, side, side).slice(0, shots.length);
