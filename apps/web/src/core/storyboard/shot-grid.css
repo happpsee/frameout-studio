@@ -1,0 +1,82 @@
+.fo-studio .fo-shot-grid {
+  width: min(610px, calc(100vw - 28px));
+  max-height: calc(100dvh - 44px);
+  background: var(--fo-panel);
+  color: var(--fo-text-1);
+  font-size: var(--fo-t-sm);
+  padding: 20px;
+  border: 1px solid var(--fo-line);
+  border-radius: var(--fo-radius-m);
+  white-space: normal;
+  line-height: 1.55;
+}
+.fo-shot-grid :is(header, footer) {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.fo-shot-grid h2 {
+  margin: 0;
+  font-size: var(--fo-t-lg);
+}
+.fo-shot-grid select,
+.fo-shot-grid button:not(.fo-primary-button) {
+  padding: 7px 12px;
+  border: 1px solid var(--fo-line-2);
+  background: var(--fo-field);
+  color: var(--fo-text-1);
+  border-radius: var(--fo-radius-s);
+  cursor: pointer;
+}
+.fo-shot-grid select {
+  margin-left: 8px;
+}
+.fo-shot-grid footer span {
+  width: 100%;
+  color: var(--fo-text-5);
+}
+.fo-shot-grid footer strong {
+  margin-right: auto;
+}
+.fo-shot-grid p {
+  color: var(--fo-text-2);
+  margin: 14px 0;
+}
+.fo-shot-grid .fo-shot-cells {
+  display: grid;
+  gap: 4px;
+  margin-top: 16px;
+}
+.fo-shot-cells > div {
+  background: var(--fo-field);
+  color: var(--fo-text-5);
+  display: flex;
+  aspect-ratio: 16/9;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  min-width: 0;
+  padding: 6px;
+  border-radius: var(--fo-radius-s);
+  overflow: hidden;
+  font-size: var(--fo-t-xs);
+}
+.fo-shot-cells strong {
+  color: var(--fo-text-1);
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fo-shot-cells small {
+  width: 100%;
+  text-align: center;
+  color: var(--fo-text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 10px;
+  font: inherit;
+}

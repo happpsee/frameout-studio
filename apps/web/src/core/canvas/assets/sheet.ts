@@ -30,7 +30,7 @@ export const png = (canvas: HTMLCanvasElement) =>
   new Promise<Blob>((ok, fail) =>
     canvas.toBlob(blob => (blob ? ok(blob) : fail(new Error('图片输出失败。'))), 'image/png'),
   );
-export async function cutSheet(source: HTMLCanvasElement, rectangles: Rect[], name: string) {
+export async function cutSheet(source: CanvasImageSource, rectangles: Rect[], name: string) {
   const files: File[] = [];
   for (const [i, rect] of rectangles.entries()) {
     const tile = document.createElement('canvas');
