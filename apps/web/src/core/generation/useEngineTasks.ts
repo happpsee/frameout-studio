@@ -1,10 +1,11 @@
+import { restorePaidJobs } from './restore-paid-jobs';
 import { frameLine } from '../storyboard/input-versions';
 import type { CastEntry } from '../world/cast';
 import { displayProviderError } from './provider-error-text';
 import { msg } from '../../i18n';
 import { shotVideoName } from '../storyboard/shot-cards';
 import { useEffect, useRef } from 'react';
-import { PROVIDERS } from '@frameout/shared';
+import { PROVIDERS, isAccountKey } from '@frameout/shared';
 import type { AIConfig, Card, ProjectState, UpdateProject } from '../../types';
 import { isDesktop } from '../../platform';
 import { PENDING_MEDIA, placeholder, preferenceOnly, uid } from '../project/project';
@@ -197,6 +198,11 @@ function videoPlaceholder(request: EngineVideoRequest, cardId: string, taskId: s
  * closes. A placeholder card waits on the canvas; when the task ends, the result (or the reason it
  * failed) takes its place, now or the next time this project opens.
  */
+const paymentOf = (config: AIConfig) => ({
+  apiKey: config.key,
+  teamBilling: isAccountKey(config.key) ? config.teamBilling : undefined,
+});
+
 export function useEngineTasks({ projectId, update }: Options) {
   const enabled = isDesktop();
   const waiters = useRef(new Map<string, (outcome: EngineOutcome) => void>());
@@ -238,12 +244,10 @@ export function useEngineTasks({ projectId, update }: Options) {
     const seen = (task: EngineTask) => {
       if (task.context?.projectId !== projectId) return;
       if (isEnded(task.status)) void settle(task);
-      else if (task.status === 'running') updateRunningTask(latestUpdate.current, task);
+      else if (task.status === 'running' || task.needsKey)
+        updatePendingTask(latestUpdate.current, task);
     };
-    return watchTasks(event => {
-      if (event.type === 'snapshot') event.tasks.forEach(seen);
-      if (event.type === 'task') seen(event.task);
-    });
+    return restorePaidJobs(projectId, seen, watchTasks);
   }, [enabled, projectId]);
 
   /** Hands the task to the engine and waits until its result is on the canvas. */
@@ -304,7 +308,7 @@ export function useEngineTasks({ projectId, update }: Options) {
             size: config.imageSize,
           },
           context: { projectId, cardId, label: request.label },
-          apiKey: config.key,
+          ...paymentOf(config),
         }),
       signal,
     );
@@ -344,7 +348,7 @@ export function useEngineTasks({ projectId, update }: Options) {
             resolution: config.resolution,
           },
           context: { projectId, cardId, label: 'AI 生成视频' },
-          apiKey: config.key,
+          ...paymentOf(config),
         }),
       signal,
     );
@@ -353,11 +357,22 @@ export function useEngineTasks({ projectId, update }: Options) {
   return enabled ? { run, runVideo } : null;
 }
 
-function updateRunningTask(update: UpdateProject, task: EngineTask) {
+function updatePendingTask(update: UpdateProject, task: EngineTask) {
   update(draft => {
     const job = findCard(draft, task.context?.cardId)?.job;
     if (!job) return;
+    if (task.needsKey) {
+      job.error =
+        task.teamBilling || task.paymentSource === 'account'
+          ? msg(
+              '等待原账号的付款凭据，请核对登录状态',
+              'Waiting for the original account. Check your sign-in.',
+            )
+          : msg('等待提交时的供应商密钥', 'Waiting for the original provider key.');
+      return;
+    }
     job.status = 'running';
+    job.error = '';
     if (task.progress !== undefined) job.progress = task.progress;
   }, false);
 }

@@ -3,6 +3,7 @@
 // key, say, and the director on the account. The sign-in is kept like a key: in memory, and in
 // the desktop keychain when the user asks.
 import { ACCOUNT_KEY_PREFIX, PROVIDERS } from '@frameout/shared';
+import { giveKey } from '../../core/generation/engine-tasks';
 import { msg } from '../../i18n';
 import type { AIConfig } from '../../types';
 import { readStoredValue, writeStoredValue } from '../../core/project/desktop-storage';
@@ -47,6 +48,7 @@ export const capabilityLabel = (capability: Capability) =>
   })[capability];
 
 export interface AccountView {
+  id?: number;
   email: string;
   balanceFen: number;
 }
@@ -102,6 +104,16 @@ function changed() {
 }
 
 export const accountSnapshot = () => snapshot;
+export const resumeAccountJob = (provider: AccountVideoService) =>
+  giveKey(provider, PROVIDERS[provider].baseUrl, ACCOUNT_KEY_PREFIX + token);
+export const resumeTeamJob = (billing: import('@frameout/shared').TeamBilling) =>
+  fetch('/api/tasks/team-session', {
+    method: 'POST',
+    credentials: 'omit',
+    redirect: 'error',
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify(billing),
+  }).then(reply => reply.ok);
 export function subscribeAccount(listener: () => void) {
   listeners.add(listener);
   return () => void listeners.delete(listener);
@@ -226,7 +238,7 @@ export async function accountBytes(path: string, upload?: Blob): Promise<Blob> {
   return response.blob();
 }
 
-type Signed = { account: { email: string; balance_fen: number }; token: string };
+type Signed = { account: { id?: number; email: string; balance_fen: number }; token: string };
 
 async function signIn(
   path: '/register' | '/login',
@@ -243,7 +255,11 @@ async function signIn(
 
 async function adopt(signed: Signed, remember: boolean) {
   token = signed.token;
-  view = { email: signed.account.email, balanceFen: signed.account.balance_fen };
+  view = {
+    id: signed.account.id,
+    email: signed.account.email,
+    balanceFen: signed.account.balance_fen,
+  };
   problem = '';
   if (remember && canRememberKeys()) await rememberKey('frameout-account', token);
   changed();
@@ -272,9 +288,10 @@ export async function logout() {
 /** The balance as the account backend has it now, after a call has been paid, say. */
 export async function refreshAccount() {
   if (!token) return;
-  const me = await accountCall<{ email: string; balance_fen: number }>('/me').catch(() => null);
-  if (me) {
-    view = { email: me.email, balanceFen: me.balance_fen };
+  const session = token;
+  const me = await accountCall<Signed['account']>('/me').catch(() => null);
+  if (me && session === token) {
+    view = { id: me.id, email: me.email, balanceFen: me.balance_fen };
     changed();
   }
 }
@@ -292,9 +309,9 @@ export function setAccountVideo(service: AccountVideoService) {
   changed();
 }
 
-export async function accountSpeech(body: string, signal?: AbortSignal) {
+export async function accountSpeech(body: string, signal?: AbortSignal, team = false) {
   if (!token || !usesAccount('voice')) throw new Error(msg('请先登录帧外账号', 'Sign in first'));
-  const request = fetch('/api/voice', {
+  const request = fetch(team ? '/api/voice/team' : '/api/voice', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     credentials: 'omit',

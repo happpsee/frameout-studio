@@ -9,6 +9,8 @@ import { useWorkspace } from '../project/useWorkspace';
 import { useGeneration } from './useGeneration';
 import { useWorkflow } from './useWorkflow';
 import { captureTemplate, templatePrice } from './workflow-templates';
+import { createWorkflow } from './workflow';
+import { approveConnections } from './template-billing';
 import { inspectBatch } from './batch-check';
 import { projectCost } from './pricing';
 
@@ -189,4 +191,54 @@ it('resumes a known job with the saved provider without starting another paid re
   expect(submitVideo).toHaveBeenCalledTimes(1);
   expect(getVideo).toHaveBeenCalledOnce();
   expect(vi.mocked(createClient).mock.calls[1][0]?.key).toBe(wan.key);
+});
+
+it('uses the current project wallet for approved steps and pauses on a payer change', async () => {
+  setSource('video', 'account');
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      Response.json({
+        token: 'account-only',
+        account: { id: 2, email: 'viewer@example.test', balance_fen: 200 },
+      }),
+    ),
+  );
+  await login('viewer@example.test', 'test-only', false);
+  const { run } = setup([ark, wan]);
+  const wallet = { team_id: 'team1', user_id: 2, project_id: 'p1', project_title: 'one' };
+  const config = { ...ark, teamBilling: wallet };
+  const approved = approveConnections(run(), config);
+  for (const step of run().steps) {
+    expect(approved(step, config)?.teamBilling).toEqual(wallet);
+    expect(approved(step, ark)).toBeUndefined();
+    expect(
+      approved(step, { ...config, teamBilling: { ...wallet, team_id: 'team2' } }),
+    ).toBeUndefined();
+    expect(approved(step, { ...config, teamBilling: { ...wallet, user_id: 3 } })).toBeUndefined();
+  }
+  expect(JSON.stringify(run())).not.toContain('teamBilling');
+});
+
+it('does not switch payment source on an ordinary shot plan after confirmation', async () => {
+  setSource('image', 'account');
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      Response.json({
+        token: 'member-only',
+        account: { id: 2, email: 'viewer@example.test', balance_fen: 200 },
+      }),
+    ),
+  );
+  await login('viewer@example.test', 'test-only', false);
+  const run = createWorkflow('远山', false, ark);
+  const config = {
+    ...ark,
+    teamBilling: { team_id: 'team1', user_id: 2, project_id: 'p1', project_title: 'one' },
+  };
+  const approve = approveConnections(run, config);
+  expect(approve(run.steps[0], config)).toBeDefined();
+  setSource('image', 'own');
+  expect(approve(run.steps[0], config)).toBeUndefined();
 });

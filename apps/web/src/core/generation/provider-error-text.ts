@@ -87,6 +87,8 @@ const messages: Readonly<Record<string, string>> = {
     'Execution was interrupted. The provider may have processed the request.',
   '任务 ID 无效': 'Invalid task ID.',
   任务缺少生成内容: 'The task has no generation input.',
+  '无法确认原任务的付款来源，未发出请求。请确认付款来源后重新生成':
+    'No request sent. Confirm the original payment source before trying again.',
   只有排队中的任务可以取消: 'Only queued tasks can be cancelled.',
   任务还没有结束: 'The task has not finished.',
   找不到这个任务: 'Task not found.',

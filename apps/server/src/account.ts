@@ -9,6 +9,7 @@ import { episodeMedia } from './episode-media.ts';
 import express, { type Router } from 'express';
 import {
   imagePrice,
+  isTeamBilling,
   OFFICIAL_BASE_URLS,
   RELAY_PATH,
   videoPrice,
@@ -247,13 +248,18 @@ export async function accountRelay(
     if (!settings.accountApi) {
       if (!settings.cloudUrl) return OFF();
       return await reply(
-        await fetchImpl(settings.cloudUrl + RELAY_PATH, {
-          method: 'POST',
-          headers: { authorization, 'content-type': 'application/json' },
-          body: JSON.stringify(envelope),
-          redirect: 'error',
-          signal: AbortSignal.timeout(settings.imageTimeout + 30_000),
-        }),
+        await fetchImpl(
+          settings.cloudUrl +
+            RELAY_PATH +
+            (isObject(envelope) && envelope.teamBilling !== undefined ? '/team' : ''),
+          {
+            method: 'POST',
+            headers: { authorization, 'content-type': 'application/json' },
+            body: JSON.stringify(envelope),
+            redirect: 'error',
+            signal: AbortSignal.timeout(settings.imageTimeout + 30_000),
+          },
+        ),
       );
     }
     return await platformCall(envelope, authorization, settings, fetchImpl);
@@ -277,6 +283,9 @@ async function platformCall(
   )
     return failure(400, 'UNSUPPORTED_PROVIDER', '帧外账号不支持这个服务商');
   const provider = envelope.provider as OfficialProvider;
+  const { teamBilling } = envelope;
+  if (teamBilling !== undefined && !isTeamBilling(teamBilling))
+    return failure(400, 'BAD_TEAM_BILLING', '请重新选择项目付款来源');
   const key = settings.platformKeys[provider];
   if (!key)
     return failure(503, 'PLATFORM_UNAVAILABLE', '帧外账号暂时不支持这个服务商，请用自己的 Key');
@@ -289,10 +298,16 @@ async function platformCall(
   const submitsVideo = target.video === 'create';
   if (fen > 0) {
     const detail = target.image ? '生成图片' : submitsVideo ? '生成视频' : '导演';
-    const held = await backend(settings, fetchImpl, 'POST', '/holds', {
-      body: { amount_fen: fen, detail },
-      authorization,
-    });
+    const held = await backend(
+      settings,
+      fetchImpl,
+      'POST',
+      teamBilling ? '/holds/team' : '/holds',
+      {
+        body: { amount_fen: fen, detail, team_billing: teamBilling },
+        authorization,
+      },
+    );
     if (!held.ok) return reply(held);
     holdId = ((await held.json()) as { hold_id: number }).hold_id;
   } else {
@@ -312,9 +327,13 @@ async function platformCall(
     );
   const ask: Backend = (method, route, o) => backend(settings, fetchImpl, method, route, o);
   if (holdId !== null) {
-    const done = result.status < 400;
+    const answer = parsed(result.body);
+    const done =
+      result.status < 400 &&
+      !(isObject(answer) && answer.error) &&
+      (!submitsVideo || taskOutcome(provider, answer) !== false);
     // A video is paid for when it is made: its hold waits for the task.
-    const task = done && submitsVideo ? submittedTask(provider, parsed(result.body)) : null;
+    const task = done && submitsVideo ? submittedTask(provider, answer) : null;
     // When the hold cannot be told to wait (or no task came back), the call is settled now.
     const waiting = task
       ? await ask('POST', `/holds/${holdId}/task`, { body: { task } }).then(

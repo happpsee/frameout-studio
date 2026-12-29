@@ -124,8 +124,12 @@ export default function CompareModels({ ids, cards, generation, busy, settings }
         {error && <p role="alert">{error}</p>}
         <div className="fo-compare-total">
           <span>
-            {account ? msg('帧外账号余额', 'FRAMEOUT balance') : msg('自有密钥', 'Your API keys')} ·{' '}
-            {msg(`${count} 条视频`, `${count} clips`)}
+            {account
+              ? generation.config.teamBilling
+                ? msg('团队钱包', 'Team wallet')
+                : msg('帧外账号余额', 'FRAMEOUT balance')
+              : msg('自有密钥', 'Your API keys')}{' '}
+            · {msg(`${count} 条视频`, `${count} clips`)}
           </span>
           <strong>
             {total === null

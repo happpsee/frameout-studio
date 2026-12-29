@@ -3,7 +3,7 @@ import { msg } from '../../i18n';
 // The desktop app's task engine, seen from the page: hand it a generation, hear back when it ends.
 // The engine runs in the local server process, so a generation survives closing the window.
 // Server side: apps/server/src/engine/. Design: docs/architecture/task-engine.md.
-import type { ProviderId } from '@frameout/shared';
+import type { ProviderId, TeamBilling } from '@frameout/shared';
 
 export type EngineTaskStatus =
   'queued' | 'running' | 'succeeded' | 'failed' | 'interrupted' | 'cancelled';
@@ -24,6 +24,10 @@ export interface EngineTask {
   progress?: number;
   error?: { code: string; message: string };
   context?: ImageTaskContext;
+  teamBilling?: TeamBilling;
+  provider?: ProviderId;
+  baseUrl?: string;
+  paymentSource?: 'account' | 'own';
   needsKey: boolean;
 }
 
@@ -64,9 +68,11 @@ export interface ImageTaskInput {
   request: { prompt: string; references: string[]; size: string };
   context: ImageTaskContext;
   apiKey: string;
+  teamBilling?: TeamBilling;
 }
 
-export const addImageTask = (input: ImageTaskInput) => call('', input).then(() => undefined);
+export const addImageTask = (input: ImageTaskInput) =>
+  call(input.teamBilling ? '/team' : '', input).then(() => undefined);
 
 export interface VideoTaskInput extends Omit<ImageTaskInput, 'request'> {
   request: {
@@ -82,7 +88,7 @@ export interface VideoTaskInput extends Omit<ImageTaskInput, 'request'> {
 }
 
 export const addVideoTask = (input: VideoTaskInput) =>
-  call('', { ...input, kind: 'video' }).then(() => undefined);
+  call(input.teamBilling ? '/team' : '', { ...input, kind: 'video' }).then(() => undefined);
 
 /** After a restart the engine has no keys; queued tasks wait until the page hands them back. */
 export const giveKey = (provider: ProviderId, baseUrl: string, apiKey: string) =>

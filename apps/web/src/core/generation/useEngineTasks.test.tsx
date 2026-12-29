@@ -124,3 +124,28 @@ test('a video the engine lost track of can still be queried by its provider job 
   });
   expect(card().job).toMatchObject({ id: 'cgt-1', status: 'paused', engine: false });
 });
+
+test('a queued job waiting on payment explains why, then clears the message when running', async () => {
+  const { run, ended, card } = setup();
+  await act(async () => {
+    const running = run('付款来源');
+    await Promise.resolve();
+    engine.listener({
+      type: 'task',
+      task: {
+        id: card().job!.id,
+        kind: 'image',
+        status: 'queued',
+        needsKey: true,
+        paymentSource: 'account',
+        context: { projectId: 'p1', cardId: card().id, label: 'AI 生成图片' },
+      },
+    });
+    expect(card().job?.status).toBe('queued');
+    expect(card().job?.error).toContain('原账号');
+    ended('running', card().id);
+    expect(card().job?.error).toBe('');
+    ended('succeeded', card().id);
+    await running;
+  });
+});

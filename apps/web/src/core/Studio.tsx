@@ -1,3 +1,4 @@
+import { ProjectPayment } from './team/ProjectPayment';
 import CastStrip from './world/CastStrip';
 import SaveToWorld from './world/SaveToWorld';
 import { msg } from '../i18n';
@@ -97,14 +98,7 @@ function needsInitialFit(projectId: string) {
   }
 }
 
-export default function Studio({
-  projectId,
-  reviewShot,
-  onCloseReview,
-  onClose,
-  onShowIntro = onClose,
-  active: isActive = true,
-}: {
+interface StudioProps {
   /** Mount with key={projectId}: undo history and generation state belong to one project. */
   projectId: string;
   reviewShot?: string;
@@ -113,7 +107,24 @@ export default function Studio({
   onClose: () => void;
   onShowIntro?: () => void;
   active?: boolean;
-}) {
+}
+
+export default function Studio(props: StudioProps) {
+  return (
+    <ProjectPayment projectId={props.projectId}>
+      <StudioContent {...props} />
+    </ProjectPayment>
+  );
+}
+
+function StudioContent({
+  projectId,
+  reviewShot,
+  onCloseReview,
+  onClose,
+  onShowIntro = onClose,
+  active: isActive = true,
+}: StudioProps) {
   const desktop = isDesktop();
   const {
     project,

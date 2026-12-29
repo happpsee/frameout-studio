@@ -123,3 +123,15 @@ test('a finished image is announced, served, and deleted on ack; the key never r
     assert.equal((await call(base, '/api/tasks/task-1/result')).status, 404);
   });
 });
+
+test('a desktop team request never accepts a missing payment choice or a provider key', async () => {
+  await withServer(noUpstream, async base => {
+    const billing = { team_id: 'team', project_id: 'project', project_title: '第一集', user_id: 5 };
+    assert.equal((await call(base, '/api/tasks/team', TASK)).status, 400);
+    assert.equal(
+      (await call(base, '/api/tasks/team', { ...TASK, teamBilling: billing })).status,
+      400,
+    );
+    assert.equal((await call(base, '/api/tasks')).json().tasks.length, 0);
+  });
+});

@@ -290,3 +290,68 @@ it('requires sign-in for account billing, without falling back to configured per
   }
   expect(() => comparisonRows(frames, models, project.cards)).toThrow();
 });
+
+it('shows the team payer and uses only that project for every account model', async () => {
+  setSource('video', 'account');
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      Response.json({
+        token: 'member-only',
+        account: { id: 2, email: 'viewer@example.test', balance_fen: 200 },
+      }),
+    ),
+  );
+  await login('viewer@example.test', 'test-only', false);
+  const teamBilling = { team_id: 'team1', user_id: 2, project_id: 'p1', project_title: 'one' };
+  const { result } = harness();
+  const profile = { ...config, teamBilling };
+  const compare = vi.fn();
+  render(
+    <CompareModels
+      ids={frames.map(f => f.id)}
+      cards={frames}
+      generation={{ ...result.current, config: profile, compare }}
+      settings={vi.fn()}
+      busy={false}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: '多模型对比' }));
+  expect(screen.getByText(/团队钱包/)).toBeTruthy();
+  for (const model of comparisonModels(profile, frames)) {
+    for (const clip of model.variants) expect(clip.config.teamBilling).toEqual(teamBilling);
+  }
+});
+
+it('does not start a team comparison after switching the project to personal billing', async () => {
+  setSource('video', 'account');
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      Response.json({
+        token: 'member-only',
+        account: { id: 2, email: 'viewer@example.test', balance_fen: 200 },
+      }),
+    ),
+  );
+  await login('viewer@example.test', 'test-only', false);
+  const old = {
+    ...config,
+    teamBilling: { team_id: 'team1', user_id: 2, project_id: 'p1', project_title: 'one' },
+  };
+  const rows = comparisonRows(frames, comparisonModels(old, frames).slice(0, 2), project.cards);
+  const { result } = harness();
+  await act(async () => result.current.compare(rows));
+  expect(fake.submitVideo).not.toHaveBeenCalled();
+  expect(createClient).not.toHaveBeenCalled();
+});
+
+it('stops an own-key batch before the next shot if the video payment source changes', async () => {
+  const { result } = harness();
+  fake.submitVideo.mockImplementation(async () => {
+    setSource('video', 'account');
+    return complete;
+  });
+  await act(async () => result.current.compare(plan()));
+  expect(fake.submitVideo).toHaveBeenCalledTimes(2);
+});

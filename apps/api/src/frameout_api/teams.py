@@ -11,7 +11,7 @@ import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import Boolean, ForeignKey, String, select
+from sqlalchemy import Boolean, ForeignKey, String, select, update
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
 from .invite_mail import EMAIL, InviteMail
@@ -34,6 +34,18 @@ class Member(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True, index=True)
     role: Mapped[str] = mapped_column(String(10), default="member")  # owner | member
     can_publish: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class Allowance(Base):
+    __tablename__ = "team_allowances"
+    team_id: Mapped[str] = mapped_column(ForeignKey("teams.id"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    limit_fen: Mapped[int]
+
+
+def lock_team(db: Session, team_id: str) -> None:
+    # Serialize membership removal, allowance changes and new holds on Postgres and SQLite.
+    db.execute(update(Team).where(Team.id == team_id).values(name=Team.name))
 
 
 class Invite(Base):
@@ -246,11 +258,15 @@ class Teams:
     def remove(self, team_id: str, user_id: int, member_id: int) -> None:
         """创建者移除别人，成员自己退出；创建者不能退出自己的团队。"""
         with self.session.begin() as db:
+            lock_team(db, team_id)
             if member_id != user_id:
                 self._owner(db, team_id, user_id)
             member = self._member(db, team_id, member_id)
             if member.role == "owner":
                 raise StoreError(409, "OWNER_STAYS", "团队创建者不能离开自己的团队")
+            allowance = db.get(Allowance, (team_id, member_id))
+            if allowance:
+                db.delete(allowance)
             from .team_notices import forget_team
 
             forget_team(db, team_id, member_id)

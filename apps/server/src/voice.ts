@@ -136,9 +136,11 @@ export function voiceRoutes(settings: Settings, fetchImpl: FetchImpl): Router {
     express.raw({ type: 'audio/wav', limit: MAX_RECORDING }),
     transcribe(fetchImpl, validKey),
   );
-  router.post('/', express.json({ limit: '16kb' }), async (req, res) => {
+  router.post(['/', '/team'], express.json({ limit: '16kb' }), async (req, res) => {
     const key = req.headers[VOICE_KEY_HEADER];
     const paid = req.body?.account === true;
+    if (/\/team\/?$/i.test(req.path) && (!paid || !req.body?.teamBilling))
+      return send(res, failure(400, 'BAD_TEAM_BILLING', '请重新选择项目付款来源'));
     if (!paid && !validKey(key))
       return send(res, failure(401, 'VOICE_KEY_MISSING', '先在 API 设置里填豆包语音的 API Key'));
     const { text, voice, speed } = (req.body ?? {}) as Record<string, unknown>;
@@ -152,8 +154,12 @@ export function voiceRoutes(settings: Settings, fetchImpl: FetchImpl): Router {
     const line = { text: text.trim(), voice, rate };
     try {
       const result = paid
-        ? await billing.charge(line, req.body.quoted, req.headers.authorization, platformKey =>
-            synthesize(fetchImpl, platformKey, line),
+        ? await billing.charge(
+            line,
+            req.body.quoted,
+            req.headers.authorization,
+            platformKey => synthesize(fetchImpl, platformKey, line),
+            req.body.teamBilling,
           )
         : await synthesize(fetchImpl, key as string, line);
       if (!Buffer.isBuffer(result)) return send(res, result);

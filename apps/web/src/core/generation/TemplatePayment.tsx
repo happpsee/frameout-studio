@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { useProjectBilling } from '../team/ProjectPayment';
 import { msg } from '../../i18n';
 import { accountSnapshot, subscribeAccount, usesAccount } from '../../shell/settings/account';
 import type { WorkflowStep } from '../../types';
@@ -9,10 +10,13 @@ export default function TemplatePayment({
   steps: Pick<WorkflowStep, 'mode' | 'config'>[];
 }) {
   const { signedIn } = useSyncExternalStore(subscribeAccount, accountSnapshot);
+  const team = useProjectBilling();
   const labels = steps.map(({ mode, config }) => {
     const source = usesAccount(mode)
       ? signedIn
-        ? msg('帧外账号余额', 'FRAMEOUT balance')
+        ? team
+          ? msg('团队钱包', 'Team wallet')
+          : msg('帧外账号余额', 'FRAMEOUT balance')
         : msg('帧外账号未登录', 'Sign in to FRAMEOUT')
       : msg('自有密钥', 'Your API key');
     return [

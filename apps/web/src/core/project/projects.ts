@@ -44,6 +44,8 @@ export interface ProjectSummary {
   deletedAt?: number;
   /** The team whose assets it uses; none for a personal project. Its canvas is still the owner's alone. */
   team?: Team;
+  /** Team wallet chosen by this account. Not exported with the canvas. */
+  teamWalletUser?: number;
 }
 /** `storage: 'legacy'` keeps a migrated project in the pre-project keys (browser storage was full). */
 type StoredProject = ProjectSummary & { storage?: 'legacy' };
@@ -104,6 +106,9 @@ function cleanEntry(value: unknown): StoredProject | null {
     entry.deletedAt = raw.deletedAt;
   if (raw.storage === 'legacy') entry.storage = 'legacy';
   if (cleanTeam(raw.team)) entry.team = cleanTeam(raw.team);
+  const payer = raw.teamWalletUser;
+  if (entry.team && typeof payer === 'number' && Number.isSafeInteger(payer) && payer > 0)
+    entry.teamWalletUser = payer;
   return entry;
 }
 
@@ -342,6 +347,15 @@ export function renameProject(id: string, title: string): void {
     const entry = index.projects.find(item => item.id === id);
     if (!entry || entry.title === value) return false;
     entry.title = value;
+  });
+}
+
+export function setProjectPayer(id: string, userId: number | undefined) {
+  changeIndex(index => {
+    const entry = index.projects.find(item => item.id === id);
+    if (!entry?.team) return false;
+    if (userId) entry.teamWalletUser = userId;
+    else delete entry.teamWalletUser;
   });
 }
 

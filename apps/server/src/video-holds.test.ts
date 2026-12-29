@@ -26,7 +26,8 @@ const query = (id: string) => ({
 /** The account backend and Ark: task `ok` was made, `bad` was refused. */
 function world() {
   return vi.fn(async (url: string, _init: RequestInit) => {
-    if (url === 'http://api.internal/holds') return Response.json({ hold_id: 7, balance_fen: 0 });
+    if (url === 'http://api.internal/holds' || url === 'http://api.internal/holds/team')
+      return Response.json({ hold_id: 7, balance_fen: 0 });
     if (url === 'http://api.internal/me') return Response.json({ id: 1 });
     if (url.startsWith('http://api.internal/')) return Response.json({ closed: true });
     if (url === ark + '/contents/generations/tasks') return Response.json({ id: 'cgt-1' });
@@ -141,3 +142,16 @@ it('a 可灵 video paid from the account is priced, waits for its task, and is c
     '/tasks/finish?task=kling%3A8936 {"ok":true}',
   ]);
 });
+
+it.each([{ error: { message: 'refused' } }, { status: 'failed' }])(
+  'releases a rejected team submission even on HTTP 200: %j',
+  async answer => {
+    const fallback = world();
+    const fetch = vi.fn(async (url: string, init: RequestInit) =>
+      url === ark + video.path ? Response.json(answer) : fallback(url, init),
+    );
+    const teamBilling = { team_id: 't', user_id: 1, project_id: 'p', project_title: '第一集' };
+    await accountRelay({ ...video, teamBilling }, 'Bearer t', cloud, fetch);
+    expect(sent(fetch).slice(1)).toEqual(['/holds/7/void ']);
+  },
+);

@@ -1,3 +1,4 @@
+import { useProjectBilling } from '../team/ProjectPayment';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { accountSnapshot, subscribeAccount } from '../../shell/settings/account';
 import { msg } from '../../i18n';
@@ -47,5 +48,6 @@ export function useVoicePayment() {
         : !rate
           ? msg('正在查询价格…', 'Checking price…')
           : '';
-  return { account, markup: account && signedIn && rate ? rate : undefined, problem };
+  const teamBilling = useProjectBilling();
+  return { account, teamBilling, markup: account && signedIn && rate ? rate : undefined, problem };
 }

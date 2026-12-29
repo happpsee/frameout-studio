@@ -19,6 +19,7 @@ import {
 } from './teams';
 import '../world/worlds.css';
 import './teams.css';
+import TeamWallet from './TeamWallet';
 
 const failed = (error: unknown) =>
   error instanceof Error ? error.message : msg('没有成功，请再试一次', 'That did not work');
@@ -122,6 +123,7 @@ function Members({ team, onChange }: { team: TeamDetail; onChange: (team: TeamDe
         ))}
       </ul>
       {team.owner && <Invite team={team} onInvited={next => run(Promise.resolve(next))} />}
+      <TeamWallet key={team.id} team={team} />
       {error && <small role="alert">{error}</small>}
     </>
   );

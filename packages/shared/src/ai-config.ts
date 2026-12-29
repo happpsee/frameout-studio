@@ -5,6 +5,8 @@ export interface AIConfig {
   provider: ProviderId;
   baseUrl: string;
   key: string;
+  /** Only at runtime. Project-specific, never part of the provider profile. */
+  teamBilling?: import('./relay.ts').TeamBilling;
   imageModel: string;
   videoModel: string;
   imageSize: string;

@@ -99,6 +99,34 @@ class Hold(Base):
     task: Mapped[str | None] = mapped_column(String(200), index=True, default=None)
 
 
+class TeamEntry(Base):
+    """A transfer in, or a team hold. A linked hold supplies its live status and task."""
+
+    __tablename__ = "team_entries"
+    __table_args__ = (UniqueConstraint("user_id", "transfer_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    team_id: Mapped[str] = mapped_column(String(16), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    amount_fen: Mapped[int] = mapped_column(Integer)
+    transfer_id: Mapped[str | None] = mapped_column(String(64))
+    hold_id: Mapped[int | None] = mapped_column(ForeignKey("holds.id"), unique=True)
+    project_id: Mapped[str | None] = mapped_column(String(64))
+    project_title: Mapped[str | None] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
+
+
+def team_balance(db: Session, team_id: str) -> int:
+    total = db.scalar(
+        select(func.sum(TeamEntry.amount_fen))
+        .outerjoin(Hold)
+        .where(
+            TeamEntry.team_id == team_id,
+            (TeamEntry.hold_id.is_(None)) | (Hold.status != "void"),
+        )
+    )
+    return int(total or 0)
+
+
 class StoreError(Exception):
     def __init__(self, status: int, code: str, message: str) -> None:
         super().__init__(message)
@@ -230,18 +258,21 @@ class Store:
 
     def balance(self, user_id: int) -> int:
         with self.session() as db:
-            return self._balance(db, user_id)
+            return self.available(db, user_id)
 
-    def _balance(self, db: Session, user_id: int) -> int:
-        total = db.scalar(
-            select(func.coalesce(func.sum(Entry.amount_fen), 0)).where(Entry.user_id == user_id)
+    def available(self, db: Session, user_id: int) -> int:
+        # Both operands must see the same snapshot when a hold is settling concurrently.
+        total = select(func.coalesce(func.sum(Entry.amount_fen), 0)).where(Entry.user_id == user_id)
+        held = select(func.coalesce(func.sum(Hold.amount_fen), 0)).where(
+            Hold.user_id == user_id,
+            Hold.status == "open",
+            ~select(TeamEntry.id).where(TeamEntry.hold_id == Hold.id).exists(),
         )
-        held = db.scalar(
-            select(func.coalesce(func.sum(Hold.amount_fen), 0)).where(
-                Hold.user_id == user_id, Hold.status == "open"
-            )
-        )
-        return int(total or 0) - int(held or 0)
+        return int(db.scalar(select(total.scalar_subquery() - held.scalar_subquery())) or 0)
+
+    def lock_balance(self, db: Session, user_id: int) -> None:
+        # SQLite ignores SELECT FOR UPDATE. Take a write lock before reading in either DB.
+        db.execute(update(User).where(User.id == user_id).values(email=User.email))
 
     def top_up(self, email: str, amount_fen: int, note: str) -> int:
         with self.session.begin() as db:
@@ -250,7 +281,7 @@ class Store:
                 raise StoreError(404, "NO_USER", "没有这个账号")
             db.add(Entry(user_id=user.id, amount_fen=amount_fen, kind="topup", detail=note[:200]))
             db.flush()
-            return self._balance(db, user.id)
+            return self.available(db, user.id)
 
     def history(self, user_id: int, limit: int = 50) -> list[Entry]:
         with self.session() as db:
@@ -263,9 +294,8 @@ class Store:
 
     def hold(self, user_id: int, amount_fen: int, detail: str) -> Hold:
         with self.session.begin() as db:
-            # 行锁在 SQLite 上是整库写锁，Postgres 上锁住这个用户，避免并发把余额扣成负数。
-            db.scalar(select(User).where(User.id == user_id).with_for_update())
-            if self._balance(db, user_id) < amount_fen:
+            self.lock_balance(db, user_id)
+            if self.available(db, user_id) < amount_fen:
                 raise StoreError(402, "LOW_BALANCE", "帧外账号余额不足，请先充值")
             hold = Hold(user_id=user_id, amount_fen=amount_fen, detail=detail[:200])
             db.add(hold)
@@ -289,6 +319,11 @@ class Store:
             if not hold:
                 raise StoreError(409, "HOLD_CLOSED", "这笔预扣已经结算或作废")
             charged = hold.amount_fen if amount_fen is None else min(amount_fen, hold.amount_fen)
+            team_entry = db.scalar(select(TeamEntry).where(TeamEntry.hold_id == hold_id))
+            if team_entry:
+                team_entry.amount_fen = -charged
+                db.flush()
+                return team_balance(db, team_entry.team_id)
             if charged > 0:
                 db.add(
                     Entry(
@@ -296,7 +331,7 @@ class Store:
                     )
                 )
             db.flush()
-            return self._balance(db, hold.user_id)
+            return self.available(db, hold.user_id)
 
     def void(self, hold_id: int) -> None:
         with self.session.begin() as db:

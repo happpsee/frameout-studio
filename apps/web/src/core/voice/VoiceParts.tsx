@@ -94,10 +94,10 @@ export function VoicePicker(props: {
 }) {
   const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle');
   const [error, setError] = useState('');
-  const { account, markup, problem } = useVoicePayment();
+  const { account, markup, problem, teamBilling } = useVoicePayment();
   const play = () => {
     setState('loading');
-    playSample(props.value, props.sample, markup).then(
+    playSample(props.value, props.sample, markup, teamBilling).then(
       () => setState('idle'),
       (caught: unknown) => {
         setState('error');

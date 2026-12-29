@@ -35,6 +35,8 @@ from .team_routes import team_routes
 from .team_series import SeriesLibrary
 from .teams import Teams
 from .video_store import VideoStore
+from .wallet import TeamBilling, Wallet
+from .wallet_routes import person, wallet_routes
 
 
 class Health(BaseModel):
@@ -65,8 +67,13 @@ class EntryOut(BaseModel):
 
 
 class HoldIn(BaseModel):
+    model_config = {"extra": "forbid"}
     amount_fen: int = Field(ge=0, le=100_000)
     detail: str = Field(default="", max_length=200)
+
+
+class TeamHoldIn(HoldIn):
+    team_billing: TeamBilling
 
 
 class HoldOut(BaseModel):
@@ -134,6 +141,8 @@ def create_app(
         share_routes(Shares(store.session, VideoStore("shares/")), signed_in),
         dependencies=[Internal],
     )
+    wallet = Wallet(store)
+    app.include_router(wallet_routes(wallet, signed_in), dependencies=[Internal])
     app.include_router(
         series_routes(SeriesLibrary(store.session), Notices(store.session), signed_in),
         dependencies=[Internal],
@@ -223,6 +232,13 @@ def create_app(
             EntryOut(amount_fen=e.amount_fen, kind=e.kind, detail=e.detail, created_at=e.created_at)
             for e in store.history(me[0].id)
         ]
+
+    @app.post("/holds/team", status_code=201, dependencies=[Internal])
+    def team_hold(body: TeamHoldIn, me: Me) -> HoldOut:
+        hold_id, available = wallet.reserve(
+            person(me), body.team_billing, body.amount_fen, body.detail
+        )
+        return HoldOut(hold_id=hold_id, balance_fen=available)
 
     @app.post("/holds", status_code=201, dependencies=[Internal])
     def hold(body: HoldIn, me: Me) -> HoldOut:

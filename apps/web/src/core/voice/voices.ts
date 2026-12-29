@@ -2,7 +2,7 @@
 // like a provider key: in memory, and in the desktop keychain when asked), and reading a line
 // aloud through the local server, which calls the service with that key.
 import { accountSpeech } from '../../shell/settings/account';
-import { voiceYuan, voiceFen } from '@frameout/shared';
+import { voiceYuan, voiceFen, type TeamBilling } from '@frameout/shared';
 import { msg } from '../../i18n';
 import { canRememberKeys, rememberedKey, rememberKey } from '../../shell/settings/secrets';
 
@@ -132,14 +132,22 @@ export async function speak(
   voice: string,
   signal?: AbortSignal,
   markup?: number,
+  teamBilling?: TeamBilling,
 ): Promise<Blob> {
   const key = voiceKey();
   if (!key && !markup)
     throw new Error(msg('先填豆包语音的 API Key', 'Add your Doubao Voice API key first'));
   const response = markup
     ? await accountSpeech(
-        JSON.stringify({ text, voice, account: true, quoted: voiceFen(text, voice, markup) }),
+        JSON.stringify({
+          text,
+          voice,
+          account: true,
+          teamBilling,
+          quoted: voiceFen(text, voice, markup),
+        }),
         signal,
+        !!teamBilling,
       )
     : await fetch('/api/voice', {
         method: 'POST',
@@ -185,8 +193,13 @@ export async function audioSeconds(blob: Blob) {
 
 let playing: HTMLAudioElement | null = null;
 /** Plays a short sample of the voice; another sample stops the one before. */
-export async function playSample(voice: string, text: string, markup?: number) {
-  const blob = await speak(text, voice, undefined, markup);
+export async function playSample(
+  voice: string,
+  text: string,
+  markup?: number,
+  teamBilling?: TeamBilling,
+) {
+  const blob = await speak(text, voice, undefined, markup, teamBilling);
   playing?.pause();
   const url = URL.createObjectURL(blob);
   playing = new Audio(url);

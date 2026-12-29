@@ -53,7 +53,7 @@ function templateConnection(
     key = startingProfile('ark').key;
   }
   if (!key || isAccountKey(key) !== account) return;
-  return { ...saved, key, transport };
+  return { ...saved, key, transport, teamBilling: account ? active.teamBilling : undefined };
 }
 
 export function templateSettings(
@@ -71,17 +71,27 @@ function stepConnection(run: Workflow, step: WorkflowStep, active: AIConfig) {
   return active.key && sameConnection(saved, active) ? { ...saved, key: active.key } : undefined;
 }
 
+export function samePayer(a: AIConfig['teamBilling'], b: AIConfig['teamBilling']) {
+  return a?.team_id === b?.team_id && a?.user_id === b?.user_id && a?.project_id === b?.project_id;
+}
+
 /** Keep consent in memory only. Recheck after each asynchronous save, before paying. */
 export function approveConnections(run: Workflow, active: AIConfig) {
-  const keys = new Map<string, string>();
-  if (run.templateName)
-    for (const step of run.steps) {
-      const connection = stepConnection(run, step, active);
-      if (connection) keys.set(step.id, connection.key);
-    }
+  const approved = new Map<string, AIConfig>();
+  function payer(step: WorkflowStep, connection: AIConfig) {
+    return run.templateName ? connection : sourced(connection, step.mode);
+  }
+  for (const step of run.steps) {
+    const connection = stepConnection(run, step, active);
+    if (connection) approved.set(step.id, payer(step, connection));
+  }
   return (step: WorkflowStep, current: AIConfig) => {
+    if (usesAccount(step.mode) && !samePayer(active.teamBilling, current.teamBilling)) return;
     const connection = stepConnection(run, step, current);
-    if (run.templateName && connection?.key !== keys.get(step.id)) return;
+    const expected = approved.get(step.id);
+    if (!connection || !expected) return;
+    const actual = payer(step, connection);
+    if (!actual.key || actual.key !== expected.key || !sameConnection(expected, actual)) return;
     return connection;
   };
 }
