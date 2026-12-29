@@ -174,20 +174,22 @@ function backFromOidc() {
 
 /** A request to the 帧外账号 service as the signed-in user. */
 export async function accountCall<T>(path: string, init: RequestInit = {}): Promise<T> {
+  // A late failure belongs to the credentials sent, even if someone else has signed in.
+  const session = path === '/login' || path === '/register' ? '' : token;
   const response = await fetch(ACCOUNT_PATH + path, {
     ...init,
     headers: {
       ...(init.body && !(init.body instanceof FormData)
         ? { 'Content-Type': 'application/json' }
         : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(session ? { Authorization: `Bearer ${session}` } : {}),
     },
     credentials: 'omit',
   });
   const reply = (await response.json().catch(() => null)) as
     (T & { error?: { message?: string; code?: string } }) | null;
   if (!response.ok) {
-    if (response.status === 401 && token) await forget();
+    if (response.status === 401) await forget(session);
     throw Object.assign(
       new Error(
         reply?.error?.message || msg('帧外账号服务没有响应', 'The account service did not answer'),
@@ -255,17 +257,19 @@ export const register = (email: string, password: string, remember: boolean) =>
 export const login = (email: string, password: string, remember: boolean) =>
   signIn('/login', email, password, remember);
 
-async function forget() {
+async function forget(session: string) {
+  if (!session || token !== session) return;
   token = '';
   view = null;
-  if (canRememberKeys()) await rememberKey('frameout-account', null).catch(() => {});
   changed();
   rememberServerSession(null);
+  if (canRememberKeys()) await rememberKey('frameout-account', null).catch(() => {});
 }
 
 export async function logout() {
+  const session = token;
   await accountCall('/logout', { method: 'POST' }).catch(() => {});
-  await forget();
+  await forget(session);
 }
 
 /** The balance as the account backend has it now, after a call has been paid, say. */
