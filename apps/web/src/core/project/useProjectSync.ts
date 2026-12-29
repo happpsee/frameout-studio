@@ -14,6 +14,7 @@ export function useProjectSync(
   projectId: string,
   projectRef: { readonly current: ProjectState },
   update: UpdateProject,
+  canvasCurrent?: () => boolean,
 ) {
   const syncedTitle = useRef<string | undefined>(undefined);
   const content = useRef<(Content & { signature: string }) | null>(null);
@@ -46,12 +47,14 @@ export function useProjectSync(
       subscribeProjects(() => {
         const title = findProject(projectId)?.title;
         if (!title || title === syncedTitle.current) return;
+        // A rename notification from another editor must not dirty this tab's older canvas.
+        if (canvasCurrent && !canvasCurrent()) return;
         syncedTitle.current = title;
         update(draft => {
           draft.title = title;
         }, false);
       }),
-    [projectId, update],
+    [projectId, update, canvasCurrent],
   );
   return recordSave;
 }

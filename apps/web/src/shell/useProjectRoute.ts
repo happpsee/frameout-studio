@@ -102,6 +102,7 @@ export function useProjectRoute() {
   const here = useRef({ pathname, view, studioId });
   here.current = { pathname, view, studioId };
   const opening = useRef<AbortController | null>(null);
+  const beforeLeave = useRef<(() => boolean) | null>(null);
   const returnTo = useRef<string | null>(null);
   const scroll = useRef(0);
   const [phase, setPhase] = useState<CurtainPhase>('idle');
@@ -176,6 +177,12 @@ export function useProjectRoute() {
 
   // Every entry point, including old URLs and browser history, must read before autosave mounts.
   useEffect(() => {
+    // The previous editor stays mounted while switching routes. Give an unsaved local draft
+    // a chance to stop navigation before another project can replace it, including browser Back.
+    if (kept && kept.id !== studioId && beforeLeave.current && !beforeLeave.current()) {
+      navigate('/studio/' + kept.id, { replace: true });
+      return;
+    }
     if (!studioId) return;
     setFailure(undefined);
     const unavailable = () => {
@@ -183,8 +190,11 @@ export function useProjectRoute() {
       navigate('/projects', { replace: true });
     };
     const entry = findProject(studioId);
+    if (kept?.id === studioId) {
+      if (entry && entry.deletedAt === undefined) markProjectOpened(studioId);
+      return;
+    }
     if (!entry || entry.deletedAt !== undefined) return unavailable();
-    if (kept?.id === studioId) return markProjectOpened(studioId);
     if (waitingForEditor) return void preloadStudio();
 
     const controller = new AbortController();
@@ -203,7 +213,7 @@ export function useProjectRoute() {
       },
     );
     return () => controller.abort();
-  }, [studioId, kept?.id, navigate, setNotice, waitingForEditor]);
+  }, [studioId, kept, navigate, setNotice, waitingForEditor]);
 
   // Back on the introduction: return to where the reader was.
   useEffect(() => {
@@ -230,6 +240,7 @@ export function useProjectRoute() {
     startsWithIntro,
     /** The studio to draw, and whether it is the page on screen. */
     kept,
+    beforeLeave,
     studioActive: view === 'studio' && kept?.id === studioId,
     waitingForEditor,
     failure,
