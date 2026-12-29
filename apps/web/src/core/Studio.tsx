@@ -244,6 +244,7 @@ export default function Studio({
     update,
     addToSequence,
     onFiles: importFiles,
+    onTemplateDrop: (id, point) => workflow.dropTemplate.current?.(id, point),
     onBackgroundDoubleClick: () => promptRef.current?.focus(),
   });
   const { cancelGesture, fit: fitCanvas, zoomBy, setTool } = canvas;

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import type { ReactFlowInstance } from '@xyflow/react';
+import { TEMPLATE_TYPE, type TemplateDrop } from '../generation/template-drop';
 import type { Camera, ProjectState, UpdateProject } from '../../types';
 import { NOTE_HEIGHT, NOTE_WIDTH } from './notes';
 import { CARD_HEIGHT, CARD_WIDTH, clamp, MAX_ZOOM, MIN_ZOOM } from './canvas-camera';
@@ -16,6 +17,7 @@ type Options = {
   projectRef: RefObject<ProjectState>;
   update: UpdateProject;
   addToSequence: (ids: string | string[]) => void;
+  onTemplateDrop?: TemplateDrop;
   onFiles: (files: FileList, position?: Point) => void;
   onBackgroundDoubleClick: () => void;
 };
@@ -190,7 +192,10 @@ export function useCanvas(options: Options) {
     viewport.addEventListener(
       'dragover',
       event => {
-        if (live() && event.dataTransfer?.types.includes('Files')) {
+        if (live() && event.dataTransfer?.types.includes(TEMPLATE_TYPE)) {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = 'copy';
+        } else if (live() && event.dataTransfer?.types.includes('Files')) {
           event.preventDefault();
           setFileDrop(true);
         }
@@ -209,9 +214,16 @@ export function useCanvas(options: Options) {
       'drop',
       event => {
         setFileDrop(false);
-        if (!live() || !event.dataTransfer?.files.length) return;
-        event.preventDefault();
+        if (!live() || !event.dataTransfer) return;
         const point = flow.current?.screenToFlowPosition({ x: event.clientX, y: event.clientY });
+        const id = event.dataTransfer.getData(TEMPLATE_TYPE);
+        if (id) {
+          event.preventDefault();
+          if (point) latest.current.onTemplateDrop?.(id, point);
+          return;
+        }
+        if (!event.dataTransfer.files.length) return;
+        event.preventDefault();
         latest.current.onFiles(event.dataTransfer.files, point);
       },
       { signal },

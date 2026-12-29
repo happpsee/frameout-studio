@@ -6,7 +6,9 @@ import { createWorkflow, nextStep, recordEvent, type PlannedShot } from './workf
 import { failedImage } from './failed-image';
 import { PROVIDER_CAPABILITIES } from '@frameout/shared';
 import { instantiateTemplate, type WorkflowTemplate } from './workflow-templates';
-import { resolveStepInputs, sameConnection } from './workflow-inputs';
+import { resolveStepInputs } from './workflow-inputs';
+import { approveConnections } from './template-billing';
+import type { TemplateDrop, TemplateOrigin } from './template-drop';
 import { freeSpot } from '../canvas/canvas-layout';
 import { bindBudgetReferences, failedBatchSteps, inspectBatch } from './batch-check';
 
@@ -26,6 +28,7 @@ export function useWorkflow(options: Options) {
   const latest = useRef(options);
   latest.current = options;
   const executing = useRef(false);
+  const approved = useRef<ReturnType<typeof approveConnections> | null>(null);
   const starting = useRef(false);
   const mounted = useRef(true);
 
@@ -34,23 +37,24 @@ export function useWorkflow(options: Options) {
       if (draft.workflow?.id === id) recipe(draft.workflow);
     }, false);
   }, []);
+  const isBusy = useCallback(() => {
+    const { generation, projectRef } = latest.current;
+    const running = projectRef.current.workflow?.status === 'running';
+    return generation.active || executing.current || starting.current || running;
+  }, []);
+  const dropTemplate = useRef<TemplateDrop | null>(null);
   const prepareTemplate = useCallback(
     (
       template: WorkflowTemplate,
       bindings: Record<string, string>,
       prompts: Record<string, string>,
+      origin?: TemplateOrigin,
     ) => {
-      const { generation, projectRef, update } = latest.current;
+      const { projectRef, update } = latest.current;
       const project = projectRef.current;
-      if (
-        generation.active ||
-        executing.current ||
-        starting.current ||
-        project.workflow?.status === 'running'
-      )
-        throw new Error('请先暂停并等待当前步骤完成');
+      if (isBusy()) throw new Error('请先暂停并等待当前步骤完成');
       const workflow = instantiateTemplate(template, bindings, prompts, project);
-      workflow.origin = {
+      workflow.origin = origin ?? {
         x: (120 - project.camera.x) / project.camera.zoom,
         y: (100 - project.camera.y) / project.camera.zoom,
       };
@@ -59,7 +63,7 @@ export function useWorkflow(options: Options) {
         draft.workflow = workflow;
       }, false);
     },
-    [],
+    [isBusy],
   );
   /**
    * Stops the plan from starting another shot. A shot already submitted is paid for, so it keeps
@@ -89,13 +93,7 @@ export function useWorkflow(options: Options) {
   const plan = useCallback(
     (text: string, withVideo: boolean, from?: PlanSource, shots?: PlannedShot[]) => {
       const { generation, projectRef, update } = latest.current;
-      if (
-        generation.active ||
-        executing.current ||
-        starting.current ||
-        projectRef.current.workflow?.status === 'running'
-      )
-        throw new Error(msg('请先停止当前生成', 'Stop the current generation first.'));
+      if (isBusy()) throw new Error(msg('请先停止当前生成', 'Stop the current generation first.'));
       if (withVideo && !PROVIDER_CAPABILITIES[generation.config.provider].video)
         throw new Error(
           msg(
@@ -115,34 +113,13 @@ export function useWorkflow(options: Options) {
         draft.workflow = workflow;
       }, false);
     },
-    [],
+    [isBusy],
   );
   const start = useCallback(async () => {
     const { generation, projectRef, createCheckpoint, flush, toast, openSettings } = latest.current;
     const workflow = projectRef.current.workflow;
-    if (
-      !workflow ||
-      workflow.status === 'running' ||
-      generation.active ||
-      executing.current ||
-      starting.current
-    )
-      return;
-    if (!generation.config.key) {
-      const notice = msg(
-        '镜头计划需要先连接生成服务。',
-        'Connect a generation provider to run the shot plan.',
-      );
-      if (openSettings) openSettings(notice);
-      else toast(notice);
-      return;
-    }
+    if (!workflow || isBusy()) return;
     const next = nextStep(workflow);
-    const config = next?.config ?? workflow.config;
-    if (!sameConnection(config, generation.config)) {
-      toast('请切回此步骤的供应商和 API 地址：' + config.provider + ' · ' + config.baseUrl);
-      return;
-    }
     if (!next) {
       toast(
         msg(
@@ -150,6 +127,25 @@ export function useWorkflow(options: Options) {
           'Review steps that need regeneration or create a new plan.',
         ),
       );
+      return;
+    }
+    const connection = approveConnections(workflow, generation.config);
+    if (!connection(next, generation.config)) {
+      const config = next.config ?? workflow.config;
+      const notice =
+        !workflow.templateName && !generation.config.key
+          ? msg(
+              '镜头计划需要先连接生成服务。',
+              'Connect a generation provider to run the shot plan.',
+            )
+          : msg(
+              '请核对付款方式、供应商和 API 地址：',
+              'Check payment source, provider and API address: ',
+            ) +
+            config.provider +
+            ' · ' +
+            config.baseUrl;
+      (openSettings ?? toast)(notice);
       return;
     }
     const batch = bindBudgetReferences(workflow, projectRef.current);
@@ -165,6 +161,7 @@ export function useWorkflow(options: Options) {
       });
       await flush();
       if (!mounted.current || !latest.current.enabled) return;
+      approved.current = connection;
       mutate(workflow.id, value => {
         value.status = 'running';
         recordEvent(value, '开始执行镜头计划');
@@ -179,7 +176,7 @@ export function useWorkflow(options: Options) {
     } finally {
       starting.current = false;
     }
-  }, [mutate]);
+  }, [mutate, isBusy]);
 
   const retry = useCallback(
     (stepId: string) => {
@@ -217,6 +214,7 @@ export function useWorkflow(options: Options) {
 
   useEffect(() => {
     const workflow = options.project.workflow;
+    if (workflow?.status !== 'running') approved.current = null;
     if (
       !options.enabled ||
       !workflow ||
@@ -239,12 +237,9 @@ export function useWorkflow(options: Options) {
       return;
     }
     const config = step.config ?? workflow.config;
-    if (
-      !sameConnection(config, latest.current.generation.config) ||
-      !latest.current.generation.config.key
-    ) {
+    if (!approved.current?.(step, latest.current.generation.config)) {
       const message =
-        '请在 API 设置中连接此步骤的供应商后继续：' + config.provider + ' · ' + config.baseUrl;
+        '请核对付款方式、供应商和 API 地址后继续：' + config.provider + ' · ' + config.baseUrl;
       mutate(workflow.id, value => {
         value.status = 'paused';
         recordEvent(value, message, step.id);
@@ -281,8 +276,8 @@ export function useWorkflow(options: Options) {
           latest.current.projectRef.current.workflow?.status !== 'running'
         )
           return;
-        const activeConfig = latest.current.generation.config;
-        if (!activeConfig.key || !sameConnection(config, activeConfig)) {
+        const activeConfig = approved.current?.(step, latest.current.generation.config);
+        if (!activeConfig) {
           connectionChanged = true;
           throw new Error(
             '连接已变更，请切回 ' + config.provider + ' · ' + config.baseUrl + ' 后继续',
@@ -320,7 +315,10 @@ export function useWorkflow(options: Options) {
                 'No task ID received. Check with your provider before regenerating.',
               ),
             );
-          await latest.current.generation.resume(existing);
+          await latest.current.generation.resume(
+            existing,
+            workflow.templateName ? activeConfig : undefined,
+          );
         } else {
           const project = latest.current.projectRef.current;
           const { firstFrame, ...inputs } = resolveStepInputs(step, workflow, project);
@@ -332,7 +330,8 @@ export function useWorkflow(options: Options) {
           await latest.current.generation.generate(firstFrame, {
             prompt: step.prompt,
             mode: step.mode,
-            config: { ...config, key: activeConfig.key },
+            config: activeConfig,
+            template: Boolean(workflow.templateName),
             ...inputs,
             textIds: step.textIds,
             replace: step.replace,
@@ -408,6 +407,7 @@ export function useWorkflow(options: Options) {
     },
     plan,
     prepareTemplate,
+    dropTemplate,
     config: options.generation.config,
     start,
     pause,

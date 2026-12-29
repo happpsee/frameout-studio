@@ -1,4 +1,5 @@
 import { msg } from '../../i18n';
+import TemplatePayment from './TemplatePayment';
 import { useState } from 'react';
 import type { ProjectState, Workflow } from '../../types';
 import { formatYuan } from './pricing';
@@ -23,7 +24,12 @@ export default function BatchSummary({
   if (run.status === 'completed') return null;
   return (
     <div className="fo-batch-summary">
-      {run.templateName && <strong>模板「{run.templateName}」</strong>}
+      {run.templateName && (
+        <>
+          <strong>模板「{run.templateName}」</strong>
+          <TemplatePayment steps={run.steps} />
+        </>
+      )}
       <p>
         {pending} 步待提交 · 已知报价合计 {formatYuan(known)}
         {unknown > 0 && ` · ${unknown} 步暂无报价`}
