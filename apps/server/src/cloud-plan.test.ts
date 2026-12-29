@@ -168,6 +168,35 @@ it('identifies broken integrations without echoing any submitted values', () => 
   }
 });
 
+it('checks team delivery policy even while new uploads are paused', () => {
+  for (const [key, ceiling] of [
+    ['FRAMEOUT_TEAM_CLIP_MAX_MIB', 100],
+    ['FRAMEOUT_TEAM_CLIP_MAX_SECONDS', 900],
+  ] as const) {
+    for (const value of ['', ' 001 ', String(ceiling)])
+      expect(configure({ [key]: value })).not.toThrow();
+    for (const value of [
+      '0',
+      '-1',
+      '+1',
+      '2.1',
+      '1e1',
+      '２',
+      String(ceiling + 1),
+      'private-value',
+    ]) {
+      const check = configure({ FRAMEOUT_DISABLE_TEAM_DELIVERY: '1', [key]: value });
+      expect(check).toThrow(key);
+      expect(check).not.toThrow(/private-value/);
+    }
+  }
+  for (const flag of ['', '0', '1'])
+    expect(configure({ FRAMEOUT_DISABLE_TEAM_DELIVERY: flag })).not.toThrow();
+  const check = configure({ FRAMEOUT_DISABLE_TEAM_DELIVERY: 'private-value' });
+  expect(check).toThrow('FRAMEOUT_DISABLE_TEAM_DELIVERY');
+  expect(check).not.toThrow(/private-value/);
+});
+
 it('checks the team size independently of mail delivery', () => {
   for (const value of ['', ' 001 ', '12', '50'])
     expect(configure({ FRAMEOUT_TEAM_MEMBER_LIMIT: value })).not.toThrow();
