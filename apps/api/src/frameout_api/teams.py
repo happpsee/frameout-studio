@@ -267,6 +267,9 @@ class Teams:
             allowance = db.get(Allowance, (team_id, member_id))
             if allowance:
                 db.delete(allowance)
+            from .team_notices import forget_team
+
+            forget_team(db, team_id, member_id)
             db.delete(member)
 
     def join_invited(self, user: User) -> None:

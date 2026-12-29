@@ -215,7 +215,15 @@ export async function accountBytes(path: string, upload?: Blob): Promise<Blob> {
     body: upload,
     credentials: 'omit',
   });
-  if (!response.ok) throw new Error(msg('图片没能传输', 'The picture did not transfer'));
+  if (!response.ok)
+    throw new Error(
+      path.endsWith('/video')
+        ? msg(
+            '视频暂不可用，请刷新团队后再试',
+            'Could not load this video. Refresh your team and try again.',
+          )
+        : msg('图片没能传输', 'The picture did not transfer'),
+    );
   return response.blob();
 }
 
