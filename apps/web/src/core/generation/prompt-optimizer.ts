@@ -2,6 +2,7 @@
 // frameout-prompt skill's own file, so Claude and the canvas write prompts the same way.
 import type { AIConfig } from '../../types';
 import { askDirector, replyJson } from '../director/director-brain';
+import { directorDirections } from '../storyboard/shot-directions';
 import type { StoryboardShot } from '../storyboard/shot-cards';
 import rules from '../../../../../plugins/frameout/skills/frameout-prompt/rules.md?raw';
 
@@ -52,11 +53,13 @@ export function optimizeMessages(input: OptimizeInput) {
     input.cast &&
       `世界观（发送时会自动带上出场人物的设定图和设定：人名原样保留，外貌不用重写）：\n${input.cast}`,
     input.shot &&
+      !input.shot.manual &&
       `这是分镜里的一个镜头：${[input.shot.framing, input.shot.motion, `${input.shot.seconds} 秒`]
         .filter(Boolean)
         .join(
           '，',
         )}${input.shot.dialogue ? `；台词：${input.shot.dialogue}${video ? '（按规则写进视频）' : '（图片里不要写台词）'}` : ''}`,
+    input.shot && !input.shot.manual && directorDirections(input.shot, input.target),
     input.failure &&
       `上次生成失败了：${input.failure}。改写时避开这个原因，比如被审核拦下就换成不会被拦的说法，并在说明里提一句。`,
     input.previous && `上一版（用户想换一种写法，仍按规则来）：${input.previous}`,
