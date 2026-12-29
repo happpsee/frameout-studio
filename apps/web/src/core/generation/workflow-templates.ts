@@ -17,7 +17,8 @@ import {
   writeStoredValue,
 } from '../project/desktop-storage';
 import { checkInputRoles, readInput, readyMedia } from './workflow-inputs';
-import { formatYuan, quote } from './pricing';
+import { formatYuan } from './pricing';
+import { templateQuote, templateSettings } from './template-billing';
 
 type Slot = { id: string; name: string; kind: 'image' | 'sound' | 'note' };
 type TemplateStep = Required<
@@ -49,14 +50,39 @@ function modelConfig(card: Card, current: AIConfig) {
   });
 }
 
+/** Imported sources are always replaceable. A generated source can be a slot or a step. */
+export function templateSources(cards: Card[], selection: string[]) {
+  const used = new Set<string>();
+  for (const card of cards) {
+    if (!selection.includes(card.id) || !generated(card)) continue;
+    const linked = [
+      card.sourceId,
+      card.lastFrameId,
+      ...(card.referenceIds ?? []),
+      ...(card.soundReferences ?? []).map(sound => sound.cardId),
+    ];
+    for (const id of linked) if (id) used.add(id);
+  }
+  return cards
+    .filter(card => used.has(card.id))
+    .map(card => ({
+      id: card.id,
+      name: card.name,
+      optional: selection.includes(card.id) && generated(card),
+    }));
+}
+
 export function captureTemplate(
   name: string,
   project: ProjectState,
   selection: string[],
   current: AIConfig,
+  inputIds: readonly string[] = [],
 ): WorkflowTemplate {
   if (!name.trim()) throw new Error('请填写模板名称');
-  const selected = project.cards.filter(card => selection.includes(card.id) && generated(card));
+  const selected = project.cards.filter(
+    card => selection.includes(card.id) && generated(card) && !inputIds.includes(card.id),
+  );
   if (!selected.length || selected.length > 16)
     throw new Error('请在画布选择 1 到 16 张生成结果或待生成卡片');
   const slots: Slot[] = [];
@@ -130,6 +156,8 @@ export function captureTemplate(
     visited.add(card.id);
   }
   selected.forEach(visit);
+  if (inputIds.some(id => !slotIds.has('image/' + id) && !slotIds.has('sound/' + id)))
+    throw new Error('请将要替换的输入连到至少一个生成步骤');
   return { id: uid(), name: name.trim().slice(0, 80), slots, steps };
 }
 
@@ -168,7 +196,7 @@ export function instantiateTemplate(
       mode: step.mode,
       prompt: text,
       status: 'queued',
-      config: preferenceOnly(step.config),
+      config: templateSettings(preferenceOnly(step.config), step),
       textIds,
       inputs: step.inputs.map(input => ({
         ...input,
@@ -268,13 +296,7 @@ export function templatePrice(steps: WorkflowStep[]) {
   let unknown = 0;
   for (const step of steps) {
     if (step.status === 'succeeded' || step.outputCardId) continue;
-    const price =
-      step.config &&
-      quote(
-        { ...step.config, key: '' },
-        step.mode,
-        step.inputs?.filter(input => input.role === 'reference').length,
-      );
+    const price = templateQuote(step);
     if (price == null) unknown++;
     else known += price;
   }

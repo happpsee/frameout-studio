@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { initialState } from '../project/project';
@@ -35,7 +35,12 @@ it('saves the canvas selection, opens the library in another project, then requi
   };
   const prepareTemplate = vi.fn();
   const start = vi.fn();
-  const workflow = { config, prepareTemplate, start } as unknown as ReturnType<typeof useWorkflow>;
+  const workflow = {
+    config,
+    prepareTemplate,
+    start,
+    dropTemplate: { current: null },
+  } as unknown as ReturnType<typeof useWorkflow>;
   const first = render(
     <WorkflowTemplateLibrary
       project={{ ...initialState(), cards: [input, result] }}
@@ -70,6 +75,24 @@ it('saves the canvas selection, opens the library in another project, then requi
     template,
     { [template.slots[0].id]: 'replacement' },
     { [template.steps[0].id]: '穿蓝衣' },
+  );
+  const grip = screen.getByRole('button', { name: /拖到画布/ });
+  const transfer = { setData: vi.fn() };
+  fireEvent.dragStart(grip, { dataTransfer: transfer });
+  expect(transfer.setData).toHaveBeenCalledWith('application/x-frameout-workflow', template.id);
+  const point = { x: 210, y: 450 };
+  await user.click(grip);
+  act(() => workflow.dropTemplate.current?.(template.id, point));
+  fireEvent.dragEnd(grip);
+  expect(screen.getByText(/预估总价/)).toBeTruthy();
+  expect(screen.getByText('ark · 图片 · 自有密钥')).toBeTruthy();
+  expect(workflow.dropTemplate.current).toBeNull();
+  await user.click(screen.getByRole('button', { name: '预览模板计划' }));
+  expect(prepareTemplate).toHaveBeenLastCalledWith(
+    template,
+    { [template.slots[0].id]: 'replacement' },
+    { [template.steps[0].id]: '穿蓝衣' },
+    point,
   );
   expect(start).not.toHaveBeenCalled();
 });

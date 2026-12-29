@@ -2,6 +2,7 @@ import { isProviderId } from '@frameout/shared';
 import type { ProjectState, Workflow, WorkflowStep } from '../../types';
 import { referenceCards, supportsReferences } from './consistency';
 import { formatYuan, quote } from './pricing';
+import { templateQuote } from './template-billing';
 import {
   acceptsMedia,
   checkInputRoles,
@@ -97,7 +98,9 @@ export function inspectBatch(run: Workflow, project: ProjectState) {
     const references =
       step.inputs?.filter(input => input.role === 'reference').length ??
       referenceCards(project).length;
-    const price = quote({ ...config, key: '' }, step.mode, references);
+    const price = run.templateName
+      ? templateQuote(step)
+      : quote({ ...config, key: '' }, step.mode, references);
     if (price === null) unknown++;
     else known += price;
   }

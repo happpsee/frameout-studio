@@ -48,6 +48,7 @@ export interface EngineImageRequest {
 }
 
 export interface EngineVideoRequest {
+  name?: string;
   text: string;
   /** With the shared notes. */
   prompt: string;
@@ -167,7 +168,7 @@ function videoPlaceholder(request: EngineVideoRequest, cardId: string, taskId: s
   return {
     id: cardId,
     ...request.at,
-    name: shotVideoName(request.source, request.text),
+    name: request.name ?? shotVideoName(request.source, request.text),
     prompt: request.text,
     sourceId: request.source?.id ?? '',
     lineAtGeneration: request.lineAtGeneration ?? frameLine(request.source),

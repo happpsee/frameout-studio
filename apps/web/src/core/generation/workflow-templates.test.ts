@@ -118,3 +118,16 @@ describe('local reusable workflows', () => {
     expect(() => captureTemplate('环', project, ['a', 'b', 'c'], config)).toThrow('循环依赖');
   });
 });
+
+it('treats an explicitly marked generated card as a new slot and skips its generation', () => {
+  const original = { ...initialState(), cards: [shot, video] };
+  const template = captureTemplate('换角色', original, [shot.id, video.id], config, [shot.id]);
+  expect(template.steps).toHaveLength(1);
+  expect(template.steps[0].mode).toBe('video');
+  expect(template.slots.map(s => s.name)).toEqual(['夜景']);
+  expect(JSON.stringify(template)).not.toContain(shot.id);
+  const target = { ...initialState(), cards: [image('new-role')] };
+  const run = instantiateTemplate(template, { [template.slots[0].id]: 'new-role' }, {}, target);
+  expect(resolveStepInputs(run.steps[0], run, target).firstFrame?.id).toBe('new-role');
+  expect(() => captureTemplate('no steps', original, [shot.id], config, [shot.id])).toThrow();
+});
