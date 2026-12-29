@@ -95,7 +95,9 @@ it('sends the sheet and description of the cast a shot names, and records them o
   // The model is told whose picture it is.
   expect(sent.prompt).toContain('参考图 1：邓布利多的正面');
   const card = project.cards.at(-1)!;
-  expect(card.cast).toEqual([{ assetId: 'dumbledore', lookId: 'old' }]);
+  expect(card.cast).toEqual([
+    { assetId: 'dumbledore', lookId: 'old', revision: expect.any(Number) },
+  ]);
   // The sheet is not a card on the canvas: no reference line points at it.
   expect(card.referenceIds).toBeUndefined();
 });

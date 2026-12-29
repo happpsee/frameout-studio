@@ -156,3 +156,23 @@
 .fo-viewport.is-list > .fo-canvas-empty {
   display: none;
 }
+
+.fo-shot-thumb .fo-outdated-badge {
+  top: 4px;
+  right: 4px;
+  padding: 2px 5px;
+}
+.fo-viewport:has(.fo-shot-bar) .fo-shot-list:has(.fo-outdated-summary) {
+  padding-top: 86px;
+}
+.fo-outdated-summary {
+  margin: 0 0 18px;
+  padding: 10px 12px;
+  border: 1px solid var(--fo-warn-line);
+  border-radius: var(--fo-radius-s);
+  background: var(--fo-warn-soft);
+}
+.fo-outdated-summary strong {
+  margin-right: 12px;
+  color: var(--fo-warn);
+}

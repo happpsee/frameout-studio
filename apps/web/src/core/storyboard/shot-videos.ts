@@ -1,3 +1,4 @@
+import { frameLine } from './input-versions';
 // 变成视频: once a storyboard's pictures are made, the director writes each shot's video in one
 // go (its camera move, what happens from the first frame, its line of dialogue, its length) and
 // the shot plan makes them in order, each from its picture.
@@ -96,6 +97,7 @@ export function videoPlan(shots: Card[], prompts: string[], config: AIConfig): W
     id: uid(),
     prompt: prompts[index],
     mode: 'video',
+    lineAtGeneration: frameLine(card),
     status: 'queued',
     inputs: [{ source: 'card', id: card.id, role: 'firstFrame' }],
     config: preferenceOnly({

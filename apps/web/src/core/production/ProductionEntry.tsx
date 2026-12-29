@@ -1,3 +1,4 @@
+import { boardLine } from '../storyboard/input-versions';
 import { msg } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import type { ProjectState, UpdateProject } from '../../types';
@@ -69,7 +70,7 @@ function ProductionEditor({
       setNotice(error instanceof Error ? error.message : '拆分失败');
     }
   }
-  function plan(shots: BoardShot[], video: boolean) {
+  function plan(shots: BoardShot[], video: boolean, episodeId: string) {
     try {
       const lines: string[] = [];
       const settings = shots.map(s => {
@@ -85,6 +86,7 @@ function ProductionEditor({
         }
         return {
           duration: modelSeconds(s.seconds, workflow.config),
+          lineAtGeneration: boardLine(episodeId, s),
           references: id
             ? [...new Set([...referenceCards(project).map(c => c.id), id])]
             : undefined,

@@ -1,3 +1,4 @@
+import { frameLine, readShotLine } from '../storyboard/input-versions';
 import { editorText as t } from '../editor-text';
 import { restoreDirector } from '../director/session';
 import type {
@@ -132,6 +133,8 @@ export function serializeWorkspace(project: WorkspaceSnapshot): WorkspaceSnapsho
       ] as const;
       for (const key of fields)
         if (card[key] !== undefined) Object.assign(value, { [key]: card[key] });
+      const line = readShotLine(card.lineAtGeneration);
+      if (line) value.lineAtGeneration = line;
       if (card.generationConfig) value.generationConfig = preferenceOnly(card.generationConfig);
       if (card.job)
         value.job = {
@@ -253,6 +256,11 @@ function restoreWorkspace(input: unknown): WorkspaceSnapshot {
         if (shot) card.storyboard = shot;
         else delete card.storyboard;
       }
+      // Existing shots first opened after the upgrade start at the line in that save.
+      const line =
+        readShotLine(card.lineAtGeneration) ?? (card.storyboard ? frameLine(card) : undefined);
+      if (line) card.lineAtGeneration = line;
+      else delete card.lineAtGeneration;
       if (card.cast !== undefined) {
         const cast = cleanProjectWorld({ id: 'card', cast: card.cast })?.cast ?? [];
         if (cast.length) card.cast = cast;

@@ -35,3 +35,21 @@
   color: var(--fo-text-3);
   font-weight: 400;
 }
+
+.fo-outdated-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 3px 7px;
+  border-radius: var(--fo-radius-s);
+  background: var(--fo-warn);
+  color: var(--fo-ink);
+  font-size: var(--fo-t-xs);
+  font-weight: 650;
+  line-height: 1.35;
+}
+.fo-canvas-intro .fo-outdated-count {
+  color: var(--fo-warn);
+  font-weight: 600;
+  white-space: nowrap;
+}

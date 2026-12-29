@@ -1,3 +1,4 @@
+import { frameLine } from '../storyboard/input-versions';
 import type { CastEntry } from '../world/cast';
 import { displayProviderError } from './provider-error-text';
 import { msg } from '../../i18n';
@@ -40,6 +41,7 @@ export interface EngineImageRequest {
   takeGroupId?: string;
   /** The cast of the project's world it is made with. */
   cast?: CastEntry[];
+  lineAtGeneration?: Card['lineAtGeneration'];
   replace?: string;
   onCard?: (id: string) => void;
 }
@@ -64,6 +66,7 @@ export interface EngineVideoRequest {
   takeGroupId?: string;
   /** The cast of the project's world it is made with. */
   cast?: CastEntry[];
+  lineAtGeneration?: Card['lineAtGeneration'];
   config: AIConfig;
   at: { x: number; y: number };
   onCard?: (id: string) => void;
@@ -143,6 +146,7 @@ function imagePlaceholder(request: EngineImageRequest, cardId: string, taskId: s
     model: config.imageModel,
     generationConfig: preferenceOnly(config),
     label: ENGINE_IMAGE_LABEL,
+    lineAtGeneration: request.lineAtGeneration,
     ...(request.takeGroupId && { takeGroupId: request.takeGroupId }),
     ...(request.cast?.length && { cast: request.cast }),
     ...(request.referenceIds?.length ? { referenceIds: request.referenceIds } : {}),
@@ -165,6 +169,7 @@ function videoPlaceholder(request: EngineVideoRequest, cardId: string, taskId: s
     name: shotVideoName(request.source, request.text),
     prompt: request.text,
     sourceId: request.source?.id ?? '',
+    lineAtGeneration: request.lineAtGeneration ?? frameLine(request.source),
     lastFrameId: request.lastFrameId,
     soundReferences: request.soundReferences,
     textIds: request.textIds,
