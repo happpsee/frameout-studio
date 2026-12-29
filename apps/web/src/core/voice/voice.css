@@ -67,6 +67,7 @@
   align-items: center;
   gap: 8px;
 }
+.fo-voice-key > small[role='alert'],
 .fo-voice-picker small {
   flex-basis: 100%;
   font-size: var(--fo-t-xs);

@@ -16,12 +16,19 @@ const CONSOLE = 'https://console.volcengine.com/speech/new';
 export function VoiceKeyField({ onSaved }: { onSaved?: () => void }) {
   const [key, setKey] = useState(voiceKey);
   const [remember, setRemember] = useState(true);
-  const [saved, setSaved] = useState(false);
+  const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'failed'>('idle');
+  const saving = status === 'saving';
+  const disabled = saving || (status !== 'failed' && !key.trim() && !voiceKey());
   const save = () => {
-    void saveVoiceKey(key, remember).then(() => {
-      setSaved(true);
-      onSaved?.();
-    });
+    if (disabled) return;
+    setStatus('saving');
+    void saveVoiceKey(key, remember).then(
+      () => {
+        setStatus('saved');
+        onSaved?.();
+      },
+      () => setStatus('failed'),
+    );
   };
   return (
     <div
@@ -45,21 +52,42 @@ export function VoiceKeyField({ onSaved }: { onSaved?: () => void }) {
           type="password"
           autoComplete="off"
           value={key}
+          disabled={saving}
           onChange={event => {
             setKey(event.target.value);
-            setSaved(false);
+            setStatus('idle');
           }}
         />
       </label>
       {canRememberKeys() && (
         <label className="fo-voice-remember">
-          <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />
+          <input
+            type="checkbox"
+            checked={remember}
+            disabled={saving}
+            onChange={e => {
+              setRemember(e.target.checked);
+              setStatus('idle');
+            }}
+          />
           {msg('在这台电脑上记住', 'Remember on this computer')}
         </label>
       )}
-      <button type="button" disabled={!key.trim() && !voiceKey()} onClick={save}>
-        {saved ? msg('已保存', 'Saved') : msg('保存', 'Save')}
+      <button type="button" disabled={disabled} onClick={save}>
+        {status === 'failed'
+          ? msg('重试', 'Retry')
+          : status === 'saved'
+            ? msg('已保存', 'Saved')
+            : msg('保存', 'Save')}
       </button>
+      {status === 'failed' && (
+        <small role="alert">
+          {msg(
+            '未能更新本机保存的配音密钥，请重试。',
+            'Could not update the saved voice key. Try again.',
+          )}
+        </small>
+      )}
     </div>
   );
 }

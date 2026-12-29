@@ -72,9 +72,11 @@ export const accountVideoLabel = (service: AccountVideoService) =>
 let token = '';
 // Scopes private caches to this sign-in, even before /me returns. Balance updates keep the same id.
 let sessionId = 0;
+let rememberFailed = false;
 function setToken(next: string) {
   token = next;
   sessionId++;
+  rememberFailed = false;
 }
 /** The 百炼 key for this session, when it is not remembered in the keychain. */
 let wanKey = '';
@@ -96,17 +98,13 @@ let sources: Record<Capability, Source> = {
 let accountVideo: AccountVideoService = 'ark';
 /** Why the last 企业账号 sign-in did not work, shown by the sign-in form. */
 let problem = '';
-let snapshot: {
-  sessionId: number;
-  view: AccountView | null;
-  sources: Record<Capability, Source>;
-  accountVideo: AccountVideoService;
-  signedIn: boolean;
-  problem: string;
-} = { sessionId, view, sources, accountVideo, signedIn: false, problem };
+function makeSnapshot() {
+  return { sessionId, view, sources, accountVideo, signedIn: !!token, problem, rememberFailed };
+}
+let snapshot = makeSnapshot();
 const listeners = new Set<() => void>();
 function changed() {
-  snapshot = { sessionId, view, sources, accountVideo, signedIn: Boolean(token), problem };
+  snapshot = makeSnapshot();
   listeners.forEach(listener => listener());
 }
 
@@ -250,6 +248,7 @@ async function signIn(
 
 async function adopt(signed: Signed, remember: boolean) {
   setToken(signed.token);
+  const current = sessionId;
   view = {
     id: signed.account.id,
     email: signed.account.email,
@@ -257,8 +256,16 @@ async function adopt(signed: Signed, remember: boolean) {
   };
   problem = '';
   changed();
-  if (remember && canRememberKeys()) await rememberKey('frameout-account', token);
-  if (token !== signed.token) return;
+  if (remember && canRememberKeys()) {
+    try {
+      await rememberKey('frameout-account', signed.token);
+    } catch {
+      if (sessionId !== current) return;
+      rememberFailed = true;
+      changed();
+    }
+  }
+  if (sessionId !== current) return;
   // On a server that keeps people's work: from now on the projects are the ones stored there.
   rememberServerSession(token);
 }
