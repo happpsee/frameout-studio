@@ -11,6 +11,7 @@ import { assetVersions, type TeamVersion } from './team-library';
 import { keepAsOwn, switchTeamVersion } from './team-import';
 import { useTeamAssets } from './TeamCastSection';
 import { useWhen, VersionView } from './TeamLibrary';
+import { versionHistory } from './version-history';
 import './teams.css';
 
 function Side({ title, teamId, version }: { title: string; teamId: string; version: TeamVersion }) {
@@ -26,28 +27,59 @@ function Side({ title, teamId, version }: { title: string; teamId: string; versi
   );
 }
 
+function HistoryNote() {
+  return (
+    <p role="status">
+      {msg(
+        '部分历史记录使用了相同版号。项目只保存版号，无法区分同号记录。可去团队资产库逐条查看，切换时只能选择版号唯一的版本。',
+        'Some older records share a version number. Projects only store that number. Review each record in the team library. You can only switch to a version with a unique number.',
+      )}
+    </p>
+  );
+}
+
 function TeamVersionDialog({ asset, onClose }: { asset: WorldAsset; onClose: () => void }) {
   const pinned = asset.fromTeam!;
   const dialog = useRef<HTMLDialogElement>(null);
   const [versions, setVersions] = useState<TeamVersion[]>();
-  const [target, setTarget] = useState<number>();
+  const [choice, setChoice] = useState<number>();
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (dialog.current && !dialog.current.open) dialog.current.showModal();
   }, []);
   useEffect(() => {
-    assetVersions(pinned.teamId, pinned.assetId).then(list => {
-      setVersions(list);
-      // A newer version first; else the one it was switched from, to go back to.
-      const newest = list[0]?.number ?? pinned.version;
-      setTarget(newest > pinned.version ? newest : (pinned.before ?? pinned.version));
-    }, onClose);
+    let live = true;
+    assetVersions(pinned.teamId, pinned.assetId).then(
+      list => {
+        if (!live) return;
+        setVersions(list);
+        setChoice(undefined);
+      },
+      () => live && onClose(),
+    );
+    return () => {
+      live = false;
+    };
   }, [pinned.teamId, pinned.assetId, pinned.version, pinned.before, onClose]);
-  const current = versions?.find(item => item.number === pinned.version);
-  const other = versions?.find(item => item.number === target);
+  const groups = versionHistory(versions ?? []);
+  const current = groups.find(group => group.number === pinned.version);
+  const unique = groups.filter(group => group.unique);
+  const repeated = unique.length < groups.length;
+  // Prefer a newer publication, otherwise offer a rollback only if its number is unambiguous.
+  const newest = unique[0]?.number ?? pinned.version;
+  const before = unique.find(group => group.number === pinned.before)?.number;
+  const initial = newest > pinned.version ? newest : (before ?? newest);
+  const target = choice ?? initial;
+  const other = unique.find(group => group.number === target && target !== pinned.version)?.unique;
   const run = (change: Promise<unknown>) => {
     setBusy(true);
-    attempt(change.then(onClose).finally(() => setBusy(false)));
+    attempt(
+      change
+        .finally(() => setBusy(false))
+        .then(() => {
+          if (dialog.current) onClose();
+        }),
+    );
   };
   return (
     <dialog
@@ -68,14 +100,24 @@ function TeamVersionDialog({ asset, onClose }: { asset: WorldAsset; onClose: () 
           <Icon name="x" />
         </button>
       </header>
-      {versions && current && (
+      {repeated && <HistoryNote />}
+      {current && (
         <div className="fo-team-compare">
-          <Side
-            title={msg(`现在用的：第 ${current.number} 版`, `In use: version ${current.number}`)}
-            teamId={pinned.teamId}
-            version={current}
-          />
-          {other && other.number !== current.number ? (
+          {current.unique ? (
+            <Side
+              title={msg(`现在用的：第 ${current.number} 版`, `In use: version ${current.number}`)}
+              teamId={pinned.teamId}
+              version={current.unique}
+            />
+          ) : (
+            <p className="fo-team-side">
+              {msg(
+                `项目关联第 ${current.number} 版，无法确定具体是哪条记录。切换后无法退回此版。`,
+                `This project uses version ${current.number}. The exact record is unknown, so you can't switch back to it later.`,
+              )}
+            </p>
+          )}
+          {other ? (
             <Side
               title={msg(`第 ${other.number} 版`, `Version ${other.number}`)}
               teamId={pinned.teamId}
@@ -83,7 +125,9 @@ function TeamVersionDialog({ asset, onClose }: { asset: WorldAsset; onClose: () 
             />
           ) : (
             <p className="is-faint">
-              {msg('团队还没有发布别的版本。', 'The team has no other version.')}
+              {repeated
+                ? msg('没有选中可对比的版本。', 'No version selected for comparison.')
+                : msg('团队还没有发布别的版本。', 'The team has no other version.')}
             </p>
           )}
         </div>
@@ -91,12 +135,18 @@ function TeamVersionDialog({ asset, onClose }: { asset: WorldAsset; onClose: () 
       {versions && versions.length > 1 && (
         <label className="fo-team-pick">
           {msg('对比', 'Compare with')}
-          <select value={target} onChange={event => setTarget(Number(event.target.value))}>
-            {versions.map(item => (
-              <option key={item.number} value={item.number}>
-                {msg(`第 ${item.number} 版`, `Version ${item.number}`)}
-                {item.number === pinned.version ? msg('（现在用的）', ' (in use)') : ''}
-                {item.number === pinned.before ? msg('（之前用的）', ' (used before)') : ''}
+          <select
+            value={target}
+            disabled={!unique.length}
+            onChange={event => setChoice(Number(event.target.value))}
+          >
+            {groups.map(({ number, records, unique: version }) => (
+              <option key={number} value={number} disabled={!version}>
+                {msg(`第 ${number} 版`, `Version ${number}`)}
+                {!version &&
+                  msg(`（${records.length} 条同号记录）`, ` (${records.length} records)`)}
+                {version && number === pinned.version && msg('（现在用的）', ' (in use)')}
+                {version && number === pinned.before && msg('（之前用的）', ' (used before)')}
               </option>
             ))}
           </select>
@@ -115,7 +165,7 @@ function TeamVersionDialog({ asset, onClose }: { asset: WorldAsset; onClose: () 
         <button type="button" onClick={onClose}>
           {msg('先不换', 'Keep this one')}
         </button>
-        {other && current && other.number !== current.number && (
+        {other && current && (
           <button
             type="button"
             className="fo-primary-button"
@@ -154,7 +204,11 @@ export function TeamBadge({ asset, newest }: { asset: WorldAsset; newest?: numbe
       </button>
       {open &&
         // Out of the cast chip, whose own button rules would shrink the dialog's buttons.
-        createPortal(<TeamVersionDialog asset={asset} onClose={close} />, document.body)}
+        createPortal(
+          <TeamVersionDialog asset={asset} onClose={close} />,
+          document.body,
+          JSON.stringify([asset.id, asset.fromTeam.teamId, asset.fromTeam.assetId]),
+        )}
     </>
   );
 }
