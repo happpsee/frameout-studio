@@ -6,6 +6,7 @@ import {
   readStoredValue,
   writeStoredValue,
 } from '../core/project/desktop-storage';
+import { preloadLobby, preloadStudio } from './pages';
 import { peekExampleRequest } from './misc/examples';
 import { storageBridge } from '../platform';
 import {
@@ -113,6 +114,7 @@ export function useProjectRoute() {
       opening.current++;
       if (here.current.view === 'intro') scroll.current = window.scrollY;
       if (to === here.current.pathname && target.current === null) return;
+      if (to === '/projects') void preloadLobby();
       if (!curtainAllowed()) return void navigate(to);
       // Already covering: the latest destination wins when the curtain has closed.
       const covering = target.current !== null;
@@ -140,6 +142,8 @@ export function useProjectRoute() {
         go('/projects');
         return;
       }
+      // Load the editor in parallel with project files and the page transition.
+      void preloadStudio();
       if (!storageBridge()) return go(`/studio/${id}`);
       // The desktop app (or the server) has the project's files read before showing it.
       const attempt = ++opening.current;
