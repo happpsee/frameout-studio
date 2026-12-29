@@ -34,7 +34,10 @@ export async function encodeMedia(blob: Blob): Promise<ArrayBuffer> {
   return new Blob([Uint8Array.of(type.length), type, blob]).arrayBuffer();
 }
 
-export async function putMedia(blob: Blob): Promise<string> {
+export async function putMedia(
+  blob: Blob,
+  onUnconfirmedWrite?: (id: string) => void,
+): Promise<string> {
   if (!/^(image|video|audio)\//.test(blob.type))
     throw new Error(
       msg('素材不是图片、视频或音频', 'This media is not an image, video or audio file.'),
@@ -43,7 +46,14 @@ export async function putMedia(blob: Blob): Promise<string> {
   const storage = storageBridge();
   if (storage) {
     if (blob.size > MAX_MEDIA_BYTES) throw new DesktopMediaTooLargeError();
-    await storage.write(id, await encodeMedia(blob));
+    const data = await encodeMedia(blob);
+    try {
+      await storage.write(id, data);
+    } catch (error) {
+      // A lost response does not prove the storage rejected this new file.
+      onUnconfirmedWrite?.(id);
+      throw error;
+    }
     return id;
   }
   const db = await open();
