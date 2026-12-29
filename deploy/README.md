@@ -31,6 +31,8 @@ cp deploy/.env.example deploy/.env
 
 在已安装 Node.js 22.18+、pnpm 和 Docker Compose v2 的开发机上执行 `pnpm cloud:check`。也可传入独立文件，例如 `pnpm cloud:check /private/path/studio.env`。它只读取 Compose 渲染的配置，不启动容器、不连接数据库、不申请证书。和实际启动一样，当前 shell 的同名环境变量会覆盖文件中的值。预检核对域名、两组独立的 64 位十六进制凭据、内网连接、端口、启动顺序和数据卷。保留已有部署的数据库密码，更改环境文件不会自动重置旧卷内的密码。
 
+账号服务将 PostgreSQL 会话固定为 UTC，保证登录和邀请有效期按统一时区计算。如果已有数据库曾在其他时区写入无时区时间列，先核对历史记录。连接设置不会自动转换旧数据。
+
 ### 让 Web 和桌面端使用同一套账号
 
 - Web 版由同一域名提供页面和 `/api/account`，通过 Compose 内部网络访问 FastAPI。无需在前端写入后端地址或密钥。

@@ -1,7 +1,8 @@
 // 团队: make a team, invite people by email, see who is in it and who may publish to its asset
-// library. A team shares assets only; each member's projects and canvases stay their own.
+// library. A team shares published assets and delivered shots. each member's projects and canvases stay their own.
 import { type FormEvent, useEffect, useState, useSyncExternalStore } from 'react';
 import { msg } from '../../i18n';
+import TeamWorkspace from './TeamWorkspace';
 import Icon from '../../ui/Icon';
 import { SignIn } from '../../shell/settings/AccountSection';
 import { accountSnapshot, subscribeAccount } from '../../shell/settings/account';
@@ -274,16 +275,16 @@ export default function TeamsPage() {
           <h1>{chosen.name}</h1>
           <p className="is-faint">
             {msg(
-              '成员共用这个团队的资产库；每个人的项目和画布只属于自己。“能发布”的成员可以往资产库发新版本。',
-              'Members share this team’s asset library; projects and canvases stay their own. Members who can publish add new versions to the library.',
+              '团队共享资产库和主动交付的镜头。个人项目和画布保持私有。“能发布”的成员可发布资产新版本。',
+              'Teams share published assets and delivered shots. Projects and canvases stay private. Publishers can add asset versions.',
             )}
           </p>
           {error && <small role="alert">{error}</small>}
           {team?.id === chosen.id && (
-            <>
+            <TeamWorkspace key={team.id} team={team}>
               <Members team={team} onChange={setTeam} />
               <Leave team={team} onLeft={() => setTeamId(undefined)} />
-            </>
+            </TeamWorkspace>
           )}
         </section>
       )}

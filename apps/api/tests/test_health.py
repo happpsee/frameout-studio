@@ -1,3 +1,5 @@
+import psycopg
+import pytest
 from fastapi.testclient import TestClient
 
 from frameout_api.main import create_app
@@ -27,3 +29,18 @@ def test_readiness_needs_internal_auth_and_a_working_account_table() -> None:
     assert response.status_code == 503
     assert "users" not in response.text
     assert client.get("/health").status_code == 200
+
+
+def test_postgres_uses_utc_before_opening_the_first_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class StopConnect(Exception):
+        pass
+
+    def inspect_options(*args: object, **kwargs: object) -> None:
+        assert kwargs.get("options") == "-c timezone=UTC"
+        raise StopConnect
+
+    monkeypatch.setattr(psycopg, "connect", inspect_options)
+    with pytest.raises(StopConnect):
+        create_app("postgresql+psycopg://frameout@db/frameout", "t")
