@@ -1,5 +1,5 @@
 import { msg } from '../../i18n';
-import { editorText as t, type EditorMessage } from '../editor-text';
+import { editorText as t } from '../editor-text';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { produce } from 'immer';
 import type { ProjectState, UpdateProject } from '../../types';
@@ -14,13 +14,12 @@ import {
 } from './project';
 import { findProject, projectDataKeys } from './projects';
 import { getMedia } from './media-store';
-import { flushDesktopStorage, readStoredValue, writeStoredValue } from './desktop-storage';
+import { readStoredValue, writeStoredValue } from './desktop-storage';
 import { recordEvent } from '../generation/workflow';
-import { isDesktop } from '../../platform';
 import { useProjectSync } from './useProjectSync';
 import { projectCost, totalCost } from '../generation/pricing';
 import { withUsage } from '../generation/usage-history';
-import { usesServerStorage } from './server-storage';
+import { useWorkspaceSave } from './useWorkspaceSave';
 
 /**
  * Everything an edit can change, which undo puts back: the whole project except where the canvas
@@ -88,12 +87,6 @@ export function useWorkspace(projectId: string) {
   const [project, setProject] = useState(() => restore(projectId));
   const [keys] = useState(() => projectDataKeys(projectId));
   const projectRef = useRef(project);
-  const savedLabel = isDesktop()
-    ? '已保存到本机'
-    : usesServerStorage()
-      ? '已保存到服务器'
-      : '已保存到此浏览器';
-  const [saveStatus, setSaveStatus] = useState<EditorMessage>(savedLabel);
   const undoStack = useRef<Snapshot[]>([]);
   const redoStack = useRef<Snapshot[]>([]);
   const hydratedMedia = useRef(new Map<string, string>());
@@ -250,62 +243,21 @@ export function useWorkspace(projectId: string) {
     },
     [writeChanged, keys],
   );
-  const saveProject = useCallback((): void | Promise<void> => {
-    const project = projectRef.current;
-    const workspace = serializeProject({ ...project, checkpoints: undefined });
-    const write = writeProject(project, workspace);
-    recordSave(project, workspace);
-    return write;
-  }, [writeProject, recordSave]);
-  const flush = useCallback(async () => {
-    await saveProject();
-    await flushDesktopStorage();
-    if (isDesktop() && projectRef.current.cards.some(card => card.sessionOnly))
-      throw new Error(t('部分素材未保存到本机'));
-  }, [saveProject]);
-  const persist = useCallback(
-    (report = true) => {
-      const snapshot = projectRef.current;
-      const success = () => {
-        if (report && snapshot === projectRef.current)
-          setSaveStatus(
-            snapshot.cards.some(card => card.sessionOnly)
-              ? '已保存 · 部分素材仅本次可用'
-              : savedLabel,
-          );
-      };
-      const failure = () => {
-        if (report && snapshot === projectRef.current)
-          setSaveStatus('保存不可用 · 请先下载重要的图片和视频');
-      };
-      try {
-        const write = saveProject();
-        if (write) void write.then(success, failure);
-        else success();
-      } catch {
-        failure();
-      }
+  const saveProject = useCallback(
+    (project: ProjectState) => {
+      const workspace = serializeProject({ ...project, checkpoints: undefined });
+      const write = writeProject(project, workspace);
+      recordSave(project, workspace);
+      return write;
     },
-    [saveProject, savedLabel],
+    [writeProject, recordSave],
   );
-  useEffect(() => {
-    setSaveStatus('正在保存');
-    const timer = setTimeout(persist, 300);
-    return () => clearTimeout(timer);
-  }, [project, persist]);
-  useEffect(() => {
-    const save = () => persist(false);
-    const onVisibility = () => {
-      if (document.visibilityState === 'hidden') save();
-    };
-    window.addEventListener('pagehide', save);
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      save();
-      window.removeEventListener('pagehide', save);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, [persist]);
+  const { saveStatus, flush, hydrated } = useWorkspaceSave(
+    keys.project,
+    project,
+    projectRef,
+    saveProject,
+  );
   const missingMediaKey = project.cards
     .filter(card => card.mediaId && card.missingMedia)
     .map(card => `${card.id}:${card.mediaId}`)
@@ -321,6 +273,7 @@ export function useWorkspace(projectId: string) {
           const previous = hydratedMedia.current.get(card.mediaId!);
           const url = previous || URL.createObjectURL(blob);
           hydratedMedia.current.set(card.mediaId!, url);
+          const before = projectRef.current;
           update(draft => {
             const target = draft.cards.find(c => c.id === card.id && c.mediaId === card.mediaId);
             if (target) {
@@ -328,6 +281,7 @@ export function useWorkspace(projectId: string) {
               target.missingMedia = false;
             }
           }, false);
+          hydrated(before);
         } catch {
           /* Leave a visible missing-media placeholder. */
         }
@@ -336,7 +290,7 @@ export function useWorkspace(projectId: string) {
     return () => {
       cancelled = true;
     };
-  }, [update, missingMediaKey]);
+  }, [update, missingMediaKey, hydrated]);
   useEffect(
     () => () => {
       hydratedMedia.current.forEach(url => URL.revokeObjectURL(url));
@@ -352,7 +306,7 @@ export function useWorkspace(projectId: string) {
     redo: useCallback(() => history(true), [history]),
     canUndo: undoStack.current.length > 0,
     canRedo: redoStack.current.length > 0,
-    saveStatus: t(saveStatus),
+    saveStatus,
     flush,
     renameProject,
     createCheckpoint,

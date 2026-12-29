@@ -4,7 +4,7 @@
 // page, because what it shows changes with it.
 import { setServerStorage } from '../../platform';
 import { isDesktop } from '../../platform';
-import { hasPendingWrites } from './desktop-storage';
+import { hasFailedProjectWrites, hasPendingWrites } from './desktop-storage';
 
 const STORAGE_PATH = '/api/storage';
 const SESSION_KEY = 'frameout-account-session';
@@ -48,6 +48,11 @@ function storageFor(token: string) {
   };
 }
 
+// A failed save can still be the only copy of an edit after switching projects.
+function protectUnsavedWork(event: BeforeUnloadEvent) {
+  if (hasPendingWrites() || hasFailedProjectWrites()) event.preventDefault();
+}
+
 /** Before the first render, in a browser: use the server's storage when it keeps this person's work. */
 export async function connectServerStorage(): Promise<void> {
   if (isDesktop()) return;
@@ -60,11 +65,8 @@ export async function connectServerStorage(): Promise<void> {
   available = answer?.ok === true && reply?.enabled === true;
   connected = available ? saved : '';
   setServerStorage(connected ? storageFor(connected) : undefined);
-  if (!connected) return;
-  // Saving to the server takes a moment; closing the tab before it is done would lose the edit.
-  window.addEventListener('beforeunload', event => {
-    if (hasPendingWrites()) event.preventDefault();
-  });
+  if (connected) window.addEventListener('beforeunload', protectUnsavedWork);
+  else window.removeEventListener('beforeunload', protectUnsavedWork);
 }
 
 /** After signing in or out: keep or drop the session here, and reload into the right storage. */

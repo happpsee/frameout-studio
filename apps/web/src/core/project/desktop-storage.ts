@@ -32,6 +32,17 @@ const settings = [
 const desktopValues = new Map<string, string>();
 const loadedKeys = new Set<string>();
 const pendingWrites = new Map<string, Promise<void>>();
+const failedProjectWrites = new Set<string>();
+const isProjectFile = (key: string) =>
+  key === PROJECT_STORAGE_KEY ||
+  key === CHECKPOINTS_STORAGE_KEY ||
+  /^frameout-(?:project|checkpoints)-[a-z0-9]+$/.test(key);
+export const hasFailedProjectWrites = () => failedProjectWrites.size > 0;
+
+/** A reopened project can come from the in-memory cache before its write finished or after it failed. */
+export function lastStoredWrite(key: string): Promise<void> | 'saved' | 'failed' {
+  return pendingWrites.get(key) ?? (failedProjectWrites.has(key) ? 'failed' : 'saved');
+}
 
 async function readDesktopValue(key: string): Promise<string | null> {
   const bytes = await storageBridge()!.read(key);
@@ -42,6 +53,7 @@ async function readDesktopValue(key: string): Promise<string | null> {
 export async function loadDesktopStorage(): Promise<void> {
   if (!storageBridge()) return;
   desktopValues.clear();
+  failedProjectWrites.clear();
   loadedKeys.clear();
   const values = await Promise.all(
     settings.map(async key => [key, await readDesktopValue(key)] as const),
@@ -115,10 +127,17 @@ export function writeStoredValue(
     throw dependency.reason;
   });
   pendingWrites.set(key, write);
-  const forget = () => {
-    if (pendingWrites.get(key) === write) pendingWrites.delete(key);
+  const finish = (saved: boolean) => {
+    if (pendingWrites.get(key) !== write) return;
+    pendingWrites.delete(key);
+    if (!isProjectFile(key) || storageBridge() !== storage) return;
+    if (saved) failedProjectWrites.delete(key);
+    else failedProjectWrites.add(key);
   };
-  void write.then(forget, forget);
+  void write.then(
+    () => finish(true),
+    () => finish(false),
+  );
   return write;
 }
 
