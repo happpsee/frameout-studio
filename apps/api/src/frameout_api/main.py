@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from .api_tokens import ApiTokens, api_token_routes, is_api_token
+from .enterprise_tokens import enterprise_routes
 from .episode_routes import episode_routes
 from .library_routes import library_routes
 from .oidc import Oidc, oidc_from_env, oidc_routes
@@ -153,6 +154,15 @@ def create_app(
 
     if oidc is None and (found := oidc_from_env()):
         oidc = Oidc(found)
+    app.include_router(
+        enterprise_routes(
+            api_tokens,
+            oidc.settings.issuer if oidc else "",
+            os.environ.get("FRAMEOUT_TOKEN_OPERATOR", ""),
+            secret,
+        ),
+        dependencies=[Internal],
+    )
     app.include_router(
         oidc_routes(
             store,

@@ -29,9 +29,12 @@ export interface Settings {
   storageDirectory: string | null;
   /** The engine API (/api/v1): each token, and the caller it names. Empty, the API is off. */
   apiTokens: Record<string, string>;
+  /** Per caller, with optional '*' defaults. Missing limits leave generation unrestricted. */
+  apiLimits: Record<string, { concurrent?: number; daily?: number }>;
   /** The engine API signs the callbacks it sends with this (FRAMEOUT_CALLBACK_SECRET). Unset, callbacks are off. */
   callbackSecret: string | null;
   /** Cloud only: FRAMEOUT's own provider keys, for calls paid from a 帧外账号. */
+  voicePlatformKey: string | null;
   platformKeys: Partial<Record<OfficialProvider, string>>;
   /** On the user's computer: the FRAMEOUT cloud that 帧外账号 requests are forwarded to. */
   cloudUrl: string | null;
@@ -62,8 +65,10 @@ export function createSettings(overrides: Partial<Settings> = {}): Settings {
     accountApi: null,
     storageDirectory: null,
     apiTokens: {},
+    apiLimits: {},
     callbackSecret: null,
     platformKeys: {},
+    voicePlatformKey: null,
     cloudUrl: null,
     markup: 1,
     sweepHolds: false,
@@ -89,8 +94,10 @@ export function settingsFromEnv(
       }),
     ...(env.FRAMEOUT_STORAGE_DIR && { storageDirectory: path.resolve(env.FRAMEOUT_STORAGE_DIR) }),
     apiTokens: readApiTokens(env.FRAMEOUT_API_TOKENS),
+    apiLimits: readApiLimits(env.FRAMEOUT_API_LIMITS),
     ...(env.FRAMEOUT_CALLBACK_SECRET && { callbackSecret: env.FRAMEOUT_CALLBACK_SECRET }),
     // FRAMEOUT_PLATFORM_ARK_KEY, FRAMEOUT_PLATFORM_KLING_KEY and so on, one per official provider.
+    voicePlatformKey: env.FRAMEOUT_PLATFORM_VOICE_KEY || null,
     platformKeys: Object.fromEntries(
       Object.keys(OFFICIAL_BASE_URLS).flatMap(provider => {
         const key = env[`FRAMEOUT_PLATFORM_${provider.toUpperCase()}_KEY`];
@@ -118,4 +125,32 @@ export function readApiTokens(value = ''): Record<string, string> {
     tokens[token] = name;
   }
   return tokens;
+}
+
+function readApiLimits(value = ''): Settings['apiLimits'] {
+  if (!value.trim()) return {};
+  const invalid = () =>
+    new Error('FRAMEOUT_API_LIMITS 需为按调用方配置的 JSON，concurrent 和 daily 必须是非负整数');
+  let rules: unknown;
+  try {
+    rules = JSON.parse(value);
+  } catch {
+    throw invalid();
+  }
+  if (!rules || typeof rules !== 'object' || Array.isArray(rules)) throw invalid();
+  for (const [name, rule] of Object.entries(rules)) {
+    if (!name || name.trim() !== name || !rule || typeof rule !== 'object' || Array.isArray(rule))
+      throw invalid();
+    const fields = Object.entries(rule);
+    if (!fields.length) throw invalid();
+    for (const [field, limit] of fields)
+      if (
+        (field !== 'concurrent' && field !== 'daily') ||
+        typeof limit !== 'number' ||
+        !Number.isSafeInteger(limit) ||
+        limit < 0
+      )
+        throw invalid();
+  }
+  return rules as Settings['apiLimits'];
 }

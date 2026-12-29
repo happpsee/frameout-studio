@@ -20,7 +20,9 @@ export type CardPromptPlan = { text: string; placeholder: string; actions: Promp
  * media that is missing or still generating, and videos that were not generated here.
  */
 export function cardPrompt(card: Card, cards: Card[]): CardPromptPlan | null {
-  const text = (card.job?.prompt || card.prompt || '').trim();
+  const text = (
+    card.storyboard ? (card.prompt ?? '') : card.job?.prompt || card.prompt || ''
+  ).trim();
   if (card.label === DRAFT_LABEL)
     return {
       text,

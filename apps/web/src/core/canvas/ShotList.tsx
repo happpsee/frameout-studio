@@ -5,10 +5,12 @@ import ShotReviews from '../film/ShotReviews';
 import { rowPick, shotSections, type ShotRow } from './shot-list';
 import { scriptShots } from './notes';
 import { CardMedia } from './CardMedia';
-import { pending, videoStatus } from './CanvasCard';
+import { outdatedCount, outdatedReason, type OutdatedReason } from '../storyboard/outdated';
+import { OutdatedBadge, pending, videoStatus } from './CanvasCard';
 import './ShotList.css';
 
 type Props = {
+  outdated?: ReadonlyMap<string, OutdatedReason>;
   update: UpdateProject;
   project: ProjectState;
   onPreview: (card: Card) => void;
@@ -23,12 +25,25 @@ type Props = {
  * each shot with its image, its videos and one button to put it in the cut. It reads the same
  * cards and notes as the canvas; nothing is stored separately.
  */
-export default function ShotList({ project, update, onPreview, onAddShot, onLocate }: Props) {
+export default function ShotList({
+  project,
+  outdated,
+  update,
+  onPreview,
+  onAddShot,
+  onLocate,
+}: Props) {
   const sections = shotSections(project);
   const inCut = new Set(project.sequence.map(shot => shot.cardId));
   const empty = !project.cards.length && !project.notes?.length;
   return (
     <div className="fo-shot-list" aria-label={msg('镜头列表', 'Shot list')}>
+      {!!outdated?.size && (
+        <p className="fo-outdated-summary" role="status">
+          <strong>{outdatedCount(outdated.size)}</strong>
+          {msg('可在画布上选择要重做的素材。', 'Choose which assets to remake on the canvas.')}
+        </p>
+      )}
       {(project.sequence.length > 0 || !!project.reviews?.length) && (
         <ShotReviews project={project} update={update} />
       )}
@@ -73,6 +88,7 @@ export default function ShotList({ project, update, onPreview, onAddShot, onLoca
               <Row
                 key={row.card.id}
                 row={row}
+                outdated={outdated}
                 index={index}
                 inCut={inCut}
                 onPreview={onPreview}
@@ -87,17 +103,27 @@ export default function ShotList({ project, update, onPreview, onAddShot, onLoca
   );
 }
 
-function Thumb({ card, onPreview }: { card: Card; onPreview: (card: Card) => void }) {
+function Thumb({
+  card,
+  reason,
+  onPreview,
+}: {
+  card: Card;
+  reason?: OutdatedReason;
+  onPreview: (card: Card) => void;
+}) {
   const waiting = pending(card);
   return (
     <button
       type="button"
       className="fo-shot-thumb"
       aria-label={msg(`预览：${card.name}`, `Preview: ${card.name}`)}
+      aria-description={reason && outdatedReason(reason)}
       disabled={waiting || card.missingMedia}
       onClick={() => onPreview(card)}
     >
       <CardMedia card={card} />
+      {reason && <OutdatedBadge reason={reason} />}
       <span>{waiting ? videoStatus(card) : card.kind === 'video' ? t('视频') : t('图片')}</span>
     </button>
   );
@@ -105,6 +131,7 @@ function Thumb({ card, onPreview }: { card: Card; onPreview: (card: Card) => voi
 
 function Row({
   row,
+  outdated,
   index,
   inCut,
   onPreview,
@@ -114,7 +141,7 @@ function Row({
   row: ShotRow;
   index: number;
   inCut: Set<string>;
-} & Pick<Props, 'onPreview' | 'onAddShot' | 'onLocate'>) {
+} & Pick<Props, 'outdated' | 'onPreview' | 'onAddShot' | 'onLocate'>) {
   const { card, takes } = row;
   const pick = rowPick(row);
   const added = [card, ...takes].some(item => inCut.has(item.id));
@@ -122,9 +149,9 @@ function Row({
     <li>
       <span className="fo-shot-number">{String(index + 1).padStart(2, '0')}</span>
       <div className="fo-shot-media">
-        <Thumb card={card} onPreview={onPreview} />
+        <Thumb card={card} reason={outdated?.get(card.id)} onPreview={onPreview} />
         {takes.map(take => (
-          <Thumb key={take.id} card={take} onPreview={onPreview} />
+          <Thumb key={take.id} card={take} reason={outdated?.get(take.id)} onPreview={onPreview} />
         ))}
       </div>
       <p title={card.prompt}>{card.prompt || card.job?.prompt || card.name}</p>

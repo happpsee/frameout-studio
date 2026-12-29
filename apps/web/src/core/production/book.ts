@@ -1,11 +1,9 @@
+import { readDirections, type Directions } from '../storyboard/shot-directions';
 import { randomId } from '../project/random-id';
 
-export interface BoardShot {
+export interface BoardShot extends Directions {
   id: string;
   action: string;
-  framing: string;
-  motion: string;
-  lighting: string;
   ambience: string;
   speaker: string;
   dialogue: string;
@@ -45,9 +43,7 @@ export const blankBook = (): Production => ({
 export const blankShot = (): BoardShot => ({
   id: randomId(),
   action: '',
-  framing: '',
-  motion: '',
-  lighting: '',
+  ...readDirections({}),
   ambience: '',
   speaker: '',
   dialogue: '',
@@ -79,6 +75,8 @@ export function cleanScript(raw: Partial<Script>): Script {
       shots: entries<BoardShot>(ep.shots, s => ({
         id: s.id,
         action: str(s.action),
+        ...readDirections(s),
+        // Preserve the original free-form fields of older projects without truncation.
         framing: str(s.framing),
         motion: str(s.motion),
         lighting: str(s.lighting),

@@ -1,3 +1,5 @@
+import { pictureRoom } from '../world/cast';
+import { referenceLimit } from './consistency';
 import { describe, expect, it } from 'vitest';
 import { restoreProject, serializeProject, initialState } from '../project/project';
 import type { Card } from '../../types';
@@ -26,4 +28,12 @@ describe('shot consistency settings', () => {
       references: ['keep'],
     });
   });
+});
+
+it('reserves only the remaining ImagineArt 2.0 slots for cast pictures', () => {
+  const settings = { provider: 'imagineart', video: false, base: 2 } as const;
+  expect(referenceLimit(settings.provider)).toBe(3);
+  expect(pictureRoom({ ...settings, imageModel: 'imagineart-2.0' })).toBe(1);
+  expect(pictureRoom({ ...settings, imageModel: 'imagineart-1.5' })).toBe(0);
+  expect(pictureRoom({ ...settings, base: 4 })).toBe(0);
 });

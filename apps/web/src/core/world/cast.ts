@@ -1,7 +1,8 @@
+import { isVersion, lookVersion } from '../storyboard/input-versions';
 // A project's place in a world: which world it belongs to, and its cast (the characters, props,
 // scenes and styles this episode uses, each in one look). Writing a shot that names a cast member
 // brings in that member's pictures and description, so the user never picks references by hand.
-import { PROVIDER_CAPABILITIES } from '@frameout/shared';
+import { IMAGINEART_IMAGE, PROVIDER_CAPABILITIES } from '@frameout/shared';
 import { msg } from '../../i18n';
 import type { Card, Provider } from '../../types';
 import { REFERENCE_ROLES } from '../generation/consistency';
@@ -17,6 +18,8 @@ import {
 export interface CastEntry {
   assetId: string;
   lookId: string;
+  /** Only generated cards pin a revision. Project cast choices follow the current look. */
+  revision?: number;
 }
 export interface ProjectWorld {
   id: string;
@@ -41,10 +44,15 @@ const PER_MEMBER = 2;
  */
 export function pictureRoom(o: {
   provider: Provider;
+  imageModel?: string;
   video: boolean;
   base: number;
   firstFrame?: boolean;
 }) {
+  if (!o.video && o.provider === 'imagineart')
+    return o.imageModel && o.imageModel !== IMAGINEART_IMAGE.defaultModel
+      ? 0
+      : Math.max(0, IMAGINEART_IMAGE.maxReferences - o.base);
   const takes = o.video
     ? o.provider === 'ark' && !o.firstFrame
     : PROVIDER_CAPABILITIES[o.provider].references;
@@ -55,10 +63,16 @@ export function cleanProjectWorld(raw: unknown): ProjectWorld | undefined {
   const value = raw as Partial<ProjectWorld> | null;
   if (!value || typeof value.id !== 'string' || !value.id) return;
   const cast = Array.isArray(value.cast)
-    ? value.cast.filter(
-        (entry): entry is CastEntry =>
-          Boolean(entry) && typeof entry.assetId === 'string' && typeof entry.lookId === 'string',
-      )
+    ? value.cast
+        .filter(
+          (entry): entry is CastEntry =>
+            Boolean(entry) && typeof entry.assetId === 'string' && typeof entry.lookId === 'string',
+        )
+        .map(({ assetId, lookId, revision }) => ({
+          assetId,
+          lookId,
+          ...(isVersion(revision) && { revision }),
+        }))
     : [];
   return { id: value.id, cast };
 }
@@ -189,7 +203,11 @@ export function pictureLines(plan: PicturePlan, first: number): string {
 
 /** What a generated card records of the cast it was made with. */
 export const castEntries = (hits: CastHit[]): CastEntry[] =>
-  hits.map(({ asset, look }) => ({ assetId: asset.id, lookId: look.id }));
+  hits.map(({ asset, look }) => ({
+    assetId: asset.id,
+    lookId: look.id,
+    revision: lookVersion(asset, look),
+  }));
 
 export const isCastReference = (card: Card) => card.id.startsWith('cast:');
 

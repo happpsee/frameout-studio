@@ -1,3 +1,4 @@
+import DirectionFields from '../storyboard/DirectionFields';
 import { msg } from '../../i18n';
 import { useState } from 'react';
 import { currentCatalog, customVideo, PROVIDERS } from '@frameout/shared';
@@ -24,13 +25,9 @@ type Props = {
   config: AIConfig;
   busy: boolean;
   hasPlan: boolean;
-  onPlan: (shots: BoardShot[], video: boolean) => void;
+  onPlan: (shots: BoardShot[], video: boolean, episodeId: string) => void;
 };
 const FIELDS = [
-  ['action', '画面描述'],
-  ['framing', '景别'],
-  ['motion', '运镜'],
-  ['lighting', '光线'],
   ['ambience', '环境声'],
   ['speaker', '说话人'],
   ['dialogue', '对白'],
@@ -65,10 +62,19 @@ function ShotEditor({
         </label>
       </legend>
       <div className="fo-shot-fields">
+        <label>
+          {msg('画面描述', 'Description')}
+          <textarea
+            rows={2}
+            value={shot.action}
+            onChange={event => change({ action: event.target.value })}
+          />
+        </label>
+        <DirectionFields shot={shot} change={change} />
         {FIELDS.map(([key, label]) => (
           <label key={key}>
             {label}
-            {key === 'action' || key === 'dialogue' ? (
+            {key === 'dialogue' ? (
               <textarea
                 rows={2}
                 value={shot[key]}
@@ -79,6 +85,7 @@ function ShotEditor({
             )}
           </label>
         ))}
+        <DirectionFields shot={shot} change={change} delivery />
         <label>
           计划秒数
           <input
@@ -223,7 +230,7 @@ function EpisodeShots({
           type="button"
           className="fo-primary-button"
           disabled={busy || !picked.length}
-          onClick={() => onPlan(picked, video)}
+          onClick={() => onPlan(picked, video, ep.id)}
         >
           {hasPlan ? '替换并预览' : msg('预览', 'Preview')}所选 {picked.length} 镜计划
         </button>

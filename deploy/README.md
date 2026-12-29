@@ -81,6 +81,31 @@ docker compose --env-file deploy/.env up -d --no-build
 
 Caddy 镜像也需要服务器能够拉取；无法拉取时，可在同架构构建机上拉取 `caddy:2-alpine`、`postgres:17-alpine` 并用 `docker save` / `docker load` 一并传入。
 
+## 引擎 API 生成限额（可选）
+
+向其他系统开放 `/api/v1/images` 和 `/api/v1/videos` 时，生成费用由服务器配置的服务商 Key 承担。可以在 `deploy/.env` 按调用方设置限额。修改后重新执行 `docker compose --env-file deploy/.env up -d`。
+
+```dotenv
+FRAMEOUT_API_LIMITS='{"*":{"concurrent":2,"daily":50},"studio":{"daily":100},"user:7":{"daily":0}}'
+```
+
+- `*` 给每个调用方独立的默认额度。`studio` 对应 `FRAMEOUT_API_TOKENS` 里的名字，同名令牌共用额度，轮换令牌时保留原名即可。个人令牌按账号 `user:<用户 ID>` 计算。单独设置的字段覆盖默认值。
+- `concurrent` 统计所有排队和执行中的任务，跨天仍占名额。`daily` 统计当天受理的任务数，UTC 每日零点重置。示例中 studio 最多同时有 2 个任务，每天能提交 100 次，账号 7 禁止提交。两项均为非负整数，未配置的项不限。配置格式错误会阻止启动。
+- 图片和视频共用额度。每个已受理的任务计一次，失败、中断、取消、删除不退次数。查任务、下载结果、上传素材、渲染及未受理的请求均不计次。次数不能直接换算为服务商账单。
+- 超限返回 HTTP 429，`error.code` 为 `CONCURRENCY_LIMIT_EXCEEDED` 或 `DAILY_LIMIT_EXCEEDED`。请求不会入队或发给服务商。核对用量失败返回 HTTP 503 和 `USAGE_UNAVAILABLE`。
+
+用同一令牌查询自己的用量，令牌放在环境变量 `FRAMEOUT_TOKEN` 中。
+
+```bash
+curl -H "Authorization: Bearer $FRAMEOUT_TOKEN" "https://$FRAMEOUT_DOMAIN/api/v1/usage"
+```
+
+```json
+{"caller":"studio","date":"2026-01-02","active":1,"submitted":8,"limits":{"concurrent":2,"daily":100}}
+```
+
+`active` 是当前并发数，`submitted` 是当天提交次数，限额为 `null` 表示不限。保留 `app_data` 卷中的任务目录及其 `usage/` 子目录，重启后会恢复用量。每个任务目录由一个引擎进程管理，多实例之间不共享额度。
+
 ## 企业账号登录（可选）
 
 支持任何符合 OpenID Connect 的身份提供方（授权码 + PKCE）。
@@ -90,6 +115,17 @@ Caddy 镜像也需要服务器能够拉取；无法拉取时，可在同架构�
 3. 重新执行 `up -d`。登录框会出现「用企业账号登录」。
 
 第一次登录时按邮箱建账号；身份提供方标明邮箱已验证时，会关联到同邮箱的已有账号。
+
+### 企业后台代发个人令牌
+
+须先完成企业登录配置。另用 `openssl rand -hex 32` 生成专用的 `FRAMEOUT_TOKEN_OPERATOR`，填入部署环境后重建 api 服务。留空则关闭。它能代表本签发方下的任何已绑定用户，请仅存放在受信任的企业后台，禁止写入浏览器、桌面设置、URL 或日志。建议用反向代理限制该路径的来源地址。
+
+企业后台验证当前用户身份后，从可信的登录会话读取帧外所用 OIDC 客户端对应的 `sub`，通过 HTTPS 直连云端，携带 `Authorization: Bearer <专用运维令牌>` 和 `Content-Type: application/json`。请勿直接采用前端传入的用户 ID。
+
+- `POST /api/account/enterprise/tokens`，请求体 `{"subject":"员工的 sub","name":"剪辑助手"}`。201 响应只在这一次返回 `token` 明文，请保留 `id` 用于撤销。响应不确定时先让用户在帧外账号设置检查已有令牌，避免重复签发。
+- `POST /api/account/enterprise/tokens/revoke`，请求体 `{"subject":"员工的 sub","token_id":123}`。204 表示令牌已撤销。用户也可在帧外账号设置中自行撤销。
+
+只认本机配置的签发方和已通过企业登录绑定的用户。未绑定的身份或不属于该用户的令牌返回 404。代发和个人创建共用每人 20 个令牌的上限，超限返回 409。运维令牌本身不能访问用户项目，创建的个人令牌与用户自己创建的权限相同。
 
 ## 自定义视频服务清单
 
@@ -130,6 +166,12 @@ Caddy 镜像也需要服务器能够拉取；无法拉取时，可在同架构�
 - `authScheme` 可填写服务使用的请求头方案，例如 `Bearer` 或 `Token`。使用可灵旧版 AK/SK 签名的服务填 `KlingJWT`，使用 HTTPS，凭据按 `Access Key:Secret Key` 填写。
 - 导入的服务使用你自己的凭据，由服务商计价。帧外余额付费只开放给已定价的内置服务。
 
+## 从项目渲染成片
+
+启用账号服务并安装 FFmpeg 和 ffprobe。用个人令牌请求 `POST /api/v1/projects/{id}/render`，可传空对象 `{}` 使用默认参数。也可传 `{"version":"读到的项目版本","width":1920,"height":1080,"fps":30,"burnSubtitles":true}`，以及与 `/renders` 相同的 `metadata` 和 `callback`。默认字幕可开关。
+
+服务端按提交时的项目快照合成镜头、原声、混入或替换音轨、循环配乐和字幕。成片需有 1 到 200 个镜头，含配乐循环最多 256 个音轨片段。项目版本已变化或成片素材未保存到服务器时返回 409。成功入队返回 202 和渲染 ID。用同一账号的个人令牌查询 `GET /api/v1/renders/{id}`，成功后从 `GET /api/v1/renders/{id}/result` 下载 MP4。
+
 ## 发布后验收
 
 - 访问 `https://你的域名/api/health`，应返回 `{"status":"ok","service":"frameout-api"}`。
@@ -152,3 +194,36 @@ docker compose --env-file deploy/.env down
 接口只接受来自本站页面的请求，不需要另外配置允许的来源。更换主机名后需同时修改 DNS 和 `deploy/.env`，并重新执行 `up -d`。
 
 参考：[Docker 多阶段构建](https://docs.docker.com/build/building/multi-stage/)、[Caddy 自动 HTTPS](https://caddyserver.com/docs/automatic-https)、[Caddy reverse_proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)。
+
+## 远程 MCP 服务
+
+其他智能体平台可以通过 [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) 直接连接 `https://你的域名/api/mcp`，使用服务器上的项目和任务。无需启动桌面版或安装本机插件。
+
+### 配置连接
+
+1. 按上文构建并启动整套 Compose 服务。MCP 随 `app` 提供，沿用同一个域名和 HTTPS 端口。自行部署时，Express 服务要同时配置 `FRAMEOUT_TASKS_DIR`、`FRAMEOUT_STORAGE_DIR`、`FRAMEOUT_ACCOUNT_API_URL` 和 `FRAMEOUT_INTERNAL_TOKEN`。缺少其中任何一项，接口返回 404。仅要读写项目和渲染时无需配置模型 Key。
+2. 登录自托管的帧外，在「帧外账号 → API 令牌」为该平台创建一个个人令牌。将只显示一次的 `fo_pat_…` 保存到平台的密钥管理中。每个平台使用单独的令牌，便于撤销。令牌允许读写所属账号的服务器项目，请只交给可信平台。
+3. 在平台选择 Streamable HTTP，填写上面的 URL，并让每个请求携带 `Authorization: Bearer <个人令牌>`。不要把令牌放进 URL、工具参数或提示词。服务只接受个人令牌，登录凭证和运维配置的静态引擎令牌都不能用于连接。仅支持 OAuth 登录的平台无法直接接入。
+4. 让客户端列出工具，再调用 `engine_list_projects`，参数为 `{}`。新账号会得到空项目列表，这一步不触发模型调用。服务器按请求验证身份，若平台停用，在「API 令牌」中删除对应令牌即可阻止下一次 MCP 请求。
+
+服务按请求返回 JSON，不保留会话。平台需要转发 `Authorization`、`Content-Type`、`Accept` 和 `MCP-Protocol-Version` 请求头。跨站浏览器请求会被拒绝，建议由智能体平台的服务端发起请求。连接失败时，401 表示凭据缺失或无效，403 表示来源不允许，503 表示账号服务不可用。已认证的 GET 或 DELETE 返回 405，工具调用走 POST。
+
+### 工具与文件传输
+
+远程服务提供本机插件的 10 个 `engine_*` 工具，只操作调用者在服务器上的数据。远程文件工具不接受本机或服务器路径，原来的本机插件仍可用 `path`。
+
+| 工具 | 调用方式 |
+| --- | --- |
+| `engine_list_projects`、`engine_create_project`、`engine_get_project`、`engine_edit_project` | 列出、新建、读取、修改服务器项目。编辑时带上刚读到的 `version`，出现 `VERSION_CONFLICT` 时重新读取后再决定如何修改。 |
+| `engine_generate`、`engine_status` | 生成图片或视频，按返回的 `id` 查询生成或渲染进度。生成需运维配置对应的 `FRAMEOUT_PLATFORM_<服务商>_KEY`，使用该 Key 可能产生费用。请先确认费用，若提交超时先核对任务再决定是否重试。 |
+| `engine_upload`、`engine_render` | 上传 `{ "mimeType": "image/png", "base64": "…" }`，返回文件 ID。渲染示例为 `{ "spec": { "clips": [{ "source": { "file": "file_…" }, "duration": 2 }] } }`。也可以用 `{ "task": "api_…" }` 引用生成结果。 |
+| `engine_import_media` | 将生成结果放上画布，传 `{ "projectId": "…", "taskId": "api_…" }`。也可用 `mimeType` 和 `base64` 两个字段代替 `taskId`。 |
+| `engine_download` | 传 `{ "id": "render_…" }` 或生成任务 ID，得到 `mimeType` 和 `base64`。大文件返回 `downloadPath`，用同一个人令牌向帧外同一站点 GET 该相对路径，若重定向到对象存储，勿向其他站点转发令牌。 |
+
+内嵌文件按解码后大小计算，上限为 8 MiB。Base64 采用标准编码，不含 data URL 前缀。较大的上传可通过引擎 API 的 `POST /api/v1/files` 直接提交原始字节，并按需调整反向代理的请求体上限。已在服务端生成的素材可以直接传任务 ID 导入项目，单个项目素材上限为 100 MiB。
+
+## 使用账号余额配音
+
+在云端 app 服务设置 `FRAMEOUT_PLATFORM_VOICE_KEY`，按所需音色开通豆包语音合成 2.0 或 3.0。未设置时仍能用自己的 Key。用户登录后在「帧外账号」的付费方式中选择「台词配音」使用余额。试听也会单独计费。识别录音仍使用个人 Key。
+
+每句按去掉首尾空白后的文本计算，2.0 每万字符 3 元，3.0 每万字符 1.5 元且一个汉字计两字符。乘以 `FRAMEOUT_MARKUP` 后逐句向上取整到分。服务端核对报价，先冻结再请求一次，成功结算，失败解冻。中断或结算结果不明时先核对账单。已提交的一句可能仍会完成并扣费。账单只记录计费字符数，不包含台词。

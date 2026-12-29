@@ -2,6 +2,8 @@
 // voice, sees what it costs, and the lines are read one after another and laid under their shots.
 // Picked voices are kept (with the character in the world library, or in the project), so the
 // next lines, and the next episode, sound the same.
+import { voiceFen } from '@frameout/shared';
+import { useVoicePayment } from './useVoicePayment';
 import { useMemo, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { msg } from '../../i18n';
@@ -24,7 +26,7 @@ type Props = {
   onClose: () => void;
 };
 
-function useDubbing(props: Props, voices: Record<string, string>) {
+function useDubbing(props: Props, voices: Record<string, string>, markup?: number) {
   const library = useWorldLibrary();
   const [done, setDone] = useState<number | null>(null);
   const [error, setError] = useState('');
@@ -43,6 +45,7 @@ function useDubbing(props: Props, voices: Record<string, string>) {
       props.update(draft => void (draft.voices = { ...draft.voices, ...loose }));
   }
   async function run() {
+    if (stop.current) return;
     keepVoices();
     const lines = linesToDub(props.projectRef.current);
     const controller = new AbortController();
@@ -51,7 +54,7 @@ function useDubbing(props: Props, voices: Record<string, string>) {
     setDone(0);
     try {
       for (const [index, item] of lines.entries()) {
-        const blob = await speak(item.line, voices[item.speaker], controller.signal);
+        const blob = await speak(item.line, voices[item.speaker], controller.signal, markup);
         const seconds = await audioSeconds(blob);
         const cards = props.projectRef.current.cards;
         const video = cards.find(card => card.id === item.shot.cardId);
@@ -99,8 +102,14 @@ export default function DubDialog(props: Props) {
     ),
   );
   const [hasKey, setHasKey] = useState(() => Boolean(voiceKey()));
-  const dubbing = useDubbing(props, voices);
-  const characters = lines.reduce((sum, item) => sum + item.line.length, 0);
+  const { account, markup, problem } = useVoicePayment();
+  const dubbing = useDubbing(props, voices, markup);
+  const remaining = linesToDub(props.project);
+  const amount = markup
+    ? remaining.reduce((sum, item) => sum + voiceFen(item.line, voices[item.speaker], markup), 0) /
+      100
+    : voicePrice(remaining, voices);
+
   const working = dubbing.done !== null && !dubbing.error;
   // Over the whole studio, not inside the bar that opened it.
   return createPortal(
@@ -117,12 +126,22 @@ export default function DubDialog(props: Props) {
           'Each character keeps one voice, in every shot and episode. Each line sits under its shot and moves with it, in place of the video’s own sound while it is spoken; its subtitle lines up.',
         )}
       </p>
-      {!hasKey && <VoiceKeyField onSaved={() => setHasKey(Boolean(voiceKey()))} />}
+      {account && (
+        <small>
+          {problem ||
+            msg(
+              '帧外账号按句计费，试听另计。停止后已提交的台词仍可能扣费。',
+              'Account billing is per line. Samples cost extra. Submitted lines may still be charged after stopping.',
+            )}
+        </small>
+      )}
+      {!account && !hasKey && <VoiceKeyField onSaved={() => setHasKey(Boolean(voiceKey()))} />}
       <ul>
         {speakers.map(([speaker, { count, sample }]) => (
           <li key={speaker} className="fo-dub-speaker">
             <span>{speaker}</span>
             <VoicePicker
+              disabled={working}
               label={msg(`${speaker}的声音`, `${speaker}’s voice`)}
               value={voices[speaker]}
               sample={sample}
@@ -140,7 +159,7 @@ export default function DubDialog(props: Props) {
         <button
           type="button"
           className="fo-breakdown-confirm"
-          disabled={!hasKey || working || !lines.length}
+          disabled={(account ? !markup : !hasKey) || working || !remaining.length}
           onClick={() => void dubbing.run()}
         >
           {working
@@ -148,10 +167,7 @@ export default function DubDialog(props: Props) {
                 `正在配音 ${dubbing.done}/${lines.length}`,
                 `Voicing ${dubbing.done}/${lines.length}`,
               )
-            : msg(
-                `开始配音 ≈${formatYuan(voicePrice(characters))}`,
-                `Voice them ≈${formatYuan(voicePrice(characters))}`,
-              )}
+            : msg(`开始配音 ≈${formatYuan(amount)}`, `Voice them ≈${formatYuan(amount)}`)}
         </button>
       </footer>
     </div>,

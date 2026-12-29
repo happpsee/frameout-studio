@@ -8,6 +8,7 @@ import type { ProjectState } from '../../types';
 import { defaults } from '../../shell/settings/preferences';
 import { initialState, restoreProject, serializeProject } from '../project/project';
 import type { useWorkflow } from '../generation/useWorkflow';
+import { boardLine } from '../storyboard/input-versions';
 import { createWorkflow } from '../generation/workflow';
 import { breakDown, shotPrompt } from './breakdown';
 import { blankBook, cleanScript, saveScriptVersion } from './book';
@@ -178,8 +179,12 @@ describe('script production', () => {
       last.production!.script.episodes[1].id,
     );
     await user.click(screen.getByRole('button', { name: '预览所选 1 镜计划' }));
+    const episode = last.production!.script.episodes[1];
     expect(plan).toHaveBeenCalledWith(expect.stringContaining('终于到了。'), false, undefined, [
-      expect.objectContaining({ duration: 5 }),
+      expect.objectContaining({
+        duration: 5,
+        lineAtGeneration: boardLine(episode.id, episode.shots[0]),
+      }),
     ]);
   });
 });

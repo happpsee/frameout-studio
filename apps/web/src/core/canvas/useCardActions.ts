@@ -3,7 +3,7 @@ import { editorText as t } from '../editor-text';
 import { useCallback } from 'react';
 import type { RefObject } from 'react';
 import type { ProjectState, Provider, UpdateProject } from '../../types';
-import { MAX_REFERENCES, referenceCards, supportsReferences } from '../generation/consistency';
+import { referenceLimit, referenceCards, supportsReferences } from '../generation/consistency';
 import { arrange, tidy, type ArrangeMode } from './canvas-layout';
 import { removeCards } from './canvas-selection';
 
@@ -40,11 +40,12 @@ export function useCardActions({
     (id: string) => {
       const references = projectRef.current.consistency?.references ?? [];
       const adding = !references.includes(id);
-      if (adding && referenceCards(projectRef.current).length >= MAX_REFERENCES) {
+      const limit = referenceLimit(provider);
+      if (adding && referenceCards(projectRef.current).length >= limit) {
         toast(
           msg(
-            `最多 ${MAX_REFERENCES} 张参考图，请先移除一张`,
-            `Remove a reference before adding another. The limit is ${MAX_REFERENCES}.`,
+            `最多 ${limit} 张参考图，请先移除一张`,
+            `Remove a reference before adding another. The limit is ${limit}.`,
           ),
         );
         return;

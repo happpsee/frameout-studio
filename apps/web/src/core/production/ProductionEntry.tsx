@@ -1,3 +1,4 @@
+import { boardLine } from '../storyboard/input-versions';
 import { msg } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import type { ProjectState, UpdateProject } from '../../types';
@@ -69,12 +70,12 @@ function ProductionEditor({
       setNotice(error instanceof Error ? error.message : '拆分失败');
     }
   }
-  function plan(shots: BoardShot[], video: boolean) {
+  function plan(shots: BoardShot[], video: boolean, episodeId: string) {
     try {
       const lines: string[] = [];
       const settings = shots.map(s => {
         const product = book.products.find(p => p.id === s.productId);
-        lines.push(shotPrompt(s, book, product));
+        lines.push(shotPrompt(s, book, product, 'image'));
         const id = product?.imageId;
         if (id) {
           if (!supportsReferences(workflow.config.provider))
@@ -85,6 +86,8 @@ function ProductionEditor({
         }
         return {
           duration: modelSeconds(s.seconds, workflow.config),
+          lineAtGeneration: boardLine(episodeId, s),
+          ...(video && { videoPrompt: shotPrompt(s, book, product, 'video') }),
           references: id
             ? [...new Set([...referenceCards(project).map(c => c.id), id])]
             : undefined,

@@ -1,8 +1,8 @@
+import { renderRequests } from './render/openapi.ts';
+
 // The engine API's description, served at /api/v1/openapi.json for other systems to generate
 // clients from. Keep it in step with public-api.ts.
-const json = (schema: unknown) => ({ content: { 'application/json': { schema } } });
-const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
-const error = { description: '出错', ...json(ref('Error')) };
+import { error, json, ref, submitted, usage, unavailable } from './openapi-responses.ts';
 const CALLBACK = {
   type: 'string',
   format: 'uri',
@@ -29,16 +29,17 @@ export const OPENAPI = {
       post: {
         summary: '生成图片',
         requestBody: { required: true, ...json(ref('ImageRequest')) },
-        responses: { 202: { description: '已排队', ...json(ref('Task')) }, 400: error, 401: error },
+        responses: submitted,
       },
     },
     '/videos': {
       post: {
         summary: '生成视频',
         requestBody: { required: true, ...json(ref('VideoRequest')) },
-        responses: { 202: { description: '已排队', ...json(ref('Task')) }, 400: error, 401: error },
+        responses: submitted,
       },
     },
+    '/usage': { get: { summary: '查询自己的生成用量和限额', responses: usage } },
     '/tasks': {
       get: {
         summary: '自己的任务',
@@ -60,8 +61,13 @@ export const OPENAPI = {
         responses: { 200: { description: '任务', ...json(ref('Task')) }, 404: error },
       },
       delete: {
-        summary: '用完了，删掉任务和结果文件',
-        responses: { 204: { description: '已删除' }, 404: error, 409: error },
+        summary: '删除任务和结果文件，保留当天生成次数',
+        responses: {
+          204: { description: '已删除' },
+          404: error,
+          409: error,
+          503: unavailable,
+        },
       },
     },
     '/tasks/{id}/cancel': {
@@ -200,6 +206,20 @@ export const OPENAPI = {
         },
       },
     },
+    '/projects/{id}/render': {
+      parameters: [taskId],
+      post: {
+        summary: '用个人令牌按项目成片顺序、音轨和字幕渲染 MP4',
+        requestBody: json(ref('ProjectRenderRequest')),
+        responses: {
+          202: { description: '已排队', ...json(ref('Render')) },
+          400: error,
+          403: error,
+          404: error,
+          409: error,
+        },
+      },
+    },
     '/projects/{id}/media': {
       parameters: [taskId, { name: 'name', in: 'query', schema: { type: 'string' } }],
       post: {
@@ -301,57 +321,7 @@ export const OPENAPI = {
           },
         ],
       },
-      RenderRequest: {
-        type: 'object',
-        required: ['clips'],
-        properties: {
-          width: { type: 'number', default: 1280 },
-          height: { type: 'number', default: 720 },
-          fps: { type: 'number', default: 30 },
-          clips: {
-            type: 'array',
-            items: {
-              type: 'object',
-              required: ['source'],
-              properties: {
-                source: ref('Source'),
-                start: { type: 'number', description: '从素材第几秒开始' },
-                end: { type: 'number' },
-                duration: { type: 'number', description: '图片停留几秒，默认 3' },
-                fadeIn: { type: 'number' },
-                fadeOut: { type: 'number' },
-                volume: { type: 'number', default: 1 },
-              },
-            },
-          },
-          music: {
-            type: 'object',
-            required: ['source'],
-            description: '背景音乐，循环铺满整片',
-            properties: {
-              source: ref('Source'),
-              volume: { type: 'number', default: 0.3 },
-              fadeIn: { type: 'number' },
-              fadeOut: { type: 'number' },
-            },
-          },
-          subtitles: {
-            type: 'array',
-            items: {
-              type: 'object',
-              required: ['start', 'end', 'text'],
-              properties: {
-                start: { type: 'number' },
-                end: { type: 'number' },
-                text: { type: 'string' },
-              },
-            },
-          },
-          burnSubtitles: { type: 'boolean', description: '把字幕画进画面；默认是可开关的字幕轨' },
-          metadata: {},
-          callback: CALLBACK,
-        },
-      },
+      ...renderRequests(ref, CALLBACK),
       Render: {
         type: 'object',
         properties: {

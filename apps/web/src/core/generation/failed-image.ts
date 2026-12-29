@@ -1,3 +1,4 @@
+import { frameLine } from '../storyboard/input-versions';
 import type { AIConfig, Card, ProjectState, VideoJob } from '../../types';
 import { placeholder, preferenceOnly, uid } from '../project/project';
 import { DRAFT_LABEL } from '../canvas/card-links';
@@ -74,6 +75,10 @@ export function placeImageCard(draft: ProjectState, card: Card, replace?: string
     if (old.storyboard) {
       card.name = old.name;
       card.storyboard = old.storyboard;
+      card.lineAtGeneration = {
+        frameId: card.id,
+        revision: card.lineAtGeneration?.revision ?? frameLine(old)!.revision,
+      };
       if (old.noteId) card.noteId = old.noteId;
     }
     draft.cards = draft.cards.filter(item => item.id !== old.id);

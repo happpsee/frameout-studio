@@ -1,6 +1,8 @@
 // 配音 with 豆包语音: the voices a character or the narrator can have, the user's 豆包语音 key (kept
 // like a provider key: in memory, and in the desktop keychain when asked), and reading a line
 // aloud through the local server, which calls the service with that key.
+import { accountSpeech } from '../../shell/settings/account';
+import { voiceYuan, voiceFen } from '@frameout/shared';
 import { msg } from '../../i18n';
 import { canRememberKeys, rememberedKey, rememberKey } from '../../shell/settings/secrets';
 
@@ -17,7 +19,7 @@ const v = (group: VoiceGroup, name: string, slug: string): Voice => ({
   group,
 });
 /** A choice of 豆包语音合成模型 2.0 voices, enough to tell a cast apart. */
-export const VOICES: Voice[] = [
+const legacy: Voice[] = [
   v('narrator', '解说小明', 'zh_male_jieshuoxiaoming'),
   v('narrator', '悬疑解说', 'zh_male_xuanyijieshuo'),
   v('narrator', '磁性解说男声', 'zh_male_cixingjieshuonan'),
@@ -51,6 +53,33 @@ export const VOICES: Voice[] = [
   v('other', 'Tim（英语）', 'en_male_tim'),
   v('other', 'Dacey（英语）', 'en_female_dacey'),
 ];
+// The 3.0 service takes only 3.0 speaker IDs. Keep existing projects on their chosen voices.
+// https://docs.volcengine.com/docs/doubao-voice/voice-list-3-0-1?lang=zh
+const current = (group: VoiceGroup, name: string, slug: string) =>
+  v(group, name + ' 3.0', 'multi_' + slug + '_v3');
+export const VOICES: Voice[] = [
+  current('narrator', '悬疑解说', 'male_xuanyijieshuo'),
+  current('narrator', '深夜播客', 'male_shenyeboke'),
+  current('narrator', '知性女声', 'female_zhixingnv'),
+  current('narrator', '心灵鸡汤', 'female_xinlingjitang'),
+  current('male', '云舟', 'male_m191'),
+  current('male', '小天', 'male_taocheng'),
+  current('male', '悠悠君子', 'male_youyoujunzi'),
+  current('male', '擎苍', 'male_qingcang'),
+  current('male', '阳光青年', 'male_yangguangqingnian'),
+  current('male', '儒雅逸辰', 'male_ruyayichen'),
+  current('male', '译制片男', 'male_yizhipiannan'),
+  current('female', '团子', 'female_tuanzi'),
+  current('female', '温柔小雅', 'female_wenrouxiaoya'),
+  current('female', '温柔淑女', 'female_wenroushunv'),
+  current('female', '俏皮女声', 'female_qiaopinv'),
+  current('female', 'TVB女声', 'female_tvbnv'),
+  current('other', '儿童绘本', 'female_xiaoxue'),
+  current('other', '少儿故事', 'female_shaoergushi'),
+  current('other', 'Jamie', 'male_jamie'),
+  current('other', 'Sarah', 'female_sarah'),
+  ...legacy.map(voice => ({ ...voice, name: voice.name + ' 2.0' })),
+];
 export const NARRATOR_VOICE = VOICES[0].id;
 export const groupLabel = (group: VoiceGroup) =>
   ({
@@ -74,9 +103,16 @@ export function restoreVoices(raw: unknown): Record<string, string> | undefined 
   return Object.keys(voices).length ? voices : undefined;
 }
 
-/** 豆包语音合成模型 2.0 pay-as-you-go: ¥3 for 10,000 characters. */
-export const voicePrice = (characters: number) =>
-  characters > 0 ? Math.max(0.01, (characters * 3) / 10000) : 0;
+export function voicePrice(
+  lines: { line: string; speaker: string }[],
+  voices: Record<string, string> = {},
+) {
+  const total = lines.reduce(
+    (sum, item) => sum + voiceYuan(item.line, voices[item.speaker] ?? NARRATOR_VOICE),
+    0,
+  );
+  return total > 0 ? Math.max(0.01, total) : 0;
+}
 
 // ---- The key.
 
@@ -91,16 +127,27 @@ export async function saveVoiceKey(key: string, remember: boolean) {
 // ---- Reading aloud.
 
 /** The line read aloud in `voice`, as an MP3. */
-export async function speak(text: string, voice: string, signal?: AbortSignal): Promise<Blob> {
+export async function speak(
+  text: string,
+  voice: string,
+  signal?: AbortSignal,
+  markup?: number,
+): Promise<Blob> {
   const key = voiceKey();
-  if (!key) throw new Error(msg('先填豆包语音的 API Key', 'Add your Doubao Voice API key first'));
-  const response = await fetch('/api/voice', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Frameout-Voice-Key': key },
-    body: JSON.stringify({ text, voice }),
-    credentials: 'omit',
-    signal,
-  });
+  if (!key && !markup)
+    throw new Error(msg('先填豆包语音的 API Key', 'Add your Doubao Voice API key first'));
+  const response = markup
+    ? await accountSpeech(
+        JSON.stringify({ text, voice, account: true, quoted: voiceFen(text, voice, markup) }),
+        signal,
+      )
+    : await fetch('/api/voice', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Frameout-Voice-Key': key },
+        body: JSON.stringify({ text, voice }),
+        credentials: 'omit',
+        signal,
+      });
   if (!response.ok) {
     const reply = (await response.json().catch(() => null)) as {
       error?: { message?: string };
@@ -138,8 +185,8 @@ export async function audioSeconds(blob: Blob) {
 
 let playing: HTMLAudioElement | null = null;
 /** Plays a short sample of the voice; another sample stops the one before. */
-export async function playSample(voice: string, text: string) {
-  const blob = await speak(text, voice);
+export async function playSample(voice: string, text: string, markup?: number) {
+  const blob = await speak(text, voice, undefined, markup);
   playing?.pause();
   const url = URL.createObjectURL(blob);
   playing = new Audio(url);

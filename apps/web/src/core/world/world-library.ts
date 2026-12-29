@@ -1,3 +1,4 @@
+import { editWithLookHistory, isVersion } from '../storyboard/input-versions';
 // The world library: characters, props, scenes and styles that several projects share, grouped
 // by world ("哈利波特宇宙"). Kept once for the whole app, like the local asset shelf; a project
 // only records which world it belongs to and who is in its cast (see cast.ts).
@@ -33,6 +34,8 @@ export interface AssetLook {
   /** What this look adds to the asset's own description. */
   description: string;
   images: AssetImage[];
+  /** For cards saved before generated looks carried a revision. */
+  originalVersion?: number;
 }
 export interface WorldAsset {
   id: string;
@@ -96,7 +99,13 @@ function cleanLook(raw: unknown): AssetLook | null {
           Boolean(image) && /^media-[\w-]+$/.test(image.mediaId) && typeof image.view === 'string',
       )
     : [];
-  return { id: look.id, name: text(look.name, 40), description: text(look.description), images };
+  return {
+    id: look.id,
+    name: text(look.name, 40),
+    description: text(look.description),
+    images,
+    ...(isVersion(look.originalVersion) && { originalVersion: look.originalVersion }),
+  };
 }
 
 function cleanAsset(raw: unknown, worlds: Set<string>): WorldAsset | null {
@@ -234,7 +243,7 @@ export function editLibrary(change: (draft: WorldLibrary) => void): Promise<Worl
   async function commit() {
     await loadLibrary();
     const draft = readSaved();
-    change(draft);
+    editWithLookHistory(draft, change);
     await writeStoredValue(WORLDS_KEY, JSON.stringify(draft));
     return settle(draft);
   }

@@ -61,6 +61,8 @@ export interface Card {
   noteId?: string;
   /** A shot the AI broke a script into: how it is framed and timed, and what is said in it. */
   storyboard?: import('./core/storyboard/shot-cards').StoryboardShot;
+  /** The line used for this result, independent of later edits or other takes. */
+  lineAtGeneration?: import('./core/storyboard/input-versions').ShotLine;
   model?: string;
   mimeType?: string;
   requestId?: string;
@@ -198,6 +200,7 @@ export interface WorkflowStep {
   textIds?: string[];
   /** An empty shot card on the canvas that the image takes the place of. */
   replace?: string;
+  lineAtGeneration?: Card['lineAtGeneration'];
   outputCardId?: string;
   error?: string;
 }

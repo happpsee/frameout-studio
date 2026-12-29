@@ -51,14 +51,14 @@ export function registerEngineTools(
   server: McpServer,
   safely: Safely,
   api: EngineApi,
-  mediaType: (file: string) => string | undefined,
+  mediaType?: (file: string) => string | undefined,
 ) {
   server.registerTool(
     'engine_generate',
     {
       title: '在帧外服务上生成',
       description:
-        '在配置好的帧外服务上生成一张图片或一段视频，立即返回任务；用 engine_status 查，成功后用 engine_download 取文件。图片要 size（如 2K）；视频要 ratio、resolution、duration，可选首帧 reference（data URL 或公网 HTTPS）。',
+        '在配置好的帧外服务上生成一张图片或一段视频，可能产生费用，请先征得同意。立即返回任务；用 engine_status 查，成功后用 engine_download 取文件。图片要 size（如 2K）；视频要 ratio、resolution、duration，可选首帧 reference（data URL 或公网 HTTPS）。',
       inputSchema: {
         kind: z.enum(['image', 'video']),
         provider: z
@@ -78,6 +78,39 @@ export function registerEngineTools(
     ),
   );
 
+  server.registerTool(
+    'engine_render',
+    {
+      title: '在帧外服务上渲染成片',
+      description:
+        '把生成任务的结果和上传的素材按顺序拼成 MP4。spec 的写法见服务的 /api/v1/openapi.json 里的 RenderRequest：clips [{ source: {task}|{file}, start?, end?, duration?, fadeIn?, fadeOut?, volume? }]，可选 music、subtitles、width、height。',
+      inputSchema: { spec: z.record(z.string(), z.unknown()) },
+    },
+    safely(async ({ spec }) => text(await read(await engineCall(api, '/renders', json(spec))))),
+  );
+
+  server.registerTool(
+    'engine_status',
+    {
+      title: '查帧外服务上的任务或渲染',
+      description: '按 id 查生成任务（api_ 开头）或渲染（render_ 开头）的状态。',
+      inputSchema: { id: z.string().regex(/^[\w-]{1,64}$/) },
+      annotations: { readOnlyHint: true },
+    },
+    safely(async ({ id }) =>
+      text(
+        await read(
+          await engineCall(
+            api,
+            `${id.startsWith('render_') ? '/renders' : '/tasks'}/${encodeURIComponent(id)}`,
+          ),
+        ),
+      ),
+    ),
+  );
+
+  // Only the local plugin may read or write a path on the host.
+  if (!mediaType) return;
   server.registerTool(
     'engine_upload',
     {
@@ -100,37 +133,6 @@ export function registerEngineTools(
         ),
       );
     }),
-  );
-
-  server.registerTool(
-    'engine_render',
-    {
-      title: '在帧外服务上渲染成片',
-      description:
-        '把生成任务的结果和上传的素材按顺序拼成 MP4。spec 的写法见服务的 /api/v1/openapi.json 里的 RenderRequest：clips [{ source: {task}|{file}, start?, end?, duration?, fadeIn?, fadeOut?, volume? }]，可选 music、subtitles、width、height。',
-      inputSchema: { spec: z.record(z.string(), z.unknown()) },
-    },
-    safely(async ({ spec }) => text(await read(await engineCall(api, '/renders', json(spec))))),
-  );
-
-  server.registerTool(
-    'engine_status',
-    {
-      title: '查帧外服务上的任务或渲染',
-      description: '按 id 查生成任务（api_ 开头）或渲染（render_ 开头）的状态。',
-      inputSchema: { id: z.string() },
-      annotations: { readOnlyHint: true },
-    },
-    safely(async ({ id }) =>
-      text(
-        await read(
-          await engineCall(
-            api,
-            `${id.startsWith('render_') ? '/renders' : '/tasks'}/${encodeURIComponent(id)}`,
-          ),
-        ),
-      ),
-    ),
   );
 
   server.registerTool(

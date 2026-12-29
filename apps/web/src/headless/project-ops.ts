@@ -4,6 +4,7 @@ export { applyOperations, OPERATION_NAMES, projectVersion } from '../core/agent/
 export { initialState, restoreProject, serializeProject } from '../core/project/project';
 export { summarizeProject } from '../core/project/project-summary';
 export { projectSummary as describeProject } from '../core/agent/project-summary';
+export { filmPlan } from '../core/film/film-plan';
 export { useLocaleWithoutPage } from '../i18n';
 
 import type { Card, ProjectState } from '../types';

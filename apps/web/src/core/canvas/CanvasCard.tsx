@@ -3,10 +3,12 @@ import { generationLabel } from '../generation/card-label';
 import { msg, useLocale } from '../../i18n';
 import { type EditorMessage, editorText as t } from '../editor-text';
 import { memo } from 'react';
+import { pending } from './pending';
 import type { Card } from '../../types';
 import { failedImage } from '../generation/failed-image';
 import { REFERENCE_ROLES } from '../generation/consistency';
 import { estimateCost, formatYuan } from '../generation/pricing';
+import { outdatedReason, type OutdatedReason } from '../storyboard/outdated';
 import { CardMedia } from './CardMedia';
 import Icon from '../../ui/Icon';
 import './CanvasCard.css';
@@ -20,7 +22,7 @@ function displayCardLabel(label?: string) {
 
 const ICONS = { image: 'image', video: 'film', audio: 'volume' } as const;
 const KINDS = { image: '画面', video: '本地视频', audio: '音频' };
-export const pending = (card?: Card) => Boolean(card?.job && card.job.status !== 'succeeded');
+export { pending } from './pending';
 const statuses: Record<string, EditorMessage> = {
   submitting: '正在提交',
   queued: '等待生成',
@@ -47,7 +49,16 @@ export function jobNote(card: Card, reason?: string): string {
     .join(' · ');
 }
 
+export function OutdatedBadge({ reason }: { reason: OutdatedReason }) {
+  return (
+    <b className="fo-outdated-badge" title={outdatedReason(reason)}>
+      {msg('已过期', 'Outdated')}
+    </b>
+  );
+}
+
 type Props = {
+  outdated?: OutdatedReason;
   card: Card;
   selected: boolean;
   dragging: boolean;
@@ -64,6 +75,7 @@ type Props = {
 // Memoized so a drag frame or a selection change re-renders only the cards it touches.
 export const CanvasCard = memo(function CanvasCard({
   card,
+  outdated,
   selected,
   dragging,
   reference,
@@ -119,6 +131,7 @@ export const CanvasCard = memo(function CanvasCard({
         type="button"
         className={`fo-media tone-${card.tone ?? 'normal'}`}
         aria-label={msg(`选择素材：${card.name}`, `Select asset: ${card.name}`)}
+        aria-description={outdated && outdatedReason(outdated)}
         onClick={() => onSelect(card.id)}
         onDoubleClick={() => onOpen(card.id)}
       >
@@ -138,6 +151,7 @@ export const CanvasCard = memo(function CanvasCard({
           </>
         )}
         {pending(card) && !failed && <span className="fo-job-status">{videoStatus(card)}</span>}
+        {outdated && <OutdatedBadge reason={outdated} />}
         {reference && (
           <span className="fo-reference-badge">
             {card.role

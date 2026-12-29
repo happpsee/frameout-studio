@@ -4,6 +4,7 @@ RUN npm install -g pnpm@11.21.0 --no-audit --no-fund
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json tsconfig.base.json ./
 COPY apps/web/package.json apps/web/
 COPY apps/server/package.json apps/server/
+COPY apps/mcp/package.json apps/mcp/
 COPY packages/shared/package.json packages/shared/
 # Only the web UI, the server and what they depend on; the desktop app (Electron) is skipped.
 RUN pnpm install --frozen-lockfile --filter '@frameout/web...' --filter '@frameout/server...'
@@ -12,6 +13,7 @@ COPY packages/shared packages/shared
 COPY plugins/frameout/skills plugins/frameout/skills
 COPY apps/web apps/web
 COPY apps/server apps/server
+COPY apps/mcp apps/mcp
 RUN pnpm --filter @frameout/web build && pnpm --filter @frameout/server build
 
 # The server bundle includes Express, so the runtime needs only Node, one file and the built UI.

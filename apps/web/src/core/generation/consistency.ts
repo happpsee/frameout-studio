@@ -1,8 +1,10 @@
 import { msg } from '../../i18n';
-import { PROVIDER_CAPABILITIES } from '@frameout/shared';
+import { IMAGINEART_IMAGE, PROVIDER_CAPABILITIES } from '@frameout/shared';
 import type { Card, Consistency, ProjectState, Provider, ReferenceRole } from '../../types';
 
 export const MAX_REFERENCES = 4;
+export const referenceLimit = (provider: Provider) =>
+  provider === 'imagineart' ? IMAGINEART_IMAGE.maxReferences : MAX_REFERENCES;
 export const MAX_NOTES = 1000;
 // Longest side sent to the provider: enough for faces and costume detail, small enough for the relay.
 const REFERENCE_EDGE = 1536;
@@ -109,7 +111,7 @@ export function withNotes(prompt: string, notes = ''): string {
     : prompt;
 }
 
-/** Official OpenAI and Volcano Ark accept reference images; other services only get the notes. */
+/** Providers with at least one image model that accepts references. */
 export const supportsReferences = (provider: Provider) =>
   PROVIDER_CAPABILITIES[provider].references;
 

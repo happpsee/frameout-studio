@@ -1,3 +1,4 @@
+import { directionLabels } from '../storyboard/shot-directions';
 import { blankBook, saveScriptVersion, type BoardShot, type Script } from './book';
 import type { ProjectState } from '../../types';
 
@@ -10,9 +11,7 @@ export type ScriptField =
 type Change = { field: string; previous: string; next: string; location?: ScriptField };
 const FIELDS: Record<ShotKey, string> = {
   action: '画面',
-  framing: '景别',
-  motion: '运镜',
-  lighting: '光线',
+  ...directionLabels,
   ambience: '环境声',
   speaker: '说话人',
   dialogue: '对白',

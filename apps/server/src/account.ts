@@ -50,6 +50,8 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 
 /** The browser's account routes, and where each goes on the account backend. */
 const BACKEND: Record<string, { method: string; path: string }> = {
+  'POST /enterprise/tokens': { method: 'POST', path: '/enterprise/tokens' },
+  'POST /enterprise/tokens/revoke': { method: 'POST', path: '/enterprise/tokens/revoke' },
   'POST /register': { method: 'POST', path: '/accounts' },
   'POST /login': { method: 'POST', path: '/sessions' },
   'POST /logout': { method: 'DELETE', path: '/sessions' },
@@ -168,6 +170,10 @@ export function accountRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
   // A published asset is a little JSON; its pictures go up one by one above.
   router.use(express.json({ limit: '256kb' }));
   router.all('/{*path}', async (req, res) => {
+    if (req.path.startsWith('/enterprise/')) {
+      // Operators call the cloud server directly. A desktop sidecar must never forward this secret.
+      if (!settings.accountApi) return send(res, failure(404, 'NOT_FOUND', '接口不存在'));
+    }
     const authorization = req.headers.authorization;
     try {
       if (settings.accountApi) {
@@ -266,6 +272,7 @@ async function platformCall(
   if (
     !isObject(envelope) ||
     envelope.provider === 'fal' ||
+    envelope.provider === 'imagineart' ||
     !Object.hasOwn(OFFICIAL_BASE_URLS, String(envelope.provider))
   )
     return failure(400, 'UNSUPPORTED_PROVIDER', '帧外账号不支持这个服务商');

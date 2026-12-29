@@ -14,6 +14,8 @@ export default function APISettings(props: APISettingsProps) {
   const { open, onClose, config, notice = '' } = props;
   const settings = useAPISettings(props);
   const { draft, patch, keychain, test, testing, status, clearKeys, save, saving } = settings;
+  const billedTest =
+    draft.provider === 'fal' ? 'fal' : draft.provider === 'imagineart' ? 'ImagineArt' : '';
   const dialog = useRef<HTMLDialogElement>(null);
   const keyField = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -75,16 +77,16 @@ export default function APISettings(props: APISettingsProps) {
             <button
               type="button"
               className="fo-api-test"
-              disabled={testing || !draft.key || draft.provider === 'fal'}
+              disabled={testing || !draft.key || Boolean(billedTest)}
               onClick={() => void test()}
             >
               {testing ? msg('正在连接…', 'Connecting…') : msg('测试连接', 'Test connection')}
             </button>
             <span>
-              {draft.provider === 'fal'
+              {billedTest
                 ? msg(
-                    'fal 需要通过生成一张图片验证 Key，费用以 fal 账单为准。',
-                    'Generate an image to verify your fal key. fal bills for the request.',
+                    `${billedTest} 需要通过生成一张图片验证 Key，费用以 ${billedTest} 账单为准。`,
+                    `Generate an image to verify your ${billedTest} key. ${billedTest} bills for the request.`,
                   )
                 : msg(
                     '只检查连接与鉴权，不发起生成。',

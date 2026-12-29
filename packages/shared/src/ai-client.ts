@@ -23,7 +23,14 @@ import {
   manifestRequestUrl,
   type Catalog,
 } from './manifest/catalog.ts';
-import { FLUX_IMAGE, imageManifestBody, imageManifestResult } from './manifest/image.ts';
+import { AIError } from './ai-error.ts';
+import { generateImagineArt } from './imagineart.ts';
+import {
+  FLUX_IMAGE,
+  IMAGINEART_IMAGE,
+  imageManifestBody,
+  imageManifestResult,
+} from './manifest/image.ts';
 import * as wan from './wan-video.ts';
 
 type Provider = ProviderId;
@@ -154,7 +161,6 @@ const PROVIDERS: Readonly<Record<Provider, Readonly<ProviderPreset>>> = Object.f
     note: 'Vidu 视频，在 Vidu 开放平台创建 API Key。',
     keyUrl: PROVIDER_KEY_PAGES.vidu,
   }),
-  // The director only: chosen for AI 导演 in the settings, next to the provider of the rest.
   fal: Object.freeze({
     label: 'fal · FLUX',
     baseUrl: OFFICIAL_BASE_URLS.fal,
@@ -166,6 +172,18 @@ const PROVIDERS: Readonly<Record<Provider, Readonly<ProviderPreset>>> = Object.f
     note: 'FLUX.1 Schnell 文生图，使用自己的 fal Key，价格以服务商为准。',
     keyUrl: PROVIDER_KEY_PAGES.fal,
   }),
+  imagineart: Object.freeze({
+    label: 'ImagineArt',
+    baseUrl: OFFICIAL_BASE_URLS.imagineart,
+    defaultImageModel: IMAGINEART_IMAGE.defaultModel,
+    defaultVideoModel: '',
+    imageSizes: IMAGINEART_IMAGE.sizes,
+    videoDurations: [],
+    canVideo: false,
+    note: 'ImagineArt 2.0 可使用最多 3 张参考图，使用自己的 Key，由 ImagineArt 计费。',
+    keyUrl: PROVIDER_KEY_PAGES.imagineart,
+  }),
+  // The director only: chosen for AI 导演 in the settings, next to the provider of the rest.
   deepseek: Object.freeze({
     label: 'DeepSeek',
     baseUrl: OFFICIAL_BASE_URLS.deepseek,
@@ -190,30 +208,6 @@ const PROVIDERS: Readonly<Record<Provider, Readonly<ProviderPreset>>> = Object.f
     keyUrl: '',
   }),
 });
-
-class AIError extends Error {
-  code: string;
-  status: number;
-  requestId?: string;
-  /** The provider's own error code, when it gave one. */
-  upstreamCode?: string;
-  constructor(
-    message: string,
-    {
-      code = 'AI_ERROR',
-      status = 0,
-      requestId = '',
-      upstreamCode = '',
-    }: { code?: string; status?: number; requestId?: string; upstreamCode?: string } = {},
-  ) {
-    super(message);
-    this.name = 'AIError';
-    this.code = code;
-    this.status = status;
-    if (requestId) this.requestId = requestId;
-    if (upstreamCode) this.upstreamCode = upstreamCode;
-  }
-}
 
 function publicHostname(hostname: string) {
   const host = hostname.toLowerCase().replace(/\.$/, '');
@@ -290,8 +284,8 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
     throw new AIError('找不到这个自定义视频服务，请检查服务端的清单', { code: 'CONFIG_PROVIDER' });
   // The operator's address for this provider (a gateway, or the official one) is trusted as set.
   const trusted =
-    provider === 'fal'
-      ? OFFICIAL_BASE_URLS.fal
+    provider === 'fal' || provider === 'imagineart'
+      ? OFFICIAL_BASE_URLS[provider]
       : (custom?.baseUrl ??
         (Object.hasOwn(catalog.baseUrls, provider)
           ? catalog.baseUrls[provider as keyof Catalog['baseUrls']]
@@ -303,6 +297,8 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
     trusted && (asked === trusted || asked === preset.baseUrl) ? trusted : validateBaseUrl(asked);
   if (provider === 'fal' && (baseUrl !== trusted || isAccountKey(config.key)))
     throw new AIError('FLUX 仅支持用自己的 fal Key 连接官方地址', { code: 'CONFIG_PROVIDER' });
+  if (provider === 'imagineart' && (baseUrl !== trusted || isAccountKey(config.key)))
+    throw new AIError('ImagineArt 仅支持用自己的 Key 连接官方地址', { code: 'CONFIG_PROVIDER' });
   // A 帧外账号 call always goes through FRAMEOUT's relay, which holds the provider key.
   const account = isAccountKey(config.key);
   const transport: Transport = account
@@ -357,7 +353,9 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
     // Through the relay, error.code is the relay's own and the provider's is in upstreamCode.
     const rawCode = body?.error?.upstreamCode ?? body?.error?.code ?? body?.code;
     const upstreamCode =
-      typeof rawCode === 'string' && /^[\w.-]{1,120}$/.test(rawCode) ? rawCode : '';
+      typeof rawCode === 'string' && !rawCode.includes(key) && /^[\w.-]{1,120}$/.test(rawCode)
+        ? rawCode
+        : '';
     if (moderation)
       return new AIError(moderation, {
         code: 'CONTENT_REJECTED',
@@ -478,6 +476,8 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
   }
 
   async function testConnection({ signal }: { signal?: AbortSignal } = {}) {
+    if (provider === 'imagineart')
+      throw new AIError('ImagineArt 的公开模型列表无法验证 Key', { code: 'TEST_UNAVAILABLE' });
     if (provider === 'fal')
       throw new AIError('请用一次图片生成验证 fal 的 Key，该请求由 fal 计费', {
         code: 'TEST_UNAVAILABLE',
@@ -523,6 +523,21 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
     if (references.length > 10) throw new AIError('参考图最多 10 张', { code: 'CONFIG_REFERENCE' });
     if (references.some(value => !safeMediaUrl(value, true)))
       throw new AIError('参考图需为公开 HTTPS 图片或 Base64 图片', { code: 'CONFIG_REFERENCE' });
+    if (provider === 'imagineart')
+      return generateImagineArt({
+        prompt,
+        model,
+        size,
+        references: references.map(value => safeMediaUrl(value, true)),
+        request,
+        fetchImpl,
+        signal,
+        timeoutMs: options.timeoutMs,
+        resultUrl: value => {
+          const url = safeMediaUrl(value, true);
+          return url.startsWith('https://') && !url.includes(key) ? url : '';
+        },
+      });
     if (references.length && provider === 'compatible')
       throw new AIError('参考图仅支持 OpenAI 与火山方舟官方接口', { code: 'CONFIG_REFERENCE' });
     let path = '/images/generations';

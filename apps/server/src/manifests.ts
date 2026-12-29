@@ -84,7 +84,7 @@ function saveManifest(directory: string, manifest: CustomVideoManifest) {
 export function catalogFromEnv(env: NodeJS.ProcessEnv, skipBadManifests = false): Catalog {
   const catalog = officialCatalog();
   for (const provider of Object.keys(OFFICIAL_BASE_URLS) as OfficialProvider[]) {
-    if (provider === 'fal') continue;
+    if (provider === 'fal' || provider === 'imagineart') continue;
     const name = `FRAMEOUT_${provider.toUpperCase()}_BASE_URL`;
     if (!env[name]) continue;
     const url = operatorUrl(env[name]);

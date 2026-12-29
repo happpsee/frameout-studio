@@ -2,6 +2,7 @@
 // shots' pictures, have the director turn them into videos, put the videos in the film in shot
 // order. Each step says what it costs first; while one runs, how far it has got and a way to stop.
 import { useState, type RefObject } from 'react';
+import { shotText } from './shot-directions';
 import { msg } from '../../i18n';
 import type { AIConfig, Card, ProjectState, UpdateProject } from '../../types';
 import { referenceCards, supportsReferences } from '../generation/consistency';
@@ -39,10 +40,16 @@ type Props = {
 /** What generating these pictures would cost, each with the sheet pictures its names bring in. */
 function picturesPrice(shots: Card[], project: ProjectState, config: AIConfig, library: Library) {
   const base = supportsReferences(config.provider) ? referenceCards(project).length : 0;
-  const room = pictureRoom({ provider: config.provider, video: false, base });
+  const room = pictureRoom({
+    provider: config.provider,
+    imageModel: config.imageModel,
+    video: false,
+    base,
+  });
   let total = 0;
   for (const shot of shots) {
-    const hits = library ? castInText(shot.prompt ?? '', project.world, library) : [];
+    const description = shotText(shot.prompt ?? '', shot.storyboard, 'image');
+    const hits = library ? castInText(description, project.world, library) : [];
     const each = quote(config, 'image', base + planPictures(hits, room).picked.length);
     if (each === null) return null;
     total += each;
@@ -117,7 +124,13 @@ function Pictures({
   function generate() {
     try {
       props.workflow.plan(
-        batch.map(card => card.prompt!.replace(/\s+/g, ' ').trim()).join('\n'),
+        batch
+          .map(card =>
+            shotText(card.prompt ?? '', card.storyboard, 'image')
+              .replace(/\s+/g, ' ')
+              .trim(),
+          )
+          .join('\n'),
         false,
         undefined,
         batch.map(card => ({ duration: card.storyboard!.seconds, replace: card.id })),
@@ -181,10 +194,12 @@ function Videos({ props, shots, library }: { props: Props; shots: Card[]; librar
           {msg(`${shots.length} 张分镜图可以变成视频`, `${shots.length} frames ready for video`)}
         </strong>
         <span className="fo-shot-bar-faint">
-          {msg(
-            ' · 导演按台词和秒数写好每段',
-            ' · the director writes each from its line and length',
-          )}
+          {batch.some(card => !card.storyboard?.manual)
+            ? msg(
+                ' · 导演根据镜头设置写提示词，手写镜头保留原文',
+                ' · the director uses shot settings and keeps manual prompts unchanged',
+              )
+            : msg(' · 使用手写提示词', ' · using manual prompts')}
         </span>
       </span>
       <button
@@ -260,7 +275,7 @@ function Lines({ props }: { props: Props }) {
     />
   );
   if (!captions.length && !unvoiced.length) return dialog || null;
-  const characters = unvoiced.reduce((sum, item) => sum + item.line.length, 0);
+
   return (
     <div className="fo-shot-bar" role="status">
       <strong>
@@ -291,7 +306,7 @@ function Lines({ props }: { props: Props }) {
       {unvoiced.length > 0 && (
         <button type="button" className="fo-shot-bar-go" onClick={() => setDubbing(true)}>
           {msg('给台词配音', 'Voice the lines')}
-          {cost(voicePrice(characters))}
+          {cost(voicePrice(unvoiced, props.project.voices))}
         </button>
       )}
       {dialog}

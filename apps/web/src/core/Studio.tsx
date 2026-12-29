@@ -3,8 +3,10 @@ import SaveToWorld from './world/SaveToWorld';
 import { msg } from '../i18n';
 import { displayProjectTitle } from './project/project';
 import { editorText as t, assetCount } from './editor-text';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Card } from '../types';
+import { outdatedCards, outdatedCount } from './storyboard/outdated';
+import { useWorldLibrary } from './world/useWorldLibrary';
 import { useWorkspace } from './project/useWorkspace';
 import { useGeneration } from './generation/useGeneration';
 import { useEngineTasks } from './generation/useEngineTasks';
@@ -125,6 +127,11 @@ export default function Studio({
     createCheckpoint,
     restoreCheckpoint,
   } = useWorkspace(projectId);
+  const library = useWorldLibrary();
+  const outdated = useMemo(
+    () => outdatedCards({ cards: project.cards, production: project.production }, library),
+    [project.cards, project.production, library],
+  );
   // Elements
   const studioRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLElement>(null);
@@ -602,6 +609,11 @@ export default function Studio({
               <div className="fo-canvas-intro">
                 <span className="fo-eyebrow">{msg('画布', 'Canvas')}</span>
                 <span className="fo-canvas-count">{assetCount(project.cards.length)}</span>
+                {outdated.size > 0 && (
+                  <span className="fo-canvas-count fo-outdated-count" role="status">
+                    {outdatedCount(outdated.size)}
+                  </span>
+                )}
                 <span
                   className="fo-canvas-count"
                   title={msg(
@@ -616,6 +628,7 @@ export default function Studio({
               </div>
               {view === 'list' && (
                 <ShotList
+                  outdated={outdated}
                   update={update}
                   project={project}
                   onPreview={previewShot}
@@ -692,6 +705,7 @@ export default function Studio({
                     return (
                       <>
                         <CanvasCard
+                          outdated={outdated.get(card.id)}
                           card={card}
                           selected={
                             selected?.id === card.id || canvas.selection.ids.includes(card.id)
@@ -712,6 +726,14 @@ export default function Studio({
                             plan={plan}
                             busy={active}
                             onRun={(action, text) => runPrompt(card, action, text)}
+                            onSaveShot={(shot, description) =>
+                              update(draft => {
+                                const target = draft.cards.find(item => item.id === card.id);
+                                if (!target) return;
+                                target.storyboard = shot;
+                                target.prompt = description;
+                              })
+                            }
                             onClose={() => prompts.close(card.id)}
                             toast={toast}
                             world={project.world}

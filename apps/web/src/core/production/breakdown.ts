@@ -1,3 +1,4 @@
+import { directions } from '../storyboard/shot-directions';
 import { randomId } from '../project/random-id';
 import { blankShot, type BoardShot, type Episode, type Product, type Production } from './book';
 
@@ -82,16 +83,23 @@ export function breakDown(source: string, target: number): Episode[] {
   if (!episodes.length) throw new Error('原稿里只有标题，请补上正文');
   return episodes;
 }
-export function shotPrompt(shot: BoardShot, book: Production, product?: Product) {
-  if (!shot.action.trim() && !shot.dialogue.trim()) throw new Error('所选分镜需要画面描述或对白');
+export function shotPrompt(
+  shot: BoardShot,
+  book: Production,
+  product?: Product,
+  target: 'image' | 'video' = 'video',
+) {
+  const choices = directions(shot, target);
+  if (!shot.action.trim() && !shot.dialogue.trim() && !choices.length)
+    throw new Error('所选分镜需要画面描述或对白');
   if (shot.productId && !product) throw new Error('分镜绑定的商品已删除，请重新选择');
   const parts = [
     shot.action,
-    shot.framing && '景别：' + shot.framing,
-    shot.motion && '运镜：' + shot.motion,
-    shot.lighting && '光线：' + shot.lighting,
-    shot.ambience && '环境声：' + shot.ambience,
-    shot.dialogue && (shot.speaker || '人物') + '说：「' + shot.dialogue + '」',
+    ...choices,
+    target === 'video' && shot.ambience.trim() && '环境声：' + shot.ambience.trim(),
+    (target === 'video' || !shot.action.trim()) &&
+      shot.dialogue.trim() &&
+      (shot.speaker.trim() || '人物') + '说：「' + shot.dialogue.trim() + '」',
     product && '商品：' + [product.name, product.description].filter(Boolean).join('，'),
     book.brief.trim() && '广告要求：' + book.brief.trim(),
   ];

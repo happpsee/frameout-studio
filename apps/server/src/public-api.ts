@@ -6,6 +6,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs/promises';
 import express, { type Request, type RequestHandler, type Response } from 'express';
 import { PROVIDER_CAPABILITIES, type OfficialProvider } from '@frameout/shared';
+import { callerOfTask, generationUsage, type ApiTaskContext } from './api-usage.ts';
 import { callbacks, readCallback } from './callbacks.ts';
 import type { Settings } from './config.ts';
 import type { Engine } from './engine/engine.ts';
@@ -43,9 +44,6 @@ export function callerOf(tokens: Settings['apiTokens'], header: string | undefin
   return found;
 }
 
-type Context = { caller: string; metadata?: unknown; callback?: string };
-const callerOfTask = (task: TaskView) => (task.context as Context | undefined)?.caller;
-
 /** What a caller sees of a task: never the request (it can hold large pictures). */
 const shown = ({
   id,
@@ -65,7 +63,7 @@ const shown = ({
   status,
   ...(error ? { error } : {}),
   ...(progress === undefined ? {} : { progress }),
-  metadata: (rest.context as Context | undefined)?.metadata,
+  metadata: (rest.context as ApiTaskContext | undefined)?.metadata,
   createdAt,
   ...(rest.finishedAt ? { finishedAt: rest.finishedAt } : {}),
 });
@@ -75,7 +73,7 @@ function postFinishedTasks(engine: Engine, post: ReturnType<typeof callbacks>) {
   const called = new Set<string>();
   engine.subscribe(event => {
     if (event.type !== 'task' || !isFinished(event.task.status)) return;
-    const url = (event.task.context as Context | undefined)?.callback;
+    const url = (event.task.context as ApiTaskContext | undefined)?.callback;
     if (!url || called.has(event.task.id)) return;
     called.add(event.task.id);
     void post(url, { type: 'task', data: shown(event.task) });
@@ -180,6 +178,11 @@ export function publicApiRoutes(
     return task;
   };
 
+  const usage = generationUsage(engine, directory, settings.apiLimits);
+  router.get(
+    '/usage',
+    handle(async (_req, res) => reply(res, 200, await usage.get(res.locals.caller))),
+  );
   const add = (kind: 'image' | 'video') =>
     handle(async (req, res) => {
       const body: unknown = req.body;
@@ -192,7 +195,7 @@ export function publicApiRoutes(
       const { model } = body;
       const callback = callbackOf(body.callback);
       if (typeof model !== 'string' || !model || model.length > 200) throw invalid('模型名无效');
-      const task = await engine.add({
+      const task = await usage.add({
         id: `api_${randomBytes(12).toString('hex')}`,
         kind,
         provider,
@@ -204,7 +207,7 @@ export function publicApiRoutes(
           caller: res.locals.caller as string,
           metadata: body.metadata,
           ...(callback ? { callback } : {}),
-        } satisfies Context,
+        },
       });
       reply(res, 202, shown(task));
     });
@@ -242,8 +245,9 @@ export function publicApiRoutes(
   router.delete(
     '/tasks/:id',
     handle(async (req, res) => {
-      const { id } = own(res, String(req.params.id));
-      await engine.acknowledge(id);
+      const task = own(res, String(req.params.id));
+      const { id } = task;
+      await usage.remove(task);
       await fs.rm(resultPath(directory, id), { force: true });
       await store?.remove(`tasks/${id}`).catch(() => {});
       res.status(204).end();
@@ -253,7 +257,7 @@ export function publicApiRoutes(
   if (root) {
     const ops = loadProjectOps();
     ops.catch(() => {});
-    projectRoutes(router, root, ops, handle);
+    projectRoutes(router, root, ops, handle, renders, callbackOf);
   }
   return router;
 }

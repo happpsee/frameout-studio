@@ -45,7 +45,8 @@ On macOS, open the resulting `帧外.app`. On Windows x64, run `FRAMEOUT.exe` in
 
 ## Production and review
 
-- Open **Shot plan** to split a script into episodes and shots, edit lighting, camera direction and dialogue, compare drafts, or reuse a generation workflow. You can check inputs and set an estimated batch budget before submitting.
+- Open **Shot plan** to split a script into episodes and shots, edit lighting, grading, camera angle and movement, transitions, sound, music mood and dialogue delivery, compare drafts, or reuse a generation workflow. You can check inputs and set an estimated batch budget before submitting.
+- After an AI breakdown, open **Shot settings** on a shot card. Pick suggestions or enter your own directions and preview separate image and video prompts. Blank fields are omitted. **Use prompt only** keeps your text when planning videos. Previewing and saving settings run locally.
 - Open **Project assets** to reuse local assets, import from an Eagle library, sketch or mark up a frame, split a storyboard grid, and preview camera angles. Director chat can annotate selected images with a compatible vision model.
 - Use the timeline to compare takes, trim and mix audio, record narration, and exchange SRT subtitles. Desktop transcription uses a local Whisper model. The editing package includes a Shotcut project and source media.
 - After exporting an MP4, download the screening package to collect offline feedback by shot. Import the returned comments into the project, then resolve them from the timeline or the project list.
@@ -59,9 +60,12 @@ On macOS, open the resulting `帧外.app`. On Windows x64, run `FRAMEOUT.exe` in
 | OpenAI                                   | Yes              | No               | Yes              |
 | Volcengine Ark (火山方舟)                | Yes              | Yes              | Yes              |
 | fal · FLUX.1 Schnell                     | Yes              | No               | No               |
+| ImagineArt                               | Yes              | No               | 2.0 only, up to 3 |
 | Custom compatible service (experimental) | Yes              | Yes              | No               |
 
 The backend forwards OpenAI, Ark and FLUX requests to their official endpoints by default. Use your own fal key for FLUX.1 Schnell text-to-image. fal bills each generation. OpenAI-compatible services connect directly from the browser and need to allow cross-origin requests.
+
+Choose **ImagineArt** in **API settings** and enter your [ImagineArt key](https://platform.imagine.art/keys). The web relay forwards API calls to the official service. Choose 2.0, 1.5, 1.5 Pro or Z-Image Turbo for text prompts. With up to three references, 2.0 uploads local images directly to ImagineArt using signed URLs and switches to edit mode. ImagineArt bills generation. FRAMEOUT submits each generation once and retries only status checks. If the result is unclear, check your [ImagineArt dashboard](https://platform.imagine.art/) before submitting again.
 
 On desktop, open **API settings**, find **Import a video service manifest (JSON)**, and confirm its full base URL. The key you enter for the imported service is tied to that address and authentication scheme. Older keys saved before this change need to be entered again. Check the provider for pricing. See the [manifest fields and example](deploy/README.md#自定义视频服务清单).
 
