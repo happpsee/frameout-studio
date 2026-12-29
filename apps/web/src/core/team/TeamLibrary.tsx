@@ -6,6 +6,7 @@ import Icon from '../../ui/Icon';
 import { ASSET_KINDS, kindLabel, type AssetKind } from '../world/world-library';
 import { assetVersions, teamAssets, teamPicture, type TeamVersion } from './team-library';
 import type { MyTeam } from './teams';
+import { versionHistory } from './version-history';
 import './teams.css';
 
 /** A displayable address for a team picture, released when no longer shown. */
@@ -89,12 +90,34 @@ export function VersionView({ teamId, version }: { teamId: string; version: Team
 function AssetVersions({ teamId, latest }: { teamId: string; latest: TeamVersion }) {
   const when = useWhen();
   const [versions, setVersions] = useState<TeamVersion[]>([latest]);
-  const [number, setNumber] = useState(latest.number);
+  const [selected, setSelected] = useState<string>();
   useEffect(() => {
-    setNumber(latest.number);
-    assetVersions(teamId, latest.assetId).then(setVersions, () => setVersions([latest]));
+    let live = true;
+    assetVersions(teamId, latest.assetId).then(
+      list => {
+        if (live && list.length) setVersions(list);
+      },
+      () => {}, // The newest version is already available from the library.
+    );
+    return () => {
+      live = false;
+    };
   }, [teamId, latest]);
-  const shown = versions.find(item => item.number === number) ?? latest;
+  const rows = versionHistory(versions).flatMap(({ number, records }) =>
+    records.map((item, index) => ({
+      item,
+      key: `${number}-${index}`,
+      label:
+        records.length === 1
+          ? msg(`第 ${number} 版`, `Version ${number}`)
+          : msg(
+              `第 ${number} 版 · 同号记录 ${index + 1}/${records.length}`,
+              `Version ${number} · Record ${index + 1} of ${records.length}`,
+            ),
+    })),
+  );
+  const row = rows.find(item => item.key === selected) ?? rows[0];
+  const shown = row.item;
   return (
     <section className="fo-world-detail" aria-label={latest.content.name}>
       <div className="fo-world-detail-head">
@@ -104,16 +127,12 @@ function AssetVersions({ teamId, latest }: { teamId: string; latest: TeamVersion
           {shown.content.world && ` · ${shown.content.world}`}
         </span>
       </div>
-      <VersionView key={shown.number} teamId={teamId} version={shown} />
+      <VersionView key={row.key} teamId={teamId} version={shown} />
       <ol className="fo-team-versions" aria-label={msg('版本', 'Versions')}>
-        {versions.map(item => (
-          <li key={item.number}>
-            <button
-              type="button"
-              aria-pressed={item.number === shown.number}
-              onClick={() => setNumber(item.number)}
-            >
-              <strong>{msg(`第 ${item.number} 版`, `Version ${item.number}`)}</strong>
+        {rows.map(({ item, key, label }) => (
+          <li key={key}>
+            <button type="button" aria-pressed={key === row.key} onClick={() => setSelected(key)}>
+              <strong>{label}</strong>
               <span>
                 {item.publishedBy} · {when(item.publishedAt)}
               </span>
@@ -126,16 +145,23 @@ function AssetVersions({ teamId, latest }: { teamId: string; latest: TeamVersion
 }
 
 export default function TeamLibrary({ team }: { team: MyTeam }) {
+  return <Library key={team.id} team={team} />;
+}
+
+function Library({ team }: { team: MyTeam }) {
   const [assets, setAssets] = useState<TeamVersion[]>();
   const [error, setError] = useState('');
   const [kind, setKind] = useState<AssetKind>('character');
   const [assetId, setAssetId] = useState<string>();
   useEffect(() => {
-    setAssets(undefined);
+    let live = true;
     teamAssets(team.id).then(
-      next => (setAssets(next), setError('')),
-      (e: unknown) => setError(e instanceof Error ? e.message : ''),
+      next => live && setAssets(next),
+      (e: unknown) => live && setError(e instanceof Error ? e.message : ''),
     );
+    return () => {
+      live = false;
+    };
   }, [team.id]);
   const shown = (assets ?? []).filter(item => item.content.kind === kind);
   const asset = shown.find(item => item.assetId === assetId) ?? shown[0];
@@ -191,7 +217,7 @@ export default function TeamLibrary({ team }: { team: MyTeam }) {
             </p>
           )}
         </div>
-        {asset && <AssetVersions teamId={team.id} latest={asset} />}
+        {asset && <AssetVersions key={asset.assetId} teamId={team.id} latest={asset} />}
       </div>
     </section>
   );

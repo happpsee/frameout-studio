@@ -35,7 +35,9 @@ flowchart TB
 | 分享和撤回成片 | [导出完成后的表单](apps/web/src/core/film/ShareFilm.tsx) · [我的成片分享](apps/web/src/shell/settings/FilmShares.tsx) | [读取分享限制](apps/web/src/core/film/sharing-policy.ts) → [账号转发](apps/server/src/account.ts) → [创建、查看和撤回](apps/api/src/frameout_api/share_routes.py) |
 | 导出项目用量明细 | [用量报告](apps/web/src/shell/lobby/UsageReport.tsx) | [按项目归集并生成 CSV](apps/web/src/shell/lobby/usage-report.ts) · [用量记录去重](apps/web/src/core/generation/usage-history.ts) |
 | 邀请团队成员 | [创建者面板](apps/web/src/core/team/TeamInvitations.tsx) · [收件人确认](apps/web/src/core/team/JoinInvitation.tsx) | [重发和取消](apps/web/src/core/team/useInvitations.ts) → [团队接口](apps/api/src/frameout_api/team_routes.py) → [名额和邀请记录](apps/api/src/frameout_api/teams.py) |
-| 给团队成员分配权限 | [分剧访问设置](apps/web/src/core/team/SeriesAccess.tsx) | [团队接口](apps/api/src/frameout_api/team_routes.py) → [剧集权限](apps/api/src/frameout_api/team_series.py) |
+| 给团队成员分配权限 | [分剧访问设置](apps/web/src/core/team/SeriesAccess.tsx) · [冲突与草稿](apps/web/src/core/team/useSeriesDrafts.ts) | [剧集接口](apps/api/src/frameout_api/series_routes.py) → [剧集权限](apps/api/src/frameout_api/team_series.py) · [离队清理](apps/api/src/frameout_api/team_assignments.py) |
+| 分配、交付和审片 | [分集成片](apps/web/src/core/team/TeamEpisodes.tsx) · [交付预检](apps/web/src/core/team/EpisodeDelivery.tsx) · [审片播放器](apps/web/src/core/team/EpisodeReview.tsx) | [视频转发](apps/server/src/episode-media.ts) → [交付接口](apps/api/src/frameout_api/episode_routes.py) → [分工与修订](apps/api/src/frameout_api/team_episodes.py) |
+| 发布和比对团队资产 | [资产库](apps/web/src/core/team/TeamLibrary.tsx) · [版本对比](apps/web/src/core/team/TeamVersionDialog.tsx) | [发布与下载](apps/web/src/core/team/team-library.ts) → [资产接口](apps/api/src/frameout_api/library_routes.py) → [版本和图片权限](apps/api/src/frameout_api/team_library.py) |
 | 查调用额度和付费来源 | [项目付款设置](apps/web/src/core/team/ProjectPayment.tsx) | [账号转发](apps/server/src/account.ts) · [团队钱包](apps/api/src/frameout_api/wallet.py) · [引擎调用限额](apps/server/src/api-usage.ts) |
 
 ## 同一个项目可能保存在哪里
@@ -80,6 +82,13 @@ flowchart LR
 2. 创建者发出邀请时，[账号服务](apps/api/src/frameout_api/teams.py)在数据库事务中核对[人数上限](deploy/README.md#限制每个团队的人数)。待注册和有效邮件邀请都会预留名额。过期邮件仍可在面板查看，重发需要空位。启用 [SMTP](deploy/README.md#发送团队邀请邮件) 后，事务提交才[发送邮件](apps/api/src/frameout_api/invite_mail.py)。若投递失败，面板会重新读取记录，创建者可以取消或手动重发。新版面板提交时携带邀请版本，账号服务在锁定团队后核对版本。如果另一页面已经重发或取消，返回 `409 INVITE_CHANGED`，面板刷新后由创建者再次决定。
 3. 收件人打开 `#/join/{token}`，登录后通过 [Express 账号代理](apps/server/src/account.ts)向 `/teams/invitations/preview` 请求团队名和截止时间。只有受邀邮箱的登录会话可以预览。点击确认后，`/teams/invitations/accept` 再次验证链接和名额，成功后删除邀请。未启用邮件时，新邀请走[注册入组流程](apps/api/src/frameout_api/main.py)，已注册账号可直接加入。
 
+## 追踪一次团队交付
+
+1. 团队创建者在[剧集权限](apps/web/src/core/team/SeriesAccess.tsx)设置查看、剪辑和交付权限。服务端一起读取修订号和授权。若保存时返回 `SERIES_CHANGED`，页面列出差异，保留草稿后需要再次点击保存。离开团队或刷新浏览器会清空草稿。
+2. 剪辑或创建者分配镜头，负责人选择自己画布中的视频。[站点策略](apps/web/src/core/team/delivery-policy.ts)来自 `GET /api/account/teams/{team_id}/delivery-policy`。可在[自托管配置](deploy/README.md#控制团队镜头交付)暂停新交付或调整限额。服务端按真实文件大小和申报时长检查，文件存储完成后再次核对成员资格、分工和修订号。
+3. [通知中心](apps/web/src/core/team/TeamInbox.tsx)传递分集、镜头、版本和时间点。通知目标缺失时需手动选择，历史版只读。待发意见只在当前审片页面按版本暂存。负责人离队后交付和审片记录保留，重新加入仍需重新分工。
+4. 团队资产库单独保存可复用的角色、场景等。发布和权限变更按团队串行写入，图片传输不占用团队写锁。遇到旧库同号记录时，服务端按版号和记录 ID 降序排列，[历史列表](apps/web/src/core/team/version-history.ts)保留每一条。项目只记版号，因此对比时只能切换到版号唯一的版本。
+
 ## 企业接入与 Agent
 
 | 入口 | 身份与数据范围 | 实现 |
@@ -116,6 +125,14 @@ pnpm --filter @frameout/web exec vitest run src/App.index-open.test.tsx src/core
 ```bash
 pnpm --filter @frameout/web exec vitest run src/core/team/TeamsPage.test.tsx src/core/team/TeamInvitations.test.tsx src/core/team/JoinInvitation.test.tsx
 (cd apps/api && uv run pytest -q tests/test_invite_mail.py tests/test_invite_preview.py tests/test_invite_changes.py tests/test_team_seats.py)
+```
+
+排查团队授权、交付、审片和资产版本时，以下命令使用临时数据库、测试账号和本地媒体。
+
+```bash
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/team/SeriesRecovery.test.tsx src/core/team/UnassignedShot.test.tsx src/core/team/EpisodeDelivery.test.tsx src/core/team/EpisodeReview.test.tsx src/core/team/TeamHistory.test.tsx
+pnpm --filter @frameout/server exec vitest run src/team-media.test.ts
+(cd apps/api && uv run pytest -q tests/test_series_creation.py tests/test_series_revoke.py tests/test_delivery_policy.py tests/test_team_episodes.py tests/test_library_order.py)
 ```
 
 提交前按[贡献指南](CONTRIBUTING.md)运行 `pnpm check`。

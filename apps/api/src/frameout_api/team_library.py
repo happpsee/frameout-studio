@@ -15,13 +15,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import ForeignKey, Integer, String, Text, func, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
 from .store import Base, StoreError, User
 from .team_media import MAX_MEDIA_BYTES, TeamPictures
 from .team_notices import notify
-from .teams import NOT_FOUND, Member
+from .teams import NOT_FOUND, Member, lock_team
 
 HASH = re.compile(r"^[0-9a-f]{64}$")
 
@@ -79,13 +78,12 @@ class TeamLibrary:
         if publish and not member.can_publish:
             raise StoreError(403, "NO_PUBLISH", "团队创建者还没给你开“能发布”")
 
-    def _view(self, db: Session, version: AssetVersion) -> VersionView:
-        email = db.scalar(select(User.email).where(User.id == version.published_by)) or ""
+    def _view(self, version: AssetVersion, email: str | None) -> VersionView:
         return VersionView(
             asset_id=version.asset_id,
             number=version.number,
             content=json.loads(version.content),
-            published_by=email,
+            published_by=email or "",
             # SQLite keeps no time zone; every time here was written in UTC.
             published_at=version.published_at.replace(tzinfo=UTC),
         )
@@ -99,16 +97,11 @@ class TeamLibrary:
             self._member(db, team_id, user_id, publish=True)
         # Avoid holding a DB connection during object storage I/O. Recheck before granting access.
         self.pictures.put(digest, data, kind)
-        try:
-            with self.session.begin() as db:
-                self._member(db, team_id, user_id, publish=True)
-                if not db.get(TeamMedia, (team_id, digest)):
-                    db.add(TeamMedia(team_id=team_id, hash=digest, content_type=kind[:60]))
-        except IntegrityError:
-            # A concurrent publisher may have inserted the same (team, hash) first.
-            with self.session() as db:
-                if not db.get(TeamMedia, (team_id, digest)):
-                    raise
+        with self.session.begin() as db:
+            lock_team(db, team_id)
+            self._member(db, team_id, user_id, publish=True)
+            if not db.get(TeamMedia, (team_id, digest)):
+                db.add(TeamMedia(team_id=team_id, hash=digest, content_type=kind[:60]))
 
     def media_access(self, team_id: str, user_id: int, digest: str) -> tuple[str | None, str]:
         with self.session() as db:
@@ -124,13 +117,19 @@ class TeamLibrary:
     ) -> VersionView:
         """A new version of `asset_id`, or the first version of a new team asset."""
         with self.session.begin() as db:
+            # Permission changes and the next version number share the same write order.
+            lock_team(db, team_id)
             self._member(db, team_id, user_id, publish=True)
-            known = set(
-                db.scalars(select(TeamMedia.hash).where(TeamMedia.team_id == team_id)).all()
-            )
-            missing = sorted(media_of(content) - known)
-            if missing:
-                raise StoreError(409, "MISSING_MEDIA", ",".join(missing))
+            images = media_of(content)
+            if images:
+                known = db.scalars(
+                    select(TeamMedia.hash).where(
+                        TeamMedia.team_id == team_id, TeamMedia.hash.in_(images)
+                    )
+                )
+                missing = sorted(images.difference(known))
+                if missing:
+                    raise StoreError(409, "MISSING_MEDIA", ",".join(missing))
             if asset_id:
                 asset = db.get(TeamAsset, asset_id)
                 if not asset or asset.team_id != team_id:
@@ -161,29 +160,37 @@ class TeamLibrary:
                     str(content.get("name", "")),
                     version.number,
                 )
-            return self._view(db, version)
+            email = db.scalar(select(User.email).where(User.id == user_id))
+            return self._view(version, email)
 
     def latest(self, team_id: str, user_id: int) -> list[VersionView]:
         """Each asset of the team at its newest version."""
         with self.session() as db:
             self._member(db, team_id, user_id)
-            newest = (
-                select(AssetVersion.asset_id, func.max(AssetVersion.number).label("n"))
+            # Earlier writers could commit the same number twice. Keep both in history,
+            # and consistently use the larger id as the current version.
+            ranked = (
+                select(
+                    AssetVersion.id,
+                    func.row_number()
+                    .over(
+                        partition_by=AssetVersion.asset_id,
+                        order_by=(AssetVersion.number.desc(), AssetVersion.id.desc()),
+                    )
+                    .label("position"),
+                )
                 .join(TeamAsset, TeamAsset.id == AssetVersion.asset_id)
                 .where(TeamAsset.team_id == team_id)
-                .group_by(AssetVersion.asset_id)
                 .subquery()
             )
-            rows = db.scalars(
-                select(AssetVersion)
-                .join(
-                    newest,
-                    (newest.c.asset_id == AssetVersion.asset_id)
-                    & (newest.c.n == AssetVersion.number),
-                )
-                .order_by(AssetVersion.published_at.desc())
+            rows = db.execute(
+                select(AssetVersion, User.email)
+                .join(ranked, ranked.c.id == AssetVersion.id)
+                .outerjoin(User, User.id == AssetVersion.published_by)
+                .where(ranked.c.position == 1)
+                .order_by(AssetVersion.published_at.desc(), AssetVersion.id.desc())
             )
-            return [self._view(db, version) for version in rows]
+            return [self._view(version, email) for version, email in rows]
 
     def versions(self, team_id: str, user_id: int, asset_id: str) -> list[VersionView]:
         with self.session() as db:
@@ -191,9 +198,10 @@ class TeamLibrary:
             asset = db.get(TeamAsset, asset_id)
             if not asset or asset.team_id != team_id:
                 raise StoreError(404, "NO_ASSET", "团队资产库里没有这个资产")
-            rows = db.scalars(
-                select(AssetVersion)
+            rows = db.execute(
+                select(AssetVersion, User.email)
+                .outerjoin(User, User.id == AssetVersion.published_by)
                 .where(AssetVersion.asset_id == asset_id)
-                .order_by(AssetVersion.number.desc())
+                .order_by(AssetVersion.number.desc(), AssetVersion.id.desc())
             )
-            return [self._view(db, version) for version in rows]
+            return [self._view(version, email) for version, email in rows]
