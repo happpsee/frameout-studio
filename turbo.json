@@ -6,6 +6,13 @@
       "env": ["FRAMEOUT_DESKTOP_CLOUD_URL"],
       "outputs": ["dist/**"]
     },
+    "@frameout/mcp#build": {
+      "dependsOn": ["^build"],
+      "outputs": ["$TURBO_ROOT$/plugins/frameout/server/frameout-mcp.mjs"]
+    },
+    "@frameout/mcp#test": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/plugins/frameout/.mcp.json", "$TURBO_ROOT$/turbo.json"]
+    },
     "lint": {},
     "typecheck": {},
     "test": {},
