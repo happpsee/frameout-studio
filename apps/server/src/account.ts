@@ -49,8 +49,10 @@ export const ACCOUNT_PATH = '/api/account';
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+const REVOKE_ALL = '/enterprise/tokens/revoke-all';
 /** The browser's account routes, and where each goes on the account backend. */
 const BACKEND: Record<string, { method: string; path: string }> = {
+  [`POST ${REVOKE_ALL}`]: { method: 'POST', path: REVOKE_ALL },
   'POST /enterprise/tokens': { method: 'POST', path: '/enterprise/tokens' },
   'POST /enterprise/tokens/revoke': { method: 'POST', path: '/enterprise/tokens/revoke' },
   'POST /register': { method: 'POST', path: '/accounts' },
@@ -106,7 +108,7 @@ export function backend(
       ...(o.authorization ? { authorization: o.authorization } : {}),
       ...(o.body === undefined ? {} : { 'content-type': 'application/json' }),
     },
-    body: o.body === undefined ? undefined : JSON.stringify(o.body),
+    body: path === REVOKE_ALL && typeof o.body === 'string' ? o.body : JSON.stringify(o.body),
     redirect: 'error',
     signal: AbortSignal.timeout(15_000),
   });
@@ -161,6 +163,29 @@ function mediaRoute(settings: Settings, fetchImpl: FetchImpl): express.RequestHa
   };
 }
 
+// Validate the exact destructive operation here, then pass the original JSON to FastAPI
+// so it can also reject duplicate keys instead of silently taking the last subject.
+function confirmedRevocation(input: unknown) {
+  if (!Buffer.isBuffer(input)) return;
+  try {
+    const json = new TextDecoder('utf-8', { fatal: true }).decode(input);
+    const body = parsed(json);
+    if (!isObject(body) || Object.keys(body).length !== 2 || body.scope !== 'sessions_and_tokens')
+      return;
+    const { subject } = body;
+    if (
+      typeof subject === 'string' &&
+      subject &&
+      subject.trim() === subject &&
+      [...subject].length <= 255 &&
+      !/\p{C}/u.test(subject)
+    )
+      return json;
+  } catch {
+    // Invalid UTF-8 must not be replaced with a different subject.
+  }
+}
+
 export function accountRoutes(settings: Settings, fetchImpl: FetchImpl): Router {
   const router = express.Router();
   router.post('/shares', (req, res) => forwardUpload(req, res, settings, fetchImpl, '/shares'));
@@ -168,19 +193,30 @@ export function accountRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
   const media = mediaRoute(settings, fetchImpl);
   router.get('/teams/:team/media/:hash', media);
   router.put('/teams/:team/media/:hash', express.raw({ type: 'image/*', limit: '20mb' }), media);
+  router.post(REVOKE_ALL, express.raw({ type: 'application/json', limit: '8kb' }));
   // A published asset is a little JSON; its pictures go up one by one above.
   router.use(express.json({ limit: '256kb' }));
   router.all('/{*path}', async (req, res) => {
-    if (req.path.startsWith('/enterprise/')) {
-      // Operators call the cloud server directly. A desktop sidecar must never forward this secret.
-      if (!settings.accountApi) return send(res, failure(404, 'NOT_FOUND', '接口不存在'));
-    }
+    const route = backendRoute(req.method, req.path);
+    // The desktop can relay known user routes only. Operators must use the cloud server directly.
+    if (!route || (!settings.accountApi && route.path.startsWith('/enterprise/')))
+      return send(res, failure(404, 'NOT_FOUND', '接口不存在'));
     const authorization = req.headers.authorization;
     try {
       if (settings.accountApi) {
-        const route = backendRoute(req.method, req.path);
-        if (!route) return send(res, failure(404, 'NOT_FOUND', '接口不存在'));
-        const body = hasBody(req.method, req.path) ? req.body : undefined;
+        let body = hasBody(req.method, req.path) ? req.body : undefined;
+        if (route.path === REVOKE_ALL) {
+          body = confirmedRevocation(body);
+          if (!body || req.url.includes('?'))
+            return send(
+              res,
+              failure(
+                422,
+                'INVALID_REVOCATION',
+                '请提供唯一的企业身份并确认撤销全部会话和个人令牌',
+              ),
+            );
+        }
         return send(
           res,
           await reply(

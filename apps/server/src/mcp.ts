@@ -2,14 +2,14 @@
 // local plugin's path-based file tools are deliberately absent here.
 import express from 'express';
 import { handleMcpRequest } from '@frameout/mcp/http';
-import { backend } from './account.ts';
 import type { Settings } from './config.ts';
-import { PERSONAL_TOKEN_PREFIX } from './people.ts';
+import { PERSONAL_TOKEN_PREFIX, whoIs } from './people.ts';
 import { PUBLIC_API_PATH, callerOf } from './public-api.ts';
 import { failure, send, type FetchImpl } from './relay.ts';
 
 export function mcpRoutes(settings: Settings, fetchImpl: FetchImpl) {
   const router = express.Router();
+  const identify = whoIs(settings, fetchImpl);
   router.all('/', async (req, res, next) => {
     res.set('Cache-Control', 'no-store');
     const deny = () => {
@@ -23,13 +23,9 @@ export function mcpRoutes(settings: Settings, fetchImpl: FetchImpl) {
     )
       return deny();
 
-    // Check every request, including initialization and tools/list. A revoked credential must
-    // stop working without waiting for the engine API's short-lived identity cache to expire.
+    // Check every request, including initialization and tools/list.
     try {
-      const answer = await backend(settings, fetchImpl, 'GET', '/me', { authorization });
-      if (answer.status === 401 || answer.status === 403) return deny();
-      if (!answer.ok || typeof ((await answer.json()) as { id?: unknown }).id !== 'number')
-        throw new Error('Account service unavailable');
+      if ((await identify(authorization)) === null) return deny();
     } catch {
       return send(res, failure(503, 'ACCOUNT_UNAVAILABLE', '账号服务暂时不可用'));
     }

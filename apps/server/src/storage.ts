@@ -38,7 +38,9 @@ export function storageRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
   router.use('/:key', async (req, res, next) => {
     const key = String(req.params.key);
     if (!KEY.test(key)) return send(res, failure(404, 'NOT_FOUND', '接口不存在'));
-    const user = await who(req.headers.authorization).catch(() => null);
+    const user = await who(req.headers.authorization).catch(() => undefined);
+    if (user === undefined)
+      return send(res, failure(503, 'ACCOUNT_UNAVAILABLE', '账号服务暂时不可用'));
     if (user === null) return send(res, failure(401, 'SIGN_IN_REQUIRED', '请先登录帧外账号'));
     res.locals.file = storedFile(root!, user, key);
     next();

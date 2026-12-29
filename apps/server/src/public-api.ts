@@ -162,7 +162,9 @@ export function publicApiRoutes(
     const header = req.headers.authorization;
     let name = callerOf(settings.apiTokens, header);
     if (!name && people && header?.startsWith(`Bearer ${PERSONAL_TOKEN_PREFIX}`)) {
-      const user = await people(header).catch(() => null);
+      const user = await people(header).catch(() => undefined);
+      if (user === undefined)
+        return send(res, failure(503, 'ACCOUNT_UNAVAILABLE', '账号服务暂时不可用'));
       if (user !== null) [name, res.locals.user] = [`user:${user}`, user];
     }
     if (!name) return send(res, failure(401, 'UNAUTHORIZED', '缺少或无效的 API 令牌'));
