@@ -1,0 +1,214 @@
+import streams from 'node:fs';
+import fs from 'node:fs/promises';
+import { PassThrough } from 'node:stream';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { expect, it, onTestFinished, vi } from 'vitest';
+import { createApp } from './app.ts';
+import { createSettings } from './config.ts';
+import { storedFile, writeStored } from './storage.ts';
+
+const index = 'frameout-projects-v1';
+const projects = '/api/v1/projects';
+const raw = '/api/storage/';
+const post = { method: 'POST', body: '{}' };
+const image = { method: 'POST', headers: { 'content-type': 'image/png' }, body: 'fixture' };
+
+async function fixture() {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'frameout-storage-test-'));
+  const storageDirectory = path.join(root, 'storage');
+  const file = (key: string) => storedFile(storageDirectory, 1, key);
+  const dir = path.dirname(file(index));
+  const settings = createSettings({
+    storageDirectory,
+    tasksDirectory: path.join(root, 'tasks'),
+    accountApi: { url: 'http://accounts.test', token: 'internal' },
+  });
+  const server = http.createServer(
+    createApp(settings, { objectStore: null, fetch: async () => Response.json({ id: 1 }) }),
+  );
+  onTestFinished(async () => {
+    vi.restoreAllMocks();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 4 });
+  });
+  await new Promise<void>(ok => server.listen(0, '127.0.0.1', ok));
+  const base = 'http://127.0.0.1:' + (server.address() as { port: number }).port;
+  const call = (route: string, init: RequestInit = {}) =>
+    fetch(base + route, {
+      ...init,
+      headers: {
+        authorization: 'Bearer fo_pat_fixture',
+        'content-type': 'application/json',
+        ...init.headers,
+      },
+    });
+  const create = async () => {
+    const reply = await call(projects, post);
+    expect(reply.status).toBe(201);
+    const { id } = (await reply.json()) as { id: string };
+    return { project: projects + '/' + id, main: file('frameout-project-' + id) };
+  };
+  async function storageError(response: Response, status = 503) {
+    expect.soft(response.status).toBe(status);
+    expect.soft(await response.text()).not.toContain(root);
+  }
+  return { call, file, dir, storageError, create };
+}
+
+it('only treats an absent storage value or project as missing', async () => {
+  const { call, file, dir, storageError, create } = await fixture();
+  expect((await call(raw + index)).status).toBe(404);
+  expect(await (await call(projects)).json()).toEqual({ projects: [] });
+  const { project, main } = await create();
+  await fs.unlink(main);
+  expect((await call(project)).status).toBe(404);
+  await fs.mkdir(main);
+  await storageError(await call(project));
+  await storageError(await call(raw + path.basename(main)));
+  await fs.unlink(file(index));
+  await fs.mkdir(file(index));
+  await storageError(await call(raw + index));
+  await storageError(await call(projects));
+  await storageError(await call(projects, post));
+  expect((await fs.readdir(dir)).sort()).toEqual([path.basename(main), index].sort());
+});
+
+it('does not overwrite a real index when its read fails on an otherwise writable disk', async () => {
+  const { call, file, dir, storageError, create } = await fixture();
+  await create();
+  const before = await fs.readFile(file(index));
+  const files = await fs.readdir(dir);
+  const error = Object.assign(new Error('Read failed at ' + file(index)), { code: 'EIO' });
+  const reader = vi.spyOn(fs, 'readFile').mockRejectedValueOnce(error);
+  const result = await call(projects, post);
+  expect(reader.mock.calls[0][0]).toBe(file(index));
+  reader.mockRestore();
+  await storageError(result);
+  expect.soft(await fs.readFile(file(index))).toEqual(before);
+  expect((await fs.readdir(dir)).sort()).toEqual(files.sort());
+});
+
+it('rejects unreadable or unsupported indexes without replacing them with an empty library', async () => {
+  const { call, file, dir, storageError } = await fixture();
+  await fs.mkdir(dir, { recursive: true });
+  const damaged = [
+    '',
+    '{',
+    '{"version":2,"projects":[]}',
+    '{"version":1,"projects":null}',
+    '{"version":1,"projects":[null]}',
+    '{"version":1,"projects":[{"id":"p"},{"id":"p"}]}',
+    Buffer.concat([
+      Buffer.from('{"version":1,"projects":[{"id":"p","title":"'),
+      Buffer.of(255),
+      Buffer.from('"}]}'),
+    ]),
+  ];
+  for (const bytes of damaged) {
+    await fs.writeFile(file(index), bytes);
+    await storageError(await call(projects), 500);
+    await storageError(await call(projects, post), 500);
+    expect.soft(await fs.readFile(file(index))).toEqual(Buffer.from(bytes));
+  }
+  expect(await fs.readdir(dir)).toEqual([index]);
+});
+
+it('never replaces a damaged project with a default canvas when media are added', async () => {
+  const { call, file, dir, storageError, create } = await fixture();
+  const { project, main } = await create();
+  const before = await fs.readFile(file(index));
+  for (const data of [
+    '',
+    '{',
+    '{}',
+    '{"version":2,"cards":[],"sequence":[]}',
+    '{"version":1,"cards":[]}',
+    '{"version":1,"sequence":[],"cards":null}',
+  ]) {
+    await fs.writeFile(main, data);
+    await storageError(await call(project), 500);
+    await storageError(await call(project + '/media', image), 500);
+    expect.soft(await fs.readFile(main, 'utf8')).toBe(data);
+  }
+  expect.soft(await fs.readFile(file(index))).toEqual(before);
+  expect((await fs.readdir(dir)).sort()).toEqual([index, path.basename(main)].sort());
+});
+
+it('reports storage faults when checking or reading media, but keeps missing-media behavior', async () => {
+  const { call, dir, file, storageError, create } = await fixture();
+  const { project } = await create();
+  const added = await call(project + '/media', image);
+  const { cardId, version } = (await added.json()) as { cardId: string; version: string };
+  const edit = await call(project, {
+    method: 'PATCH',
+    body: JSON.stringify({
+      version,
+      operations: [{ op: 'set_film', shots: [{ cardId, seconds: 2 }] }],
+    }),
+  });
+  expect(edit.status).toBe(200);
+  const media = file((await fs.readdir(dir)).find(name => name.startsWith('media-'))!);
+  const original = fs.readFile.bind(fs);
+  const read = vi.spyOn(fs, 'readFile').mockImplementation(async (pathname, options) => {
+    if (pathname === media)
+      throw Object.assign(new Error('private path ' + media), { code: 'EACCES' });
+    return original(pathname, options);
+  });
+  await storageError(await call(project + '/render', post));
+  read.mockRestore();
+  await fs.unlink(media);
+  expect((await call(project + '/render', post)).status).toBe(409);
+  await fs.mkdir(media);
+  await storageError(await call(project));
+});
+
+it('cleans up a failed write or rename and leaves the original and other temporary files alone', async () => {
+  const { file, dir, call, storageError } = await fixture();
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(file('original'), 'keep');
+  await fs.writeFile(file('original.other.partial'), 'separate');
+  const writeFile = fs.writeFile.bind(fs);
+  const full = Object.assign(new Error('full'), { code: 'ENOSPC' });
+  const spy = vi.spyOn(fs, 'writeFile').mockImplementationOnce(async temp => {
+    await writeFile(temp, 'partial');
+    throw full;
+  });
+  await expect(writeStored(file('original'), 'replacement')).rejects.toBe(full);
+  spy.mockRestore();
+  expect(await fs.readFile(file('original'), 'utf8')).toBe('keep');
+  const rename = vi
+    .spyOn(fs, 'rename')
+    .mockRejectedValueOnce(Object.assign(new Error('rename failed'), { code: 'EEXIST' }));
+  await storageError(await call(raw + 'original', { method: 'PUT', body: 'new' }), 500);
+  rename.mockRestore();
+  expect(await fs.readFile(file('original'), 'utf8')).toBe('keep');
+  await fs.mkdir(file('target'));
+  await storageError(await call(raw + 'target', { method: 'PUT', body: 'write' }), 500);
+  expect((await fs.readdir(dir)).sort()).toEqual(['original', 'original.other.partial', 'target']);
+});
+
+it('keeps normal range responses and reports a stream read failure after stat succeeds', async () => {
+  const { call, file, dir, storageError } = await fixture();
+  await fs.mkdir(dir, { recursive: true });
+  const item = file('media');
+  await fs.writeFile(item, 'abcdef');
+  const range = (range: string) => call(raw + 'media', { headers: { range } });
+  const part = await range('bytes=1-3');
+  expect(part.status).toBe(206);
+  expect(await part.text()).toBe('bcd');
+  expect((await range('bytes=40-')).status).toBe(416);
+  const spy = vi.spyOn(streams, 'createReadStream').mockImplementationOnce(() => {
+    const stream = new PassThrough();
+    queueMicrotask(() =>
+      stream.destroy(Object.assign(new Error('denied ' + item), { code: 'EACCES' })),
+    );
+    return stream as unknown as streams.ReadStream;
+  });
+  const failed = await range('bytes=1-3');
+  spy.mockRestore();
+  await storageError(failed);
+  expect(failed.headers.has('content-range')).toBe(false);
+});

@@ -1,8 +1,7 @@
 // Turn the studio's snapshot into an ordinary queued render. Only the current person's
 // stored media are eligible. Never follow a card's src or accept caller-supplied clips.
-import fs from 'node:fs/promises';
 import { RelayError } from '../relay.ts';
-import { storedFile } from '../storage.ts';
+import { readStored, storedFile } from '../storage.ts';
 import type { Renders } from './renders.ts';
 import { readSpec, type Overlay } from './spec.ts';
 
@@ -50,7 +49,7 @@ function stage({ user, root, renders, caller }: Options) {
     if (!key || card.missingMedia || !/^media-[0-9a-f]{32}$/.test(key)) throw unavailable();
     const known = files.get(key);
     if (known) return { file: known };
-    const bytes = await fs.readFile(storedFile(root, user, key)).catch(() => null);
+    const bytes = await readStored(storedFile(root, user, key));
     if (!bytes?.length || bytes.length <= bytes[0] + 1) throw unavailable();
     const offset = bytes[0] + 1;
     const mime = bytes.toString('utf8', 1, offset);
