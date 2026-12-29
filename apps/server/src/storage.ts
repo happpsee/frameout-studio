@@ -5,7 +5,12 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import express, { type Router } from 'express';
-import { relatedProjectFile, STORAGE_REVISION, RELATED_REVISION } from '@frameout/shared';
+import {
+  parseProjectIndex,
+  relatedProjectFile,
+  STORAGE_REVISION,
+  RELATED_REVISION,
+} from '@frameout/shared';
 import { inProjectTurn, revisionOf } from './project-revisions.ts';
 import type { Settings } from './config.ts';
 import { whoIs } from './people.ts';
@@ -58,18 +63,29 @@ export async function writeStored(file: string, bytes: Buffer | string) {
   }
 }
 
+// Raw GET remains available for recovery. Any decision to replace the list or edit a
+// listed project must understand the same v1 data as the studio, including old sparse rows.
+function decodeIndex(data: Buffer, incoming = false) {
+  try {
+    return parseProjectIndex(new TextDecoder('utf-8', { fatal: true }).decode(data));
+  } catch {
+    if (incoming) throw new RelayError(400, 'INVALID_REQUEST', '项目列表格式无效');
+    throw new RelayError(500, 'PROJECT_DATA_INVALID', '项目列表格式异常，请检查存储或备份');
+  }
+}
+
+export async function readStoredIndex(file: string) {
+  const data = await readStored(file);
+  return data === null ? parseProjectIndex(null) : decodeIndex(data);
+}
+
 // A stale tab may have an unchanged canvas even though another tab moved its entry
 // to the trash. Never acknowledge an edit to a project scheduled for automatic removal.
 async function inTrash(file: string, key: string): Promise<boolean> {
   const id = /^frameout-(?:project|checkpoints)-([a-z0-9]+)$/.exec(key)?.[1];
   if (!id) return false;
-  const data = await readStored(file);
-  if (!data) return false;
-  const index = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data));
-  if (index?.version !== 1 || !Array.isArray(index.projects)) throw unavailable();
-  return index.projects.some(
-    (entry: { id: string; deletedAt?: number }) => entry.id === id && entry.deletedAt !== undefined,
-  );
+  const { projects } = await readStoredIndex(file);
+  return projects.some(entry => entry.id === id && entry.deletedAt !== undefined);
 }
 
 export function storageRoutes(settings: Settings, fetchImpl: FetchImpl): Router {
@@ -126,8 +142,13 @@ export function storageRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
     const index = req.params.key === INDEX;
     const commit = async () => {
       const expected = req.get(STORAGE_REVISION);
-      if (index && expected !== undefined && expected !== (await revisionOf(file)))
-        return send(res, failure(409, 'VERSION_CONFLICT', '项目列表已更新'));
+      if (index) {
+        if (expected !== undefined && expected !== (await revisionOf(file)))
+          return send(res, failure(409, 'VERSION_CONFLICT', '项目列表已更新'));
+        // Even a legacy unconditional PUT or a removal must leave unreadable data intact.
+        await readStoredIndex(file);
+        if (bytes.length) decodeIndex(bytes, true);
+      }
       if (peer) {
         const other = req.get(RELATED_REVISION);
         if (
@@ -162,8 +183,13 @@ export function storageRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
       if (peer || index) res.set(STORAGE_REVISION, await revisionOf(file));
       res.status(204).end();
     };
-    if (peer || index) await inProjectTurn(root!, user, commit);
-    else await commit();
+    if (!peer && !index) return commit();
+    try {
+      await inProjectTurn(root!, user, commit);
+    } catch (error) {
+      if (!(error instanceof RelayError)) throw error;
+      send(res, failure(error.status, error.code, error.message));
+    }
   });
   return router;
 }

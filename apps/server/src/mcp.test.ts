@@ -206,3 +206,30 @@ it('transfers bytes without host paths, reuses owned tasks and submits a generat
   });
   expect(provider).toHaveBeenCalledTimes(1);
 });
+
+it('reports invalid index metadata through project tools without creating new files', async () => {
+  const { connect, dir } = await start();
+  const ann = await connect(ANN);
+  const { id, version } = await call(ann, 'engine_create_project');
+  const root = path.join(dir, 'storage/users/1');
+  const before = await fs.readdir(root);
+  const index = path.join(root, 'frameout-projects-v1');
+  const data = JSON.stringify({ version: 1, projects: [{ id, coverKind: 'poster' }] });
+  await fs.writeFile(index, data);
+  const error = 'PROJECT_DATA_INVALID';
+  await call(ann, 'engine_list_projects', {}, error);
+  await call(ann, 'engine_get_project', { projectId: id }, error);
+  await call(ann, 'engine_create_project', { title: '新项目' }, error);
+  await call(
+    ann,
+    'engine_edit_project',
+    {
+      projectId: id,
+      version,
+      operations: [{ op: 'add_note', text: '剧本' }],
+    },
+    error,
+  );
+  expect(await fs.readFile(index, 'utf8')).toBe(data);
+  expect((await fs.readdir(root)).sort()).toEqual(before.sort());
+});

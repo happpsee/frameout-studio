@@ -212,3 +212,150 @@ it('keeps normal range responses and reports a stream read failure after stat su
   await storageError(failed);
   expect(failed.headers.has('content-range')).toBe(false);
 });
+
+const revision = 'x-frameout-revision';
+const library = (...projects: unknown[]) => JSON.stringify({ version: 1, projects });
+const put = (body: RequestInit['body'], expected?: string): RequestInit => ({
+  method: 'PUT',
+  body,
+  headers: expected ? { [revision]: expected } : undefined,
+});
+
+it('protects the whole library when a different row is unreadable by the studio', async () => {
+  const { call, file, dir, create } = await fixture();
+  const { project, main } = await create();
+  const { version } = (await (await call(project)).json()) as { version: string };
+  const original = await fs.readFile(main);
+  const id = path.basename(main).slice('frameout-project-'.length);
+  const bad = library({ id }, { id: 'broken', teamWalletUser: 42 });
+  await fs.writeFile(file(index), bad);
+  const patch = {
+    method: 'PATCH',
+    body: JSON.stringify({
+      version,
+      operations: [{ op: 'add_note', title: '剧本', text: 'edit' }],
+    }),
+  };
+  for (const reply of [
+    await call(projects),
+    await call(project),
+    await call(project, patch),
+    await call(project + '/media', image),
+    await call(projects, post),
+  ]) {
+    expect.soft(reply.status).toBe(500);
+    expect.soft(await reply.json()).toMatchObject({ error: { code: 'PROJECT_DATA_INVALID' } });
+  }
+  expect.soft(await fs.readFile(file(index), 'utf8')).toBe(bad);
+  expect.soft(await fs.readFile(main)).toEqual(original);
+  expect((await fs.readdir(dir)).sort()).toEqual([index, path.basename(main)].sort());
+});
+
+it('treats deletedAt zero as trashed in API lists, opens and edits', async () => {
+  const { call, file, create } = await fixture();
+  const { project, main } = await create();
+  const id = path.basename(main).slice('frameout-project-'.length);
+  const trashed = library({ id, deletedAt: 0 });
+  await fs.writeFile(file(index), trashed);
+  expect.soft(await (await call(projects)).json()).toEqual({ projects: [] });
+  expect.soft((await call(project)).status).toBe(404);
+  expect.soft((await call(project + '/media', image)).status).toBe(404);
+  const current = (await call(raw + path.basename(main))).headers.get(revision)!;
+  expect((await call(raw + path.basename(main), put('edit', current))).status).toBe(409);
+  expect(await fs.readFile(file(index), 'utf8')).toBe(trashed);
+});
+
+it('rejects malformed uploads on both new and existing libraries, including without a revision', async () => {
+  const { call, file } = await fixture();
+  const target = raw + index;
+  const healthy = library({ id: 'film' });
+  const input = [
+    ' ',
+    library({ id: 'a', cardCount: -1 }),
+    library({ id: 'a' }, { id: 'a' }),
+    '{"version":2,"projects":[]}',
+    '{"version":1,"projects":[],"future":9007199254740993}',
+    Buffer.concat([
+      Buffer.from('{"version":1,"projects":[],"x":"'),
+      Buffer.of(255),
+      Buffer.from('"}'),
+    ]),
+  ];
+  expect.soft((await call(target, put(input[0]!, 'missing'))).status).toBe(400);
+  expect.soft((await call(target)).status).toBe(404);
+  for (const body of input) {
+    await writeStored(file(index), healthy);
+    const current = (await call(target)).headers.get(revision)!;
+    for (const expected of [undefined, current]) {
+      expect.soft((await call(target, put(body, expected))).status).toBe(400);
+      expect.soft(await fs.readFile(file(index), 'utf8')).toBe(healthy);
+    }
+  }
+});
+
+it('keeps damaged or newer files downloadable and blocks overwrites and removals', async () => {
+  const { call, file } = await fixture();
+  const target = raw + index;
+  for (const bytes of [
+    '',
+    '{',
+    '{"version":2,"projects":[]}',
+    library({ id: 'a', title: 4 }),
+    Buffer.of(255),
+  ]) {
+    for (const body of [library(), '']) {
+      for (const conditional of [false, true]) {
+        await writeStored(file(index), bytes);
+        const read = await call(target);
+        expect(read.status).toBe(200);
+        expect(Buffer.from(await read.arrayBuffer())).toEqual(Buffer.from(bytes));
+        const expected = conditional ? read.headers.get(revision)! : undefined;
+        const result = await call(target, put(body, expected));
+        expect.soft(result.status).toBe(500);
+        expect.soft(await fs.readFile(file(index)).catch(() => null)).toEqual(Buffer.from(bytes));
+      }
+    }
+  }
+});
+
+it('blocks conditional saves when the trash state cannot safely be determined', async () => {
+  const { call, file } = await fixture();
+  const bad = library({ id: 'a' }, { id: 'b', deletedAt: 'bad' });
+  await writeStored(file(index), bad);
+  for (const key of ['frameout-project-a', 'frameout-checkpoints-a']) {
+    const response = await call(raw + key, put('data', 'missing'));
+    expect.soft(response.status).toBe(500);
+    expect.soft((await call(raw + key)).status).toBe(404);
+  }
+  expect((await call(raw + 'frameout-theme', put('light'))).status).toBe(204);
+});
+
+it('still supports sparse v1 rows, old clients, extensions and explicit removal of a healthy index', async () => {
+  const { call, file } = await fixture();
+  const target = raw + index;
+  const entry = { id: 'a', storage: 'legacy', team: { id: 't', future: 1 }, custom: ['x'] };
+  const data = { version: 1, projects: [entry], layout: { sort: 'newest' } };
+  expect((await call(target, put(library()))).status).toBe(204);
+  expect((await call(target, put(JSON.stringify(data)))).status).toBe(204);
+  expect((await call(projects, post)).status).toBe(201);
+  const saved = JSON.parse(await fs.readFile(file(index), 'utf8'));
+  expect(saved.layout).toEqual(data.layout);
+  expect(saved.projects[0]).toEqual(entry);
+  expect((await call(target, put(''))).headers.get(revision)).toBe('missing');
+  expect((await call(target)).status).toBe(404);
+  expect((await call(target, put(''))).status).toBe(204);
+});
+
+it('rejects a stale revision before parsing and does not treat a failed read as an empty index', async () => {
+  const { call, file, storageError } = await fixture();
+  const target = raw + index;
+  const original = library({ id: 'p' });
+  await writeStored(file(index), original);
+  expect((await call(target, put('{', 'missing'))).status).toBe(409);
+  const error = Object.assign(new Error('Read failed at ' + file(index)), { code: 'EIO' });
+  const reader = vi.spyOn(fs, 'readFile').mockRejectedValueOnce(error);
+  const result = await call(target, put(library()));
+  reader.mockRestore();
+  await storageError(result);
+  expect(await fs.readFile(file(index), 'utf8')).toBe(original);
+});
