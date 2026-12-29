@@ -6,6 +6,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import express, { type Request, type Response, type Router } from 'express';
+import { renderProject, type Timeline } from './render/project.ts';
+import type { Renders } from './render/renders.ts';
+import { shownRender } from './render/routes.ts';
 import { RelayError } from './relay.ts';
 import { storedFile, writeStored } from './storage.ts';
 
@@ -13,6 +16,7 @@ type Project = { title: string } & Record<string, unknown>;
 /** What the server takes from the web app's project code (src/headless/project-ops.ts). */
 export interface ProjectOps {
   initialState(): Project;
+  filmPlan(project: Project): Timeline;
   restoreProject(input: unknown): Project;
   serializeProject(project: Project): Project;
   summarizeProject(project: Project): { title: string } & Record<string, unknown>;
@@ -117,6 +121,8 @@ export function projectRoutes(
   root: string,
   ops: Promise<ProjectOps>,
   handle: (route: (req: Request, res: Response) => unknown) => express.RequestHandler,
+  renders: Renders,
+  callbackOf: (value: unknown) => string | undefined,
 ) {
   const { inTurn, readIndex, open, save, write } = projectFiles(root, ops);
   const personOf = (res: Response) => {
@@ -174,6 +180,31 @@ export function projectRoutes(
         version: projectVersion(project),
         ...describeProject(project),
       });
+    }),
+  );
+  router.post(
+    '/projects/:id/render',
+    handle(async (req, res) => {
+      const user = personOf(res);
+      const { project } = await open(user, String(req.params.id));
+      const { filmPlan, projectVersion } = await ops;
+      const body: unknown = req.body ?? {};
+      if (!body || typeof body !== 'object' || Array.isArray(body))
+        throw invalid('渲染选项格式不正确');
+      const options = body as Record<string, unknown>;
+      if (options.version !== undefined && options.version !== projectVersion(project))
+        throw new RelayError(409, 'VERSION_CONFLICT', '项目已修改，请重新读取再渲染');
+      const render = await renderProject({
+        root,
+        user,
+        renders,
+        caller: res.locals.caller as string,
+        options,
+        callback: callbackOf(options.callback),
+        project,
+        filmPlan,
+      });
+      res.status(202).json(shownRender(render));
     }),
   );
   // The agent tools' edits. `version` is what was read: refused if the project changed since.

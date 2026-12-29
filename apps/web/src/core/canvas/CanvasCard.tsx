@@ -3,6 +3,7 @@ import { generationLabel } from '../generation/card-label';
 import { msg, useLocale } from '../../i18n';
 import { type EditorMessage, editorText as t } from '../editor-text';
 import { memo } from 'react';
+import { pending } from './pending';
 import type { Card } from '../../types';
 import { failedImage } from '../generation/failed-image';
 import { REFERENCE_ROLES } from '../generation/consistency';
@@ -20,7 +21,7 @@ function displayCardLabel(label?: string) {
 
 const ICONS = { image: 'image', video: 'film', audio: 'volume' } as const;
 const KINDS = { image: '画面', video: '本地视频', audio: '音频' };
-export const pending = (card?: Card) => Boolean(card?.job && card.job.status !== 'succeeded');
+export { pending } from './pending';
 const statuses: Record<string, EditorMessage> = {
   submitting: '正在提交',
   queued: '等待生成',

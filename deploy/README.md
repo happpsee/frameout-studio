@@ -108,6 +108,12 @@ Caddy 镜像也需要服务器能够拉取；无法拉取时，可在同架构�
 - `authScheme` 可填写服务使用的请求头方案，例如 `Bearer` 或 `Token`。使用可灵旧版 AK/SK 签名的服务填 `KlingJWT`，使用 HTTPS，凭据按 `Access Key:Secret Key` 填写。
 - 导入的服务使用你自己的凭据，由服务商计价。帧外余额付费只开放给已定价的内置服务。
 
+## 从项目渲染成片
+
+启用账号服务并安装 FFmpeg 和 ffprobe。用个人令牌请求 `POST /api/v1/projects/{id}/render`，可传空对象 `{}` 使用默认参数。也可传 `{"version":"读到的项目版本","width":1920,"height":1080,"fps":30,"burnSubtitles":true}`，以及与 `/renders` 相同的 `metadata` 和 `callback`。默认字幕可开关。
+
+服务端按提交时的项目快照合成镜头、原声、混入或替换音轨、循环配乐和字幕。成片需有 1 到 200 个镜头，含配乐循环最多 256 个音轨片段。项目版本已变化或成片素材未保存到服务器时返回 409。成功入队返回 202 和渲染 ID。用同一账号的个人令牌查询 `GET /api/v1/renders/{id}`，成功后从 `GET /api/v1/renders/{id}/result` 下载 MP4。
+
 ## 发布后验收
 
 - 访问 `https://你的域名/api/health`，应返回 `{"status":"ok","service":"frameout-api"}`。

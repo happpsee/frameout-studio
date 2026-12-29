@@ -13,7 +13,22 @@ export interface Clip {
   fadeOut: number;
   volume: number;
 }
+/** Timeline excerpts prepared by the project route only. No client-supplied file paths. */
+export interface Overlay {
+  source: Source;
+  from: number;
+  at: number;
+  length: number;
+  volume: number;
+  fadeIn: number;
+  fadeOut: number;
+  replace: boolean;
+}
+
 export interface RenderSpec {
+  overlays?: Overlay[];
+  /** Private media snapshots, removed when the project render ends. */
+  stagedFiles?: string[];
   width: number;
   height: number;
   fps: number;

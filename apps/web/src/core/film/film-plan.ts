@@ -1,5 +1,5 @@
 import type { Card, ProjectState, SoundClip } from '../../types';
-import { pending } from '../canvas/CanvasCard';
+import { pending } from '../canvas/pending';
 import { soundAt } from './sound-clips';
 import { filmMusicClips } from './music';
 import { placedSubtitles } from './subtitles';
