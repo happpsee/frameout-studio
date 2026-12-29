@@ -23,4 +23,15 @@ jobs:
       # apps/api 的 lint、类型检查和测试通过 uv 运行
       - uses: astral-sh/setup-uv@v5
       - run: pnpm install --frozen-lockfile
+      - name: Prepare locked Python dependencies
+        working-directory: apps/api
+        shell: bash
+        run: |
+          # Only change the artifact host in a temporary copy. Keep uv's locked versions and hashes.
+          if ! uv sync --locked --no-install-project; then
+            fallback="$(mktemp -d)"
+            cp pyproject.toml .python-version "$fallback/"
+            sed 's|https://mirrors.aliyun.com/pypi/packages/|https://files.pythonhosted.org/packages/|g' uv.lock > "$fallback/uv.lock"
+            UV_PROJECT_ENVIRONMENT="$PWD/.venv" uv sync --directory "$fallback" --locked --no-install-project
+          fi
       - run: pnpm check
