@@ -1,12 +1,16 @@
 # FRAMEOUT
 
-English · [简体中文](README.zh-CN.md)
+English · [简体中文](README.zh-CN.md) · [Code map in Chinese](CODE-MAP.md)
 
 [![check](https://github.com/happpsee/frameout-studio/actions/workflows/check.yml/badge.svg)](https://github.com/happpsee/frameout-studio/actions/workflows/check.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md) [![DeepWiki CodeMap (Chinese)](https://img.shields.io/badge/DeepWiki-CodeMap-2563EB.svg)](https://deepwiki.com/search/7fa6f61b-6f7b-41a3-b163-650515a04f11)
 
 ![FRAMEOUT welcome screen with the “Make a Scene” headline and an astronaut in a misty forest](.github/images/en/product-intro.webp)
 
-FRAMEOUT is a local-first AI video editor. Generate images and video clips with your own API keys, compare takes on an infinite canvas, and arrange shots and audio into an MP4. Projects and media stay in your browser or desktop app. Generation requests go to your chosen provider, which bills your account. The web and desktop apps support English and Simplified Chinese. On first launch they use your preferred system language when supported, with English as the fallback. Use the language button in the header to switch. The app remembers your choice on this device.
+FRAMEOUT is a local-first AI video editor. Generate images and video clips with your own API keys, compare takes on an infinite canvas, and arrange shots and audio into an MP4. By default, projects and media stay in your browser or desktop app. When you generate with your own key, your provider receives the prompt and selected references and bills your account.
+
+[Self-hosted installations](deploy/README.md) can enable accounts, team workspaces and remote MCP. With server storage enabled, signing in on the web switches to server projects. You can copy existing browser projects to the server. Desktop projects stay on the device. Check the payment source before generating with an account or team balance.
+
+The web and desktop apps support English and Simplified Chinese. On first launch they use your preferred system language when supported, with English as the fallback. Use the language button in the header to switch. The app remembers your choice on this device.
 
 ![A real FRAMEOUT project zoomed out on the infinite canvas: 115 images and videos in rows, with the lines from each reference to the shots made from it](.github/images/en/canvas.webp)
 
