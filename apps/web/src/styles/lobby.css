@@ -685,37 +685,104 @@ html[data-desktop-platform='darwin'] .fo-lobby-header :is(button, input) {
     display: none;
   }
 }
+.fo-studio .fo-archive-dialog:has(.fo-usage-report) {
+  width: min(680px, calc(100vw - 32px));
+}
+.fo-usage-report {
+  margin-top: 18px;
+  overflow-wrap: anywhere;
+}
 .fo-usage-filters {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: 1.3fr 1fr 1fr 1.2fr;
+  gap: 12px;
 }
 .fo-usage-filters label {
   display: grid;
-  gap: 4px;
+  gap: 5px;
+  min-width: 0;
+  color: var(--fo-text-4);
   font-size: var(--fo-t-xs);
 }
 .fo-usage-filters select {
   min-width: 0;
-  padding: 5px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px;
+  text-overflow: ellipsis;
   color: var(--fo-text-1);
   background: var(--fo-field);
-  border: 1px solid var(--fo-line-2);
+  border: 1px solid var(--fo-line-3);
+  border-radius: var(--fo-radius-s);
+}
+.fo-usage-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 20px 0 16px;
+  font-size: var(--fo-t-xs);
+  color: var(--fo-text-4);
+}
+.fo-usage-summary p {
+  margin: 0 0 4px;
+  font-size: inherit;
+  line-height: 1.4;
+}
+.fo-usage-summary strong {
+  color: var(--fo-text-1);
+  font-size: var(--fo-t-xl);
+  margin-right: 4px;
 }
 .fo-usage-entries {
   list-style: none;
+  margin: 0;
   padding: 0;
-  max-height: 36vh;
+  max-height: 40dvh;
   overflow: auto;
+  border-block: 1px solid var(--fo-line-2);
 }
 .fo-usage-entries li {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 12px 0;
+  line-height: 1.5;
+  font-size: var(--fo-t-sm);
+}
+.fo-usage-entries li + li {
   border-top: 1px solid var(--fo-line);
-  padding: 8px 0;
-  overflow-wrap: anywhere;
+}
+.fo-usage-entries li div {
+  display: grid;
+  gap: 2px;
+}
+.fo-usage-entries li span:not(:first-child),
+.fo-usage-report > p:last-child {
   font-size: var(--fo-t-xs);
+  color: var(--fo-text-4);
+}
+.fo-usage-report > p:last-child {
+  margin-bottom: 0;
+}
+.fo-usage-entries .is-failed {
+  color: var(--fo-danger);
+}
+@media (max-width: 600px) {
+  .fo-studio .fo-archive-dialog:has(.fo-usage-report) {
+    padding: 16px;
+  }
+  .fo-usage-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
+@media (max-width: 420px) {
+  .fo-usage-summary .fo-primary-button {
+    width: 100%;
+    min-height: 40px;
+  }
 }
 .fo-review-inbox {
   list-style: none;
