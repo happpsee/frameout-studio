@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { StrictMode } from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { initialState } from './core/project/project';
@@ -75,7 +75,9 @@ function frame() {
 }
 const encode = (value: string) => new TextEncoder().encode(value).buffer;
 const canvas = () => screen.queryByRole('main', { name: '无限创作画布' });
-const lobby = () => screen.queryByRole('region', { name: '项目大厅' });
+const waitForLobby = () => screen.findByRole('region', { name: '项目大厅' });
+const waitForCanvas = () =>
+  screen.findByRole('main', { name: '无限创作画布' }, { timeout: 15_000 });
 const intro = () => screen.queryByRole('region', { name: '产品介绍' });
 const renderApp = () =>
   render(
@@ -165,6 +167,7 @@ describe('desktop navigation', () => {
     await loadDesktopStorage();
   }
   async function openFromLobby(name: string) {
+    await waitForLobby();
     await act(async () => fireEvent.click(screen.getByRole('button', { name })));
     frame();
     frame();
@@ -183,14 +186,15 @@ describe('desktop navigation', () => {
     history.replaceState(null, '', '/');
     await desktopSession(files);
     renderApp();
-    expect(lobby()).toBeTruthy();
+    expect(await waitForLobby()).toBeTruthy();
     expect(intro()).toBeNull();
     await openFromLobby('新建项目');
+    await waitForCanvas();
     expect(canvas()).toBeTruthy();
     act(() => window.dispatchEvent(new HashChangeEvent('hashchange')));
     expect(canvas()).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '返回项目列表' }));
-    expect(lobby()).toBeTruthy();
+    expect(await waitForLobby()).toBeTruthy();
     expect(canvas()).toBeNull();
     await flushDesktopStorage();
   });
@@ -211,6 +215,7 @@ describe('desktop navigation', () => {
     await desktopSession(files);
     render(<App />);
     await openFromLobby('打开项目：我的旧作品');
+    await waitForCanvas();
     expect(screen.getByRole('button', { name: '展开成片' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '项目素材' }));
     fireEvent.click(screen.getByRole('button', { name: '定位素材：森林素材' }));
@@ -251,7 +256,7 @@ describe('desktop navigation', () => {
     renderApp();
     await openFromLobby('打开项目：坏掉的项目');
     expect(canvas()).toBeNull();
-    expect(lobby()).toBeTruthy();
+    expect(await waitForLobby()).toBeTruthy();
     expect(screen.getByRole('status').textContent).toContain('项目读取失败');
     expect(new TextDecoder().decode(files.get(projectDataKeys(project.id).project))).toBe(
       '{damaged',
@@ -260,11 +265,12 @@ describe('desktop navigation', () => {
 });
 
 describe('web navigation', () => {
-  it('introduces first-time visitors, then opens a first project from the introduction', () => {
+  it('introduces first-time visitors, then opens a first project from the introduction', async () => {
     renderApp();
     expect(intro()).toBeTruthy();
     expect(location.hash).toBe('');
     fireEvent.click(screen.getByRole('button', { name: '进入画布' }));
+    await waitForCanvas();
     frame();
     frame();
     const [project] = listProjects();
@@ -276,16 +282,17 @@ describe('web navigation', () => {
     cleanup();
     history.replaceState(null, '', '/');
     renderApp();
-    expect(lobby()).toBeTruthy();
+    expect(await waitForLobby()).toBeTruthy();
     expect(document.body.dataset.studio).toBeUndefined();
   });
 
-  it('opens an example from the introduction as a new project named after it', () => {
+  it('opens an example from the introduction as a new project named after it', async () => {
     localStorage.setItem(DESKTOP_INTRO_KEY, 'seen');
     const mine = createProject('我的项目');
     history.replaceState(null, '', '/#intro');
     renderApp();
     fireEvent.click(screen.getByRole('button', { name: '打开示例' }));
+    await waitForCanvas();
     frame();
     frame();
     expect(canvas()).toBeTruthy();
@@ -297,15 +304,15 @@ describe('web navigation', () => {
     expect(findProject(mine.id)?.cardCount).toBe(0);
   });
 
-  it('goes to the project list with a message when the address names no project', () => {
+  it('goes to the project list with a message when the address names no project', async () => {
     localStorage.setItem(DESKTOP_INTRO_KEY, 'seen');
     history.replaceState(null, '', '/#/studio/missing');
     renderApp();
-    expect(lobby()).toBeTruthy();
+    expect(await waitForLobby()).toBeTruthy();
     expect(screen.getByRole('status').textContent).toContain('没有找到这个项目');
   });
 
-  it('keeps the in-page key, unfinished prompt, camera and undo history after visiting the list', () => {
+  it('keeps the in-page key, unfinished prompt, camera and undo history after visiting the list', async () => {
     localStorage.setItem(DESKTOP_INTRO_KEY, 'seen');
     const project = createProject('森林');
     localStorage.setItem(
@@ -316,7 +323,9 @@ describe('web navigation', () => {
       }),
     );
     renderApp();
+    await waitForLobby();
     fireEvent.click(screen.getByRole('button', { name: '打开项目：森林' }));
+    await waitForCanvas();
     frame();
     frame();
     fireEvent.change(screen.getByRole('textbox', { name: '让想法，先有一个画面。' }), {
@@ -329,8 +338,12 @@ describe('web navigation', () => {
       target: { value: '150' },
     });
     fireEvent.click(screen.getByRole('button', { name: '应用' }));
-    frame();
-    expect(screen.getByRole('button', { name: '缩放比例选项' }).textContent).toBe('150%');
+    // React Flow may have completed onInit while the editor was loading. In that case
+    // the camera animates across multiple frames instead of moving synchronously.
+    await waitFor(() => {
+      frame();
+      expect(screen.getByRole('button', { name: '缩放比例选项' }).textContent).toBe('150%');
+    });
     fireEvent.click(screen.getByRole('button', { name: 'API 设置' }));
     fireEvent.change(screen.getByLabelText('API Key'), {
       target: { value: 'fixture-in-memory-only' },
@@ -341,7 +354,9 @@ describe('web navigation', () => {
     expect((document.querySelector('#studio-root') as HTMLElement).hidden).toBe(true);
     expect(findProject(project.id)).toMatchObject({ shotCount: 1, durationSeconds: 4 });
     fireEvent.keyDown(document, { key: 'z', code: 'KeyZ', ctrlKey: true });
+    await waitForLobby();
     fireEvent.click(screen.getByRole('button', { name: '打开项目：森林' }));
+    await waitForCanvas();
     frame();
     frame();
     expect(screen.getByText('1 个镜头 · 00:04')).toBeTruthy();
@@ -364,7 +379,7 @@ describe('web navigation', () => {
     ).not.toContain('fixture-in-memory-only');
   });
 
-  it('keeps each project separate: contents, prompt and undo history', () => {
+  it('keeps each project separate: contents, prompt and undo history', async () => {
     localStorage.setItem(DESKTOP_INTRO_KEY, 'seen');
     const a = createProject('甲');
     const b = createProject('乙');
@@ -376,7 +391,9 @@ describe('web navigation', () => {
       }),
     );
     renderApp();
+    await waitForLobby();
     fireEvent.click(screen.getByRole('button', { name: '打开项目：甲' }));
+    await waitForCanvas();
     frame();
     frame();
     fireEvent.change(screen.getByRole('textbox', { name: '让想法，先有一个画面。' }), {
@@ -385,7 +402,9 @@ describe('web navigation', () => {
     fireEvent.click(screen.getByRole('button', { name: '选择素材：穿过森林' }));
     fireEvent.click(screen.getByRole('button', { name: '加入成片' }));
     fireEvent.click(screen.getByRole('button', { name: '返回项目列表' }));
+    await waitForLobby();
     fireEvent.click(screen.getByRole('button', { name: '打开项目：乙' }));
+    await waitForCanvas();
     frame();
     frame();
     expect(screen.getAllByRole('main', { name: '无限创作画布' })).toHaveLength(1);
