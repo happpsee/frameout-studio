@@ -92,6 +92,19 @@ function checkStorage(app: Env, api: Env) {
     throw new Error('FRAMEOUT_S3_PATH_STYLE 只能填 0 或 1');
 }
 
+function checkDelivery(api: Env) {
+  if (!['', '0', '1'].includes(api.FRAMEOUT_DISABLE_TEAM_DELIVERY ?? ''))
+    throw new Error('FRAMEOUT_DISABLE_TEAM_DELIVERY 只能留空或填 0、1');
+  for (const [key, maximum] of [
+    ['FRAMEOUT_TEAM_CLIP_MAX_MIB', 100],
+    ['FRAMEOUT_TEAM_CLIP_MAX_SECONDS', 900],
+  ] as const) {
+    const value = api[key]?.trim();
+    if (value && (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > maximum))
+      throw new Error(`${key} 必须是 1 到 ${maximum} 的整数或留空`);
+  }
+}
+
 export function checkIntegrations(app: Env = {}, api: Env = {}) {
   const minutes = api.FRAMEOUT_SESSION_MINUTES?.trim();
   if (minutes && (!/^\d+$/.test(minutes) || Number(minutes) < 1 || Number(minutes) > 43_200))
@@ -113,6 +126,7 @@ export function checkIntegrations(app: Env = {}, api: Env = {}) {
   if (tokens && (!/^\d+$/.test(tokens) || Number(tokens) < 1 || Number(tokens) > 20))
     throw new Error('FRAMEOUT_PAT_MAX_PER_USER 必须是 1 到 20 的整数或留空');
   checkIdentity(api);
+  checkDelivery(api);
   checkInvites(api);
   checkStorage(app, api);
   readApiLimits(app.FRAMEOUT_API_LIMITS);

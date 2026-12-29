@@ -54,6 +54,8 @@ it('streams a team delivery and the private clip through desktop and cloud', asy
       internal: headers.get('x-internal-token'),
       data,
     });
+    if (url.endsWith('/delivery-policy'))
+      return Response.json({ enabled: true, max_bytes: 1048576, max_duration_ms: 5000 });
     return url.endsWith('/video')
       ? new Response('video bytes', { headers: { 'content-type': 'video/webm' } })
       : Response.json({ ok: true }, { status: 201 });
@@ -62,6 +64,15 @@ it('streams a team delivery and the private clip through desktop and cloud', asy
   const cloudUrl = await serve(createApp(createSettings({ accountApi }), { fetch: backend }));
   const desktop = (await serve(createApp(createSettings({ cloudUrl })))) + '/api/account';
   const headers = { authorization: 'Bearer test' };
+  const policy = team + '/delivery-policy';
+  const settings = await fetch(desktop + policy, { headers });
+  expect(settings.status).toBe(200);
+  expect(await settings.json()).toEqual({
+    enabled: true,
+    max_bytes: 1048576,
+    max_duration_ms: 5000,
+  });
+  expect(settings.headers.get('cache-control')).toContain('no-store');
   const form = new FormData();
   form.append('video', new Blob(['video bytes'], { type: 'video/webm' }), 'clip.webm');
   expect((await fetch(desktop + delivery, { method: 'POST', body: form, headers })).status).toBe(
@@ -72,6 +83,7 @@ it('streams a team delivery and the private clip through desktop and cloud', asy
   expect(await video.text()).toBe('video bytes');
   expect(video.headers.get('cache-control')).toContain('no-store');
   expect(messages).toEqual([
+    { url: accountApi.url + policy, auth: 'Bearer test', internal: 'internal', data: '' },
     {
       url: accountApi.url + delivery,
       auth: 'Bearer test',

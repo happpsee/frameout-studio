@@ -1,5 +1,6 @@
 """分集的团队接口。授权在每次交付、取片、留言时检查，成片页不读项目文件。"""
 
+import os
 import secrets
 import shutil
 from collections.abc import Callable
@@ -8,17 +9,36 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Form, UploadFile
 from fastapi.responses import FileResponse, Response, StreamingResponse
+from pydantic import BaseModel
 
+from .limits import optional_limit
 from .store import StoreError, User
 from .team_episodes import Assign, Cut, EpisodeIn, EpisodeOut, Episodes, Review, Take
+from .team_series import require_member
 from .video_store import VideoStore
 
-MAX_CLIP = 100 * 1024 * 1024
+MIB = 1024 * 1024
+MAX_SECONDS = 900
 
 
-def video_kind(file: UploadFile) -> str:
-    if not file.size or file.size > MAX_CLIP:
-        raise StoreError(413, "CLIP_SIZE", "请交付 100 MB 内的视频")
+class DeliveryPolicy(BaseModel):
+    enabled: bool
+    max_bytes: int
+    max_duration_ms: int
+
+
+def delivery_policy() -> DeliveryPolicy:
+    flag = os.getenv("FRAMEOUT_DISABLE_TEAM_DELIVERY", "")
+    if flag not in {"", "0", "1"}:
+        raise ValueError("FRAMEOUT_DISABLE_TEAM_DELIVERY 只能留空或填 0、1")
+    size = optional_limit("FRAMEOUT_TEAM_CLIP_MAX_MIB", 100) or 100
+    seconds = optional_limit("FRAMEOUT_TEAM_CLIP_MAX_SECONDS", MAX_SECONDS) or MAX_SECONDS
+    return DeliveryPolicy(enabled=flag != "1", max_bytes=size * MIB, max_duration_ms=seconds * 1000)
+
+
+def video_kind(file: UploadFile, policy: DeliveryPolicy) -> str:
+    if not file.size or file.size > policy.max_bytes:
+        raise StoreError(413, "CLIP_SIZE", f"请交付 {policy.max_bytes // MIB} MiB 内的视频")
     head = file.file.read(64)
     file.file.seek(0)
     if head.startswith(b"\x1a\x45\xdf\xa3") and b"webm" in head:
@@ -38,6 +58,13 @@ def episode_routes(episodes: Episodes, media: Path, signed_in: Callable[..., Any
     Me = Annotated[tuple[User, str], Depends(signed_in)]
     videos = VideoStore("teams/")
     root = media / "episodes"
+    policy = delivery_policy()
+
+    @router.get("/delivery-policy")
+    def settings(team_id: str, me: Me) -> DeliveryPolicy:
+        with episodes.session() as db:
+            require_member(db, team_id, me[0].id)
+        return policy
 
     @router.get("/episodes")
     def listing(team_id: str, me: Me) -> list[EpisodeOut]:
@@ -75,16 +102,22 @@ def episode_routes(episodes: Episodes, media: Path, signed_in: Callable[..., Any
         video: UploadFile,
         number: Annotated[int, Form(ge=1, le=9999)],
         revision: Annotated[int, Form(ge=1)],
-        duration_ms: Annotated[int, Form(ge=1, le=900000)],
+        duration_ms: Annotated[int, Form(ge=1)],
     ) -> Cut:
         user = me[0].id
         episodes.deliver(team_id, user, episode, number, revision)
+        if not policy.enabled:
+            raise StoreError(403, "DELIVERY_DISABLED", "当前站点已暂停团队镜头交付")
+        if duration_ms > policy.max_duration_ms:
+            raise StoreError(
+                422, "CLIP_DURATION", f"请交付 {policy.max_duration_ms // 1000} 秒内的视频"
+            )
         take = Take(
             id=secrets.token_hex(16),
             episode_id=episode,
             number=number,
             author_id=user,
-            kind=video_kind(video),
+            kind=video_kind(video, policy),
             duration_ms=duration_ms,
         )
         key = f"{team_id}/{take.id}"
