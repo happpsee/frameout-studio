@@ -2,9 +2,7 @@ import { renderRequests } from './render/openapi.ts';
 
 // The engine API's description, served at /api/v1/openapi.json for other systems to generate
 // clients from. Keep it in step with public-api.ts.
-const json = (schema: unknown) => ({ content: { 'application/json': { schema } } });
-const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
-const error = { description: '出错', ...json(ref('Error')) };
+import { error, json, ref, submitted, usage, unavailable } from './openapi-responses.ts';
 const CALLBACK = {
   type: 'string',
   format: 'uri',
@@ -31,16 +29,17 @@ export const OPENAPI = {
       post: {
         summary: '生成图片',
         requestBody: { required: true, ...json(ref('ImageRequest')) },
-        responses: { 202: { description: '已排队', ...json(ref('Task')) }, 400: error, 401: error },
+        responses: submitted,
       },
     },
     '/videos': {
       post: {
         summary: '生成视频',
         requestBody: { required: true, ...json(ref('VideoRequest')) },
-        responses: { 202: { description: '已排队', ...json(ref('Task')) }, 400: error, 401: error },
+        responses: submitted,
       },
     },
+    '/usage': { get: { summary: '查询自己的生成用量和限额', responses: usage } },
     '/tasks': {
       get: {
         summary: '自己的任务',
@@ -62,8 +61,13 @@ export const OPENAPI = {
         responses: { 200: { description: '任务', ...json(ref('Task')) }, 404: error },
       },
       delete: {
-        summary: '用完了，删掉任务和结果文件',
-        responses: { 204: { description: '已删除' }, 404: error, 409: error },
+        summary: '删除任务和结果文件，保留当天生成次数',
+        responses: {
+          204: { description: '已删除' },
+          404: error,
+          409: error,
+          503: unavailable,
+        },
       },
     },
     '/tasks/{id}/cancel': {
