@@ -1,0 +1,24 @@
+.fo-cut .fo-cut-media-error {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  text-align: center;
+  gap: 14px;
+  min-height: 160px;
+  padding: 20px;
+  border-radius: var(--fo-radius-m);
+  background: var(--fo-field);
+}
+.fo-cut p[role='alert'] {
+  color: var(--fo-danger);
+}
+.fo-cut-position {
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+.fo-cut-readonly {
+  color: var(--fo-warn);
+}
+.fo-cut-review .fo-cut-notes li > span {
+  min-width: 0;
+}

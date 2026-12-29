@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { msg } from '../../i18n';
 import { accountCall } from '../../shell/settings/account';
 import { nameOf, statusName, teamPath, type Cut, type Episode, type Run } from './episodes';
@@ -6,7 +6,7 @@ import { EpisodeForm, Assignment } from './EpisodeForms';
 import type { Series } from './SeriesAccess';
 import type { Notice } from './TeamInbox';
 import EpisodeDelivery from './EpisodeDelivery';
-import EpisodeReview from './EpisodeReview';
+import EpisodeReview, { type ReviewDraft } from './EpisodeReview';
 import type { TeamDetail } from './teams';
 import './episodes.css';
 
@@ -18,12 +18,30 @@ function useEpisode(team: TeamDetail, target?: Notice) {
   const root = teamPath(team);
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [cut, setCut] = useState<Cut>();
-  const [focus, setFocus] = useState<number | undefined>(target?.number ?? undefined);
+  const [focus, choose] = useState<number | undefined>(target?.number ?? undefined);
+  const [notice, setNotice] = useState(target);
+  const setFocus = (number?: number) => {
+    choose(number);
+    setNotice(undefined);
+  };
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [form, setForm] = useState<'new' | 'edit'>();
   const [playing, setPlaying] = useState(false);
-  const [refresh, reload] = useState<{ id?: string }>({ id: target?.episode_id ?? undefined });
+  const requested = useRef<string | null | undefined>(
+    target ? (target.number === null ? null : target.episode_id) : undefined,
+  );
+  const [refresh, setRefresh] = useState(0);
+  function reload(id?: string) {
+    setPlaying(false);
+    setForm(undefined);
+    if (id) {
+      setFocus();
+      setCut(undefined);
+    }
+    requested.current = id ?? cut?.id ?? requested.current;
+    setRefresh(value => value + 1);
+  }
 
   useEffect(() => {
     let active = true;
@@ -33,20 +51,26 @@ function useEpisode(team: TeamDetail, target?: Notice) {
       try {
         const items = await accountCall<Episode[]>(root);
         if (!active) return;
-        if (refresh.id && !items.some(item => item.id === refresh.id))
-          throw new Error(
+        if (!Array.isArray(items)) throw new Error();
+        setEpisodes(items);
+        const id = requested.current ?? items[0]?.id;
+        if (requested.current === null || (id && !items.some(item => item.id === id))) {
+          setCut(undefined);
+          setError(
             msg('分集已移除，或你已无权查看。', 'This episode is no longer available to you.'),
           );
-        const id = refresh.id ?? items[0]?.id;
+          return;
+        }
+        requested.current = id;
         const current = id ? await accountCall<Cut>(root + '/' + id) : undefined;
         if (!active) return;
-        setEpisodes(items);
+        if (id && (current?.id !== id || !Array.isArray(current.shots))) throw new Error();
         setCut(current);
-      } catch (e) {
+        choose(previous => previous ?? current?.shots[0]?.number);
+      } catch {
         if (active) {
           setCut(undefined);
-          setEpisodes([]);
-          setError(reason(e));
+          setError(msg('无法加载分集，请重试。', 'Could not load the episode. Try again.'));
         }
       } finally {
         if (active) setBusy(false);
@@ -73,7 +97,9 @@ function useEpisode(team: TeamDetail, target?: Notice) {
         },
       ]);
       setCut(updated);
-      if (number !== undefined || cut?.id !== updated.id) setFocus(number);
+      if (number !== undefined || cut?.id !== updated.id)
+        setFocus(number ?? updated.shots[0]?.number);
+      requested.current = updated.id;
       setForm(undefined);
       setPlaying(false);
       return true;
@@ -86,6 +112,7 @@ function useEpisode(team: TeamDetail, target?: Notice) {
   };
   return {
     root,
+    notice,
     episodes,
     cut,
     focus,
@@ -109,9 +136,11 @@ export default function TeamEpisodes({
   const view = useEpisode(team, target);
   const { root, cut, focus, setFocus, playing, setPlaying, form, setForm, busy, error, run } = view;
   const path = root + '/' + cut?.id;
-  const shot = cut?.shots.find(item => item.number === focus) ?? cut?.shots[0];
+  const [drafts] = useState(() => new Map<string, ReviewDraft>());
+  const shot = cut?.shots.find(item => item.number === focus);
   const clips = cut?.shots.filter(item => item.takes.length) ?? [];
 
+  const missingVersion = view.notice && !shot?.takes.some(t => t.version === view.notice?.version);
   const next = clips.find(item => item.number > (shot?.number ?? 0));
   return (
     <fieldset className="fo-cut" disabled={busy} aria-label={msg('分集成片', 'Episode cuts')}>
@@ -127,7 +156,16 @@ export default function TeamEpisodes({
         />
       )}
       {busy && <span role="status">{msg('处理中…', 'Working…')}</span>}
-      {error && <span role="alert">{error}</span>}
+      {error && (
+        <div className="fo-cut-row">
+          <span role="alert">{error}</span>
+          {!cut && (
+            <button type="button" onClick={() => view.reload()}>
+              {msg('重试', 'Retry')}
+            </button>
+          )}
+        </div>
+      )}
       {!busy && !error && !cut && !form && (
         <p>
           {msg(
@@ -147,15 +185,25 @@ export default function TeamEpisodes({
               run={run}
             />
           )}
-          {!shot && <p>{msg('本集还没分配镜头。', 'No shots assigned yet.')}</p>}
-          {shot && (
+          {!shot && focus === undefined && (
+            <p>{msg('本集还没分配镜头。', 'No shots assigned yet.')}</p>
+          )}
+          {!shot && focus !== undefined && (
+            <p role="alert">
+              {msg(
+                '镜头 ' + focus + ' 已不存在。请刷新或选择其他镜头。',
+                'Shot ' + focus + ' is unavailable. Refresh or select another shot.',
+              )}
+            </p>
+          )}
+          {cut.shots.length > 0 && (
             <div className="fo-cut-layout">
               <div className="fo-cut-list" aria-label={msg('镜头分工', 'Assignments')}>
                 {cut.shots.map(item => (
                   <button
                     type="button"
                     key={item.number}
-                    aria-pressed={shot.number === item.number}
+                    aria-pressed={shot?.number === item.number}
                     onClick={() => {
                       setPlaying(false);
                       setFocus(item.number);
@@ -172,53 +220,51 @@ export default function TeamEpisodes({
                   </button>
                 ))}
               </div>
-              <div
-                key={cut.id + '-' + shot.number + '-' + shot.takes.length}
-                className="fo-cut-detail"
-              >
-                <h2>
-                  {msg('镜头 ' + shot.number, 'Shot ' + shot.number)} ·{' '}
-                  {nameOf(team, shot.assignee_id)}{' '}
-                  <b data-state={shot.status}>{statusName(shot.status)}</b>
-                </h2>
-                {shot.takes.length > 0 && (
-                  <EpisodeReview
-                    team={team}
-                    shot={shot}
-                    path={path}
-                    canDirect={cut.can_direct}
-                    canComment={cut.can_comment}
-                    viewers={cut.viewers}
-                    target={
-                      target && target.episode_id === cut.id && target.number === shot.number
-                        ? target
-                        : undefined
-                    }
-                    run={run}
-                    playing={playing}
-                    next={() => (next ? setFocus(next.number) : setPlaying(false))}
-                  />
-                )}
-                {shot.assignee_id === cut.me &&
-                cut.deliverers.includes(cut.me) &&
-                ['assigned', 'redo'].includes(shot.status) ? (
-                  <EpisodeDelivery path={path} shot={shot} run={run} />
-                ) : (
-                  !shot.takes.length && (
-                    <p>
-                      {shot.assignee_id === null
-                        ? msg(
-                            '请由剪辑或团队创建者重新分配负责人。',
-                            'An editor or the team owner can assign this shot again.',
-                          )
-                        : msg(
-                            '等待负责人从自己的画布交付视频。',
-                            'Waiting for a video from the assignee.',
-                          )}
-                    </p>
-                  )
-                )}
-              </div>
+              {shot && (
+                <div key={cut.id + '-' + shot.number} className="fo-cut-detail">
+                  <h2>
+                    {msg('镜头 ' + shot.number, 'Shot ' + shot.number)} ·{' '}
+                    {nameOf(team, shot.assignee_id)}{' '}
+                    <b data-state={shot.status}>{statusName(shot.status)}</b>
+                  </h2>
+                  {(shot.takes.length > 0 || view.notice) && (
+                    <EpisodeReview
+                      key={view.notice?.id ?? 'direct'}
+                      team={team}
+                      shot={shot}
+                      path={path}
+                      canDirect={cut.can_direct}
+                      canComment={cut.can_comment}
+                      viewers={cut.viewers}
+                      drafts={drafts}
+                      target={view.notice}
+                      run={run}
+                      playing={playing}
+                      next={() => (next ? setFocus(next.number) : setPlaying(false))}
+                    />
+                  )}
+                  {!missingVersion &&
+                    (shot.assignee_id === cut.me &&
+                    cut.deliverers.includes(cut.me) &&
+                    ['assigned', 'redo'].includes(shot.status) ? (
+                      <EpisodeDelivery key={shot.takes.length} path={path} shot={shot} run={run} />
+                    ) : (
+                      !shot.takes.length && (
+                        <p>
+                          {shot.assignee_id === null
+                            ? msg(
+                                '请由剪辑或团队创建者重新分配负责人。',
+                                'An editor or the team owner can assign this shot again.',
+                              )
+                            : msg(
+                                '等待负责人从自己的画布交付视频。',
+                                'Waiting for a video from the assignee.',
+                              )}
+                        </p>
+                      )
+                    ))}
+                </div>
+              )}
             </div>
           )}
         </>
@@ -232,7 +278,7 @@ function EpisodeHeader({
   view,
   series,
 }: Props & { view: ReturnType<typeof useEpisode>; series: Series[] }) {
-  const { root, episodes, cut, run, playing, setPlaying, setFocus, reload, setForm } = view;
+  const { episodes, cut, playing, setPlaying, setFocus, reload, setForm } = view;
   const clips = cut?.shots.filter(item => item.takes.length) ?? [];
   const approved = cut?.shots.filter(item => item.status === 'approved').length ?? 0;
   return (
@@ -241,8 +287,13 @@ function EpisodeHeader({
         <select
           aria-label={msg('分集成片', 'Episode cut')}
           value={cut?.id ?? ''}
-          onChange={e => void run(accountCall<Cut>(root + '/' + e.target.value))}
+          onChange={e => reload(e.target.value)}
         >
+          {!cut && (
+            <option value="" disabled>
+              {msg('选择分集', 'Choose episode')}
+            </option>
+          )}
           {episodes.map(ep => (
             <option key={ep.id} value={ep.id}>
               {ep.series_id && (series.find(item => item.id === ep.series_id)?.title ?? '') + ' · '}
@@ -271,13 +322,7 @@ function EpisodeHeader({
           {playing ? msg('停止连播', 'Stop autoplay') : msg('连播成片', 'Play cut')}
         </button>
       )}
-      <button
-        type="button"
-        onClick={() => {
-          setPlaying(false);
-          reload({ id: cut?.id });
-        }}
-      >
+      <button type="button" onClick={() => reload()}>
         {msg('刷新', 'Refresh')}
       </button>
       {team.owner && cut && (
