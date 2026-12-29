@@ -88,6 +88,38 @@ async function provider(user: ReturnType<typeof userEvent.setup>, label: string)
 }
 
 describe('API settings provider profiles and cancellation', () => {
+  it('shows ImagineArt models, uses its own key and never tests a paid generation', async () => {
+    const user = userEvent.setup();
+    const onConfig = vi.fn();
+    render(<Harness onConfig={onConfig} />);
+    await provider(user, 'ImagineArt');
+    expect(keyInput().value).toBe('');
+    expect(screen.getByLabelText<HTMLInputElement>('Base URL').value).toBe(
+      'https://api.imagine.art/v1',
+    );
+    expect(screen.getByRole<HTMLAnchorElement>('link', { name: /ImagineArt/ }).href).toBe(
+      'https://platform.imagine.art/keys',
+    );
+    await user.type(keyInput(), 'imagineart-memory-secret');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: '测试连接' }).disabled).toBe(true);
+    expect(screen.queryByRole('combobox', { name: '视频模型' })).toBeNull();
+    await user.click(screen.getByRole('combobox', { name: '图片模型' }));
+    expect(screen.getByRole('option', { name: /ImagineArt 2.0.*3 张参考图/ })).toBeTruthy();
+    await user.click(screen.getByRole('option', { name: /Z-Image Turbo/ }));
+    await user.click(screen.getByRole('button', { name: /保存配置/ }));
+    expect(onConfig).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        provider: 'imagineart',
+        imageModel: 'z-image-turbo',
+        imageSize: '16:9',
+        key: 'imagineart-memory-secret',
+      }),
+    );
+    expect(localStorage.getItem(PREFERENCES_KEY)).not.toContain('imagineart-memory-secret');
+    expect(initialConfig()).toMatchObject({ provider: 'imagineart', key: '' });
+    expect(mocked.connect).not.toHaveBeenCalled();
+  });
+
   it('retains provider keys during this mount while saved/refreshed profiles contain no keys', async () => {
     const user = userEvent.setup();
     const onConfig = vi.fn();
@@ -159,13 +191,14 @@ describe('API settings provider profiles and cancellation', () => {
       openProviderConsole: vi.fn(async () => {}),
       secrets: {
         available: async () => true,
-        read: async () => ({ ark: 'ark-remembered' }),
+        read: async () => ({ ark: 'ark-remembered', imagineart: 'imagineart-remembered' }),
         write,
       },
     };
     try {
       await loadRememberedKeys();
       expect(startingProfile('ark').key).toBe('ark-remembered');
+      expect(startingProfile('imagineart').key).toBe('imagineart-remembered');
       const user = userEvent.setup();
       const onConfig = vi.fn();
       render(<Harness initial={{ ...defaults('openai'), key: '' }} onConfig={onConfig} />);

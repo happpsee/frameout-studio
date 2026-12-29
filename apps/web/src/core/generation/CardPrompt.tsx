@@ -117,7 +117,12 @@ export default function CardPrompt(props: Props) {
   const primary = plan.actions[0];
   // The hint and the price are for "生成图片": the card's video uses it as a first frame.
   const base = props.references.cards.length;
-  const room = pictureRoom({ provider: props.config.provider, video: false, base });
+  const room = pictureRoom({
+    provider: props.config.provider,
+    imageModel: props.config.imageModel,
+    video: false,
+    base,
+  });
   const cast = useCastPlan(text, props.world, room);
   const optimizer = useCardOptimizer(props, text, names, setText);
   const price = (action: PromptAction) =>

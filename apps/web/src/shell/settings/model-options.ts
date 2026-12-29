@@ -1,7 +1,13 @@
 import { msg } from '../../i18n';
 // Choices shown in the model dropdowns and the generation parameter pickers.
 // Model IDs here must match ones the adapters in packages/shared/src/ai-client.ts already handle.
-import { currentCatalog, customVideo, FLUX_IMAGE, PROVIDERS } from '@frameout/shared';
+import {
+  currentCatalog,
+  customVideo,
+  FLUX_IMAGE,
+  IMAGINEART_IMAGE,
+  PROVIDERS,
+} from '@frameout/shared';
 import type { AIConfig, Provider } from '../../types';
 
 export type ModelKind = 'image' | 'video';
@@ -13,6 +19,7 @@ const PROVIDER_NAMES = {
   dashscope: 'Alibaba Cloud Model Studio',
   deepseek: 'DeepSeek',
   fal: 'fal · FLUX',
+  imagineart: 'ImagineArt',
   kling: 'Kling',
   minimax: 'MiniMax Hailuo',
   vidu: 'Vidu',
@@ -79,6 +86,17 @@ const knownModels = (): Readonly<Record<Provider, Record<ModelKind, readonly Kno
   deepseek: { image: [], video: [] },
   fal: {
     image: [{ id: FLUX_IMAGE.model, name: 'FLUX.1 Schnell', note: msg('文生图', 'Text to image') }],
+    video: [],
+  },
+  imagineart: {
+    image: Object.entries(IMAGINEART_IMAGE.models).map(([id, name]) => ({
+      id,
+      name,
+      note:
+        id === IMAGINEART_IMAGE.defaultModel
+          ? msg('文生图或最多 3 张参考图', 'Text or up to 3 references')
+          : msg('文生图', 'Text to image'),
+    })),
     video: [],
   },
   // The operator's video service names its own model in its manifest.

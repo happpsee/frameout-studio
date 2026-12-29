@@ -1,4 +1,5 @@
 export { isAppLocale, LOCALE_KEY, systemLocale, type AppLocale } from './locale.ts';
+export { UNKNOWN_MESSAGE } from './ai-error.ts';
 export { AIError, createClient, PROVIDERS, validateBaseUrl } from './ai-client.ts';
 export type { ImageResult, VideoResult, VideoStatus } from './ai-client.ts';
 export type { AIConfig } from './ai-config.ts';
@@ -63,6 +64,6 @@ export {
   type Catalog,
 } from './manifest/catalog.ts';
 export { isSigningKey, KLING_JWT_SCHEME, manifestAuthorization } from './manifest/auth.ts';
-export { FLUX_IMAGE } from './manifest/image.ts';
+export { FLUX_IMAGE, IMAGINEART_IMAGE, imagineArtRoute } from './manifest/image.ts';
 export { ManifestError, parseVideoManifest } from './manifest/custom.ts';
 export { WAN_ASYNC_HEADER, WAN_SUBMIT_PATH } from './wan-video.ts';

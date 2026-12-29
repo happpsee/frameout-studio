@@ -96,8 +96,9 @@ export default function Composer({
       ? 'wan2.6-t2v'
       : config.videoModel;
   // What generate() sends: the project's references go with images only, where they are taken.
-  const base = !video && supportsReferences(config.provider) ? references.length : 0;
-  const room = pictureRoom({ provider: config.provider, video, base });
+  const { provider, imageModel } = config;
+  const base = !video && supportsReferences(provider) ? references.length : 0;
+  const room = pictureRoom({ provider, imageModel, video, base });
   const cast = useCastPlan(generation.prompt, world, room);
   const picked = base + (cast?.plan.picked.length ?? 0);
   // A video from here starts from words alone, with no first frame.
@@ -199,7 +200,7 @@ export default function Composer({
                   `预计约 ${formatYuan(price)}，以控制台账单为准`,
                   `Estimated ${formatYuan(price)}. Check the provider for the final charge.`,
                 )
-              : config.provider === 'manifest' || config.provider === 'fal'
+              : ['manifest', 'fal', 'imagineart'].includes(config.provider)
                 ? msg('价格以服务商为准', 'Check the provider for pricing')
                 : undefined
           }
