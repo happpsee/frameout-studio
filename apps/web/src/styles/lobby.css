@@ -82,7 +82,7 @@
   min-width: 0;
   margin: 0 auto;
 }
-.fo-lobby .fo-lobby-search svg {
+.fo-lobby .fo-lobby-search > svg {
   position: absolute;
   left: 10px;
   top: 50%;
@@ -115,7 +115,7 @@
 .fo-lobby .fo-lobby-search input::-webkit-search-cancel-button {
   cursor: pointer;
 }
-.fo-lobby .fo-lobby-search kbd {
+.fo-lobby .fo-lobby-search > kbd {
   position: absolute;
   right: 8px;
   top: 50%;
@@ -611,6 +611,39 @@ html[data-desktop-platform='darwin'] .fo-lobby-header :is(button, input) {
   -webkit-app-region: no-drag;
 }
 
+/* Give search a row of its own before the controls squeeze out the query. */
+@media (max-width: 1120px) {
+  .fo-lobby .fo-lobby-header {
+    flex-wrap: wrap;
+    row-gap: 10px;
+    height: auto;
+    padding-block: 10px 12px;
+  }
+  .fo-lobby .fo-lobby-actions {
+    margin-left: auto;
+  }
+  .fo-lobby .fo-lobby-search {
+    order: 3;
+    flex: 1 0 100%;
+  }
+}
+@media (max-width: 960px) {
+  .fo-lobby .fo-lobby-toolbar {
+    flex-wrap: wrap;
+    padding-top: 24px;
+  }
+  .fo-lobby .fo-lobby-filters {
+    order: 3;
+    flex: 1 0 100%;
+  }
+  .fo-lobby .fo-lobby-toolbar h1 {
+    min-width: 0;
+    flex: 1;
+  }
+  .fo-lobby .fo-lobby-sort {
+    display: none;
+  }
+}
 @media (max-width: 820px) {
   .fo-lobby {
     --fo-lobby-gutter: 20px;
@@ -629,33 +662,14 @@ html[data-desktop-platform='darwin'] .fo-lobby-header :is(button, input) {
   .fo-lobby {
     --fo-lobby-gutter: 16px;
   }
-  /* Two rows that scroll away. */
+  /* Scroll away, but keep search results above the project covers. */
   .fo-lobby .fo-lobby-header {
-    position: static;
-    flex-wrap: wrap;
-    row-gap: 10px;
-    height: auto;
-    padding-top: 10px;
-    padding-bottom: 12px;
-  }
-  .fo-lobby .fo-lobby-toolbar {
-    padding-top: 24px;
+    position: relative;
   }
   .fo-lobby .fo-lobby-actions {
-    margin-left: auto;
     gap: 4px;
   }
-  .fo-lobby .fo-lobby-search {
-    order: 3;
-    flex: 1 0 100%;
-  }
-  .fo-lobby .fo-lobby-search kbd {
-    display: none;
-  }
-  .fo-lobby .fo-lobby-toolbar h1 {
-    display: none;
-  }
-  .fo-lobby .fo-lobby-sort {
+  .fo-lobby .fo-lobby-search > kbd {
     display: none;
   }
   .fo-lobby .fo-lobby-grid {
@@ -752,6 +766,7 @@ html[data-desktop-platform='darwin'] .fo-lobby-header :is(button, input) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  max-width: min(270px, 100% + 6px);
   padding: 2px 6px;
   margin-left: -6px;
   font: inherit;
@@ -762,7 +777,12 @@ html[data-desktop-platform='darwin'] .fo-lobby-header :is(button, input) {
 .fo-lobby .fo-lobby-owner-switch:hover {
   background: var(--fo-hover);
 }
-.fo-lobby .fo-lobby-owner-switch > span {
+.fo-lobby .fo-lobby-owner-switch > span:first-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.fo-lobby .fo-lobby-owner-switch > span:last-child {
   font-size: var(--fo-t-xs);
   color: var(--fo-text-faint);
 }

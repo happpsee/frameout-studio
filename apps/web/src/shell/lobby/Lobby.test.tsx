@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ProjectSummary } from '../../core/project/projects';
 
@@ -130,6 +130,85 @@ describe('project lobby', () => {
     expect(onOpenProject).toHaveBeenLastCalledWith('new-1');
     await user.click(screen.getByRole('button', { name: '产品介绍' }));
     expect(onShowIntro).toHaveBeenCalled();
+  });
+
+  it('quick-opens only matches in the current filter by team and title, even with a Chinese IME', async () => {
+    const team = { id: 'ink', name: '水墨组' };
+    store.projects = [
+      project({ id: 'one', title: '山海 ＥＰ01', team, shotCount: 3 }),
+      project({ id: 'two', title: '山海 EP02', team, shotCount: 2 }),
+      project({ id: 'other', title: '山海 EP03', team, cardCount: 2 }),
+      project({ id: 'personal', title: '山海 EP01', shotCount: 6 }),
+    ];
+    store.deleted = [project({ id: 'deleted', title: '山海 EP00', team, shotCount: 2 })];
+    const user = userEvent.setup();
+    const { onOpenProject } = renderLobby();
+    await user.click(screen.getByRole('button', { name: /有成片/ }));
+    const input = screen.getByRole('combobox', { name: '搜索项目' });
+    await user.type(input, 'ep  水墨');
+    expect(cards()).toEqual(['新建项目', '山海 ＥＰ01', '山海 EP02']);
+    expect(screen.getByRole('button', { name: /只有素材/ }).textContent).toContain('1');
+    const list = screen.getByRole('listbox');
+    expect(input.getAttribute('aria-controls')).toBe(list.id);
+    const options = within(list).getAllByRole('option');
+    expect(options).toHaveLength(2);
+    expect(input.getAttribute('aria-activedescendant')).toBe(options[0].id);
+    fireEvent.keyDown(input, { key: 'ArrowDown', isComposing: true });
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    expect(onOpenProject).not.toHaveBeenCalled();
+    await user.keyboard('{ArrowDown}');
+    expect(input.getAttribute('aria-activedescendant')).toBe(options[1].id);
+    expect(document.activeElement).toBe(input);
+    await user.keyboard('{Enter}');
+    expect(onOpenProject).toHaveBeenCalledExactlyOnceWith('two');
+  });
+
+  it('keeps the grid filter on blur and clears a search on Escape without opening an empty result', async () => {
+    store.projects = [project({ id: 'one', title: '春' }), project({ id: 'two', title: '秋' })];
+    const user = userEvent.setup();
+    const { onOpenProject } = renderLobby();
+    const input = screen.getByRole('combobox', { name: '搜索项目' });
+    await user.type(input, '夏{Enter}');
+    expect(screen.queryByRole('option')).toBeNull();
+    expect(onOpenProject).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    expect(input).toHaveProperty('value', '');
+    expect(input.getAttribute('aria-expanded')).toBe('false');
+    expect(cards()).toEqual(['新建项目', '春', '秋']);
+    await user.keyboard('秋{Tab}');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(cards()).toEqual(['新建项目', '秋']);
+  });
+
+  it('can open a project by pointer from another section regardless of a hidden project filter', async () => {
+    store.projects = [
+      project({ id: 'one', title: '石桥' }),
+      project({ id: 'two', title: '秋', shotCount: 2 }),
+    ];
+    const user = userEvent.setup();
+    const { onOpenProject } = renderLobby();
+    await user.click(screen.getByRole('button', { name: /有成片/ }));
+    await user.click(screen.getByRole('button', { name: '团队' }));
+    await user.type(screen.getByRole('combobox', { name: '搜索项目' }), '石桥');
+    await user.click(screen.getByRole('option', { name: /石桥/ }));
+    expect(onOpenProject).toHaveBeenCalledExactlyOnceWith('one');
+  });
+
+  it('navigates beyond the first page of recent projects and resets selection for a new query', async () => {
+    store.projects = Array.from({ length: 36 }, (_, i) => project({ id: 'ep' + i }));
+    const user = userEvent.setup();
+    const { onOpenProject } = renderLobby();
+    const input = screen.getByRole('combobox', { name: '搜索项目' });
+    await user.keyboard('{Control>}k{/Control}');
+    expect(document.activeElement).toBe(input);
+    expect(screen.getAllByRole('option').length).toBeLessThan(store.projects.length);
+    await user.keyboard('{ArrowDown>32/}{ArrowUp}');
+    const active = screen.getByRole('option', { selected: true });
+    expect(active.getAttribute('aria-setsize')).toBe('36');
+    expect(active.getAttribute('aria-posinset')).toBe('32');
+    expect(active.textContent).toContain('ep31');
+    await user.keyboard('ep9{Enter}');
+    expect(onOpenProject).toHaveBeenCalledExactlyOnceWith('ep9');
   });
 
   it('renames a project from the card menu', async () => {

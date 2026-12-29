@@ -1,0 +1,93 @@
+.fo-lobby .fo-lobby-search input:not(:placeholder-shown) {
+  padding-right: 10px;
+}
+
+.fo-project-results {
+  position: absolute;
+  z-index: 2;
+  inset: calc(100% + 8px) auto auto 50%;
+  translate: -50% 0;
+  width: min(max(100%, 380px), 100vw - 2 * var(--fo-lobby-gutter));
+  color: var(--fo-text-1);
+  background: var(--fo-menu);
+  border: 1px solid var(--fo-line-2);
+  border-radius: var(--fo-radius-m);
+  box-shadow: var(--fo-elevation-2);
+  font-size: var(--fo-t-xs);
+  -webkit-app-region: no-drag;
+}
+.fo-project-result-count,
+.fo-project-result-keys {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  color: var(--fo-text-5);
+}
+.fo-project-results ul {
+  margin: 0 0 5px;
+  padding: 0 5px;
+  list-style: none;
+  max-height: min(341px, 52dvh);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.fo-project-results ul:empty {
+  display: none;
+}
+.fo-project-results [role='option'] {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 9px 10px;
+  cursor: pointer;
+  border-radius: var(--fo-radius-s);
+  color: var(--fo-text-5);
+  line-height: 1.4;
+}
+.fo-project-results [role='option']:hover {
+  background-color: var(--fo-hover);
+}
+.fo-project-results [aria-selected='true'] {
+  background-color: var(--fo-accent-soft-2);
+  box-shadow: inset 0 0 0 1px var(--fo-line-green-strong);
+}
+.fo-project-results [aria-selected='true'] [data-icon],
+.fo-project-results [aria-selected='true'] strong {
+  color: var(--fo-accent);
+}
+.fo-project-results [role='option'] > div {
+  flex: 1;
+  min-width: 0;
+}
+.fo-project-results :is(strong, small) {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fo-project-results strong {
+  color: var(--fo-text-1);
+  font-size: var(--fo-t-sm);
+  font-weight: 500;
+}
+.fo-project-results small {
+  margin-top: 2px;
+  font-size: inherit;
+}
+.fo-project-result-keys {
+  border-top: 1px solid var(--fo-line);
+}
+.fo-project-result-keys kbd {
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--fo-line-3);
+  font: inherit;
+}
+@media (pointer: coarse) {
+  .fo-project-result-keys {
+    display: none;
+  }
+}

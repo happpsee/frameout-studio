@@ -1,16 +1,16 @@
 import LanguageSwitch from '../../ui/LanguageSwitch';
 import { msg, useLocale } from '../../i18n';
-import type { RefObject } from 'react';
-import { useHotkeys } from 'react-hotkeys-hook';
+import type { ProjectSummary } from '../../core/project/projects';
+import ProjectSearch from './ProjectSearch';
 import Icon from '../../ui/Icon';
 import ThemeToggle from '../misc/ThemeToggle';
 import RestoreProjectButton from './RestoreProjectButton';
-import { isApplePlatform } from './format';
 
 interface LobbyHeaderProps {
   query: string;
   onQueryChange: (query: string) => void;
-  searchRef: RefObject<HTMLInputElement | null>;
+  results: ProjectSummary[];
+  now: number;
   deletedCount: number;
   onOpenProject: (id: string) => void;
   onShowIntro: () => void;
@@ -21,27 +21,11 @@ interface LobbyHeaderProps {
 
 export type LobbySection = 'projects' | 'worlds' | 'teams';
 
-/** ⌘K / Ctrl+K focuses the search field from anywhere in the lobby. */
-function useSearchShortcut(searchRef: RefObject<HTMLInputElement | null>) {
-  useHotkeys(
-    'mod+k',
-    () => {
-      searchRef.current?.focus();
-      searchRef.current?.select();
-    },
-    {
-      preventDefault: true,
-      // Also from inside the search field itself, but not over an open dialog.
-      enableOnFormTags: true,
-      ignoreEventWhen: () => Boolean(document.querySelector('dialog[open]')),
-    },
-  );
-}
-
 export default function LobbyHeader({
   query,
   onQueryChange,
-  searchRef,
+  results,
+  now,
   deletedCount,
   onOpenProject,
   onShowIntro,
@@ -50,8 +34,6 @@ export default function LobbyHeader({
   onSection,
 }: LobbyHeaderProps) {
   const locale = useLocale();
-  useSearchShortcut(searchRef);
-  const shortcut = isApplePlatform() ? '⌘K' : 'Ctrl K';
   return (
     <header className="fo-lobby-header">
       <div className="fo-brand">
@@ -86,28 +68,13 @@ export default function LobbyHeader({
           {msg('团队', 'Teams')}
         </button>
       </nav>
-      <div className="fo-lobby-search" role="search">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="11" cy="11" r="6.5" />
-          <path d="m16 16 4.5 4.5" />
-        </svg>
-        <input
-          ref={searchRef}
-          type="search"
-          value={query}
-          placeholder={msg('搜索项目', 'Search projects')}
-          aria-label={msg('搜索项目', 'Search projects')}
-          aria-keyshortcuts="Meta+K Control+K"
-          onChange={event => onQueryChange(event.target.value)}
-          onKeyDown={event => {
-            if (event.key === 'Escape' && query) {
-              event.preventDefault();
-              onQueryChange('');
-            }
-          }}
-        />
-        {!query && <kbd aria-hidden="true">{shortcut}</kbd>}
-      </div>
+      <ProjectSearch
+        query={query}
+        onQueryChange={onQueryChange}
+        results={results}
+        now={now}
+        onOpen={onOpenProject}
+      />
       <nav className="fo-lobby-actions" aria-label={msg('大厅操作', 'Project actions')}>
         <RestoreProjectButton onOpenProject={onOpenProject} />
         <button type="button" className="fo-text-button fo-lobby-intro" onClick={onShowIntro}>

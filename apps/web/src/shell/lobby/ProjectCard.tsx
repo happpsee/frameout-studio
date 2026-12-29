@@ -1,6 +1,6 @@
 import { displayProjectTitle } from '../../core/project/project';
-import { msg } from '../../i18n';
-import { type CSSProperties, useEffect, useState } from 'react';
+import { msg, useLocale } from '../../i18n';
+import { type CSSProperties, memo, useEffect, useState } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { getMedia } from '../../core/project/media-store';
 import type { ProjectSummary } from '../../core/project/projects';
@@ -110,19 +110,19 @@ interface ProjectCardProps {
   /** Position in the grid: later cards rise in a little later. */
   index: number;
   now: number;
-  onOpen: () => void;
-  onRename: () => void;
-  onDelete: () => void;
+  onOpen: (id: string) => void;
+  onManage: (action: { kind: 'rename' | 'delete'; project: ProjectSummary }) => void;
 }
 
-export default function ProjectCard({
+// Typing another letter often leaves most cards untouched. Only update those that moved or changed.
+export default memo(function ProjectCard({
   project,
   index,
   now,
   onOpen,
-  onRename,
-  onDelete,
+  onManage,
 }: ProjectCardProps) {
+  useLocale();
   // The entrance plays once. A re-sort re-inserts the element, which would restart a CSS
   // animation, so the class that carries it is dropped as soon as it has finished.
   const [arriving, setArriving] = useState(true);
@@ -137,7 +137,7 @@ export default function ProjectCard({
       <ProjectCover project={project} />
       <div className="fo-lobby-card-body">
         <h3>
-          <button type="button" className="fo-lobby-card-open" onClick={onOpen}>
+          <button type="button" className="fo-lobby-card-open" onClick={() => onOpen(project.id)}>
             {displayProjectTitle(project.title)}
           </button>
         </h3>
@@ -153,12 +153,12 @@ export default function ProjectCard({
       </div>
       <CardMenu
         title={displayProjectTitle(project.title)}
-        onRename={onRename}
-        onDelete={onDelete}
+        onRename={() => onManage({ kind: 'rename', project })}
+        onDelete={() => onManage({ kind: 'delete', project })}
       />
     </li>
   );
-}
+});
 
 /** Always the first card: the one place to start a project. */
 export function NewProjectCard({ onCreate }: { onCreate: () => void }) {

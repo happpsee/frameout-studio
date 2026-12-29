@@ -1,6 +1,5 @@
-import { displayProjectTitle } from '../../core/project/project';
 import { msg } from '../../i18n';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { studioExamples, type StudioExample, requestExample } from '../misc/examples';
 import {
   type ProjectSummary,
@@ -24,7 +23,7 @@ import ProjectsToolbar, { type Filter } from './ProjectsToolbar';
 import NewProjectDialog from './NewProjectDialog';
 import type { Team } from '../../core/team/teams';
 import { ALL, OwnerSwitch, ownerOf, useOwners, type Owner } from './ProjectOwners';
-import { projectStage } from './format';
+import { matchingProjects, projectStage } from './format';
 import '../../styles/lobby.css';
 
 interface LobbyProps {
@@ -72,23 +71,17 @@ export default function Lobby({ onOpenProject, onShowIntro, onOpenReview }: Lobb
   const teams = useOwners(projects);
   const [pending, setPending] = useState<Pending | null>(null);
   const [section, setSection] = useState<LobbySection>('projects');
-  const searchRef = useRef<HTMLInputElement>(null);
-
-  const owned = useMemo(
-    () => (owner === ALL ? projects : projects.filter(project => ownerOf(project) === owner)),
-    [projects, owner],
-  );
-  const counts = useMemo(() => {
-    const result: Record<Filter, number> = { all: owned.length, film: 0, material: 0, blank: 0 };
-    for (const project of owned) result[projectStage(project)]++;
-    return result;
-  }, [owned]);
-  const needle = query.trim().toLocaleLowerCase();
-  const visible = owned.filter(
-    project =>
-      (filter === 'all' || projectStage(project) === filter) &&
-      (!needle || displayProjectTitle(project.title).toLocaleLowerCase().includes(needle)),
-  );
+  // Filters belong to the project grid. From Teams and Worlds search the whole library.
+  const inProjects = section === 'projects';
+  const scoped =
+    inProjects && owner !== ALL ? projects.filter(p => ownerOf(p) === owner) : projects;
+  const matches = matchingProjects(scoped, query);
+  const counts: Record<Filter, number> = { all: matches.length, film: 0, material: 0, blank: 0 };
+  for (const project of matches) counts[projectStage(project)]++;
+  const visible =
+    inProjects && filter !== 'all'
+      ? matches.filter(project => projectStage(project) === filter)
+      : matches;
 
   const create = (title?: string, team?: Team) =>
     onOpenProject(createProject(title, undefined, team).id);
@@ -104,7 +97,8 @@ export default function Lobby({ onOpenProject, onShowIntro, onOpenReview }: Lobb
         onOpenProject={onOpenProject}
         query={query}
         onQueryChange={setQuery}
-        searchRef={searchRef}
+        results={visible}
+        now={now}
         deletedCount={deleted.length}
         onShowIntro={onShowIntro}
         onShowTrash={() => setPending({ kind: 'trash' })}
@@ -135,10 +129,10 @@ export default function Lobby({ onOpenProject, onShowIntro, onOpenReview }: Lobb
           {projects.length && !visible.length ? (
             <div className="fo-lobby-no-match" role="status">
               <p>
-                {needle
+                {query.trim()
                   ? msg(
-                      `没有名字包含「${query.trim()}」的项目。`,
-                      `No project names contain “${query.trim()}”.`,
+                      `没有符合「${query.trim()}」的项目。`,
+                      `No projects match “${query.trim()}”.`,
                     )
                   : msg('这一类还没有项目。', 'No projects match this filter.')}
               </p>
@@ -163,9 +157,8 @@ export default function Lobby({ onOpenProject, onShowIntro, onOpenReview }: Lobb
                   project={project}
                   index={index + 1}
                   now={now}
-                  onOpen={() => onOpenProject(project.id)}
-                  onRename={() => setPending({ kind: 'rename', project })}
-                  onDelete={() => setPending({ kind: 'delete', project })}
+                  onOpen={onOpenProject}
+                  onManage={setPending}
                 />
               ))}
               {!projects.length &&
