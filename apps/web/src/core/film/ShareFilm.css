@@ -78,3 +78,12 @@
   line-height: 18px;
   border-radius: 50%;
 }
+.fo-share-form .fo-share-days {
+  margin-top: -8px;
+}
+.fo-share-form input[aria-invalid='true'] {
+  border-color: var(--fo-danger);
+}
+.fo-share-form [role='alert'] {
+  color: var(--fo-danger);
+}

@@ -194,7 +194,7 @@ export async function accountCall<T>(path: string, init: RequestInit = {}): Prom
       new Error(
         reply?.error?.message || msg('帧外账号服务没有响应', 'The account service did not answer'),
       ),
-      { code: reply?.error?.code },
+      { code: reply?.error?.code, status: response.status },
     );
   }
   return reply as T;
