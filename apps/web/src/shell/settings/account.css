@@ -224,8 +224,34 @@
   align-items: center;
   gap: 10px;
 }
-.fo-account-tokens li small {
-  margin-right: auto;
+.fo-account-tokens li {
+  flex-wrap: wrap;
+  padding-block: 4px;
+}
+.fo-account-tokens li > div {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 180px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fo-account-tokens li > small {
+  text-align: end;
+}
+.fo-account-tokens .is-expired {
+  color: var(--fo-danger);
+}
+.fo-account-token-new {
+  align-items: end;
+  flex-wrap: wrap;
+}
+.fo-account-token-new label {
+  display: grid;
+  gap: 5px;
+  flex: 1 1 130px;
+  min-width: 0;
+  font-size: var(--fo-t-xs);
+  color: var(--fo-text-2);
 }
 .fo-account-token-made {
   flex-wrap: wrap;
@@ -234,14 +260,15 @@
   border-radius: var(--fo-radius-m);
 }
 .fo-account-token-made code {
-  flex: 1;
+  flex: 1 1 70%;
   min-width: 0;
   overflow-wrap: anywhere;
   font-size: var(--fo-t-xs);
   color: var(--fo-text-1);
 }
 .fo-account-token-new input {
-  flex: 1;
+  width: 100%;
+  min-width: 0;
   padding: 6px 10px;
   font: inherit;
   font-size: var(--fo-t-sm);
