@@ -1,5 +1,6 @@
 import { LOCALE_KEY, relatedProjectFile } from '@frameout/shared';
 import { storageBridge } from '../../platform';
+import { parseProjectIndex } from './merge-index';
 
 /** The single workspace from before projects; kept as a read-only backup after migration. */
 export const PROJECT_STORAGE_KEY = 'frameout-studio-v1';
@@ -30,6 +31,9 @@ const settings = [
   PRODUCTION_RULES_KEY,
 ];
 const desktopValues = new Map<string, string>();
+// Keep the bytes for a lossless download, even if the file isn't UTF-8.
+let originalIndex: ArrayBuffer | null = null;
+export const originalIndexBytes = () => (storageBridge() ? originalIndex : null);
 const loadedKeys = new Set<string>();
 const pendingWrites = new Map<string, Promise<void>>();
 export class ProjectConflict extends Error {}
@@ -55,6 +59,15 @@ async function readDesktopValue(key: string, signal?: AbortSignal) {
   const { bytes, accept } = storage.readForCache
     ? await storage.readForCache(key, signal)
     : { bytes: await storage.read(key), accept: undefined };
+  if (key === PROJECTS_INDEX_KEY && bytes !== null) {
+    originalIndex = bytes;
+    try {
+      return { key, value: new TextDecoder('utf-8', { fatal: true }).decode(bytes), accept };
+    } catch {
+      // An unreadable file is present. Never accept its revision or treat it as missing.
+      return { key, value: '', accept: undefined };
+    }
+  }
   const projectFile =
     key.startsWith('frameout-project-') || key.startsWith('frameout-checkpoints-');
   const value = bytes ? new TextDecoder('utf-8', { fatal: projectFile }).decode(bytes) : null;
@@ -63,13 +76,14 @@ async function readDesktopValue(key: string, signal?: AbortSignal) {
 function remember({ key, value, accept }: Awaited<ReturnType<typeof readDesktopValue>>) {
   accept?.();
   loadedKeys.add(key);
-  // An empty file is a removed value (the storage bridge cannot delete files).
-  if (value) desktopValues.set(key, value);
+  // Empty files normally encode removal. The project index is never removed this way.
+  if (value !== null && (value || key === PROJECTS_INDEX_KEY)) desktopValues.set(key, value);
 }
 
 /** Desktop, or a server keeping this person's work: reads the settings before the first render. */
 export async function loadDesktopStorage(): Promise<void> {
   if (!storageBridge()) return;
+  originalIndex = null;
   desktopValues.clear();
   failedProjectWrites.clear();
   loadedKeys.clear();
@@ -137,6 +151,11 @@ export function writeStoredValue(
   after?: Promise<unknown>,
   fallback?: () => string,
 ): void | Promise<void> {
+  // Recheck at the write boundary, including imports, retries and changes from other tabs.
+  if (key === PROJECTS_INDEX_KEY) {
+    parseProjectIndex(readStoredValue(key));
+    parseProjectIndex(value);
+  }
   const storage = storageBridge();
   if (!storage) {
     localStorage.setItem(key, value);

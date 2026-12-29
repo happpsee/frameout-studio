@@ -21,10 +21,17 @@ const optional = [
   'storage',
 ];
 
-function invalid(): never {
-  const error = new Error('项目列表格式无效或含有重复的项目 ID，已停止合并。');
-  error.name = 'InvalidProjectIndexError';
-  throw error;
+export class InvalidProjectIndexError extends Error {
+  readonly newer: boolean;
+
+  constructor(newer: boolean) {
+    super('项目列表格式无效或含有重复的项目 ID，已停止合并。');
+    this.name = 'InvalidProjectIndexError';
+    this.newer = newer;
+  }
+}
+function invalid(newer = false): never {
+  throw new InvalidProjectIndexError(newer);
 }
 function conflict(): never {
   const error = new Error('项目列表存在冲突，请重新加载项目列表后再试。');
@@ -84,7 +91,8 @@ function parse(raw: string | null): Index {
   }
   if (!object(value)) invalid();
   const { version, projects, lastOpenedId, ...extra } = value;
-  if (version !== 1 || !Array.isArray(projects)) invalid();
+  if (version !== 1 || !Array.isArray(projects))
+    invalid(typeof version === 'number' && version > 1);
   if (lastOpenedId !== undefined && typeof lastOpenedId !== 'string') invalid();
   for (const entry of projects) {
     validate(entry);
@@ -92,6 +100,12 @@ function parse(raw: string | null): Index {
     rows.set(entry.id, entry);
   }
   return { rows, lastOpenedId, extra };
+}
+
+/** Shared v1 validation for opening a library, copying browser projects and reconciling writes. */
+export function parseProjectIndex(raw: string | null) {
+  const { rows, lastOpenedId, extra } = parse(raw);
+  return { ...extra, version: 1 as const, lastOpenedId, projects: [...rows.values()] };
 }
 
 // JSON object member order is immaterial. Array order inside extension fields is meaningful.

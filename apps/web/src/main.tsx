@@ -2,6 +2,7 @@ import { initializeLocale, msg } from './i18n';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import { projectIndexProblem, unavailableStorageMessage } from './core/project/index-problem';
 import { loadDesktopStorage } from './core/project/desktop-storage';
 import { connectServerStorage } from './core/project/server-storage';
 import { loadRememberedKeys } from './shell/settings/secrets';
@@ -69,7 +70,11 @@ if (desktop) {
       root.render(
         <main style={{ padding: 32 }}>
           <h1>{msg('项目读取失败', 'Could not load projects')}</h1>
-          <p>{msg('连不上服务器，请稍后重试。', 'Could not reach the server. Try again later.')}</p>
+          <p>
+            {projectIndexProblem() === 'unavailable'
+              ? unavailableStorageMessage()
+              : msg('连不上服务器，请稍后重试。', 'Could not reach the server. Try again later.')}
+          </p>
           <button type="button" onClick={() => location.reload()}>
             {msg('重试', 'Retry')}
           </button>

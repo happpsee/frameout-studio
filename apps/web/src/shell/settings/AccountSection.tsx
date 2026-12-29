@@ -185,6 +185,15 @@ function UploadBrowserProjects() {
   const [count] = useState(browserProjectsToUpload);
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
+  if (count === null)
+    return (
+      <small role="alert">
+        {msg(
+          '无法读取项目列表，暂时不能上传浏览器项目。',
+          'Could not read the project list. Browser uploads are unavailable.',
+        )}
+      </small>
+    );
   if (!count) return null;
   const upload = async () => {
     setBusy(true);

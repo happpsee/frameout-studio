@@ -2,6 +2,8 @@
 // its saved versions and its media. They stay in this browser too. A project already on the
 // server (by id) is skipped, so running it again only copies what is new.
 import { storageBridge } from '../../platform';
+import { msg } from '../../i18n';
+import { parseProjectIndex } from './merge-index';
 import { browserMedia, encodeMedia } from './media-store';
 import {
   CHECKPOINTS_STORAGE_KEY,
@@ -11,28 +13,38 @@ import {
   writeStoredValue,
 } from './desktop-storage';
 
-type Entry = { id: string; deletedAt?: number; storage?: string } & Record<string, unknown>;
-type Index = { version: 1; projects: Entry[] } & Record<string, unknown>;
-
-const parse = (raw: string | null): Index => {
+function parse(raw: string | ArrayBuffer | null) {
   try {
-    const index = JSON.parse(raw ?? '') as Index;
-    if (index?.version === 1 && Array.isArray(index.projects)) return index;
+    return parseProjectIndex(
+      raw === null || typeof raw === 'string'
+        ? raw
+        : new TextDecoder('utf-8', { fatal: true }).decode(raw),
+    );
   } catch {
-    // Not a project list.
+    throw new Error(
+      msg(
+        '项目列表无法读取，已停止上传。请检查浏览器和服务器上的项目列表。',
+        'Upload stopped. Check the project lists in this browser and on the server.',
+      ),
+    );
   }
-  return { version: 1, projects: [] };
-};
+}
 const bytes = (text: string) => new TextEncoder().encode(text).buffer as ArrayBuffer;
 
 /** The projects in this browser's own storage (not deleted). */
 const browserProjects = () =>
-  parse(localStorage.getItem(PROJECTS_INDEX_KEY)).projects.filter(entry => !entry.deletedAt);
+  parse(localStorage.getItem(PROJECTS_INDEX_KEY)).projects.filter(
+    entry => entry.deletedAt === undefined,
+  );
 
 /** How many of them are not on the server yet (its project list, as the page last read it). */
 export function browserProjectsToUpload() {
-  const server = new Set(parse(readStoredValue(PROJECTS_INDEX_KEY)).projects.map(p => p.id));
-  return browserProjects().filter(entry => !server.has(entry.id)).length;
+  try {
+    const server = new Set(parse(readStoredValue(PROJECTS_INDEX_KEY)).projects.map(p => p.id));
+    return browserProjects().filter(entry => !server.has(entry.id)).length;
+  } catch {
+    return null;
+  }
 }
 
 /** Copies them to the server storage; returns how many were copied. */
@@ -40,7 +52,7 @@ export async function uploadBrowserProjects(progress?: (done: number, total: num
   const storage = storageBridge();
   if (!storage) throw new Error('No server storage');
   const stored = await storage.read(PROJECTS_INDEX_KEY);
-  const server = parse(stored ? new TextDecoder().decode(stored) : null);
+  const server = parse(stored);
   const have = new Set(server.projects.map(entry => entry.id));
   const todo = browserProjects().filter(entry => !have.has(entry.id));
   for (const [done, { storage: where, ...entry }] of todo.entries()) {

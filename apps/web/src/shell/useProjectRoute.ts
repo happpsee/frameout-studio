@@ -66,6 +66,11 @@ export function upgradeOldAddress() {
     history.replaceState(history.state, '', `#/${location.hash.slice(1)}`);
 }
 
+function viewAt(studioId: string | null, pathname: string, startsWithIntro: boolean): View {
+  if (studioId) return 'studio';
+  return pathname === '/intro' || (pathname === '/' && startsWithIntro) ? 'intro' : 'lobby';
+}
+
 function useNotice() {
   const [notice, setNotice] = useState('');
   useEffect(() => {
@@ -83,17 +88,13 @@ function useNotice() {
  * The last studio stays mounted (hidden) while the list or introduction shows, so an unfinished
  * prompt, the in-page key and undo history survive a quick look around. `kept` is that project.
  */
-export function useProjectRoute() {
+export function useProjectRoute(blocked: boolean) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const studioId = useMatch('/studio/:projectId')?.params.projectId ?? null;
   // Decided once: a first-time visitor sees the introduction at the bare address all visit long.
   const [startsWithIntro] = useState(() => !introSeen());
-  const view: View = studioId
-    ? 'studio'
-    : pathname === '/intro' || (pathname === '/' && startsWithIntro)
-      ? 'intro'
-      : 'lobby';
+  const view = viewAt(studioId, pathname, startsWithIntro);
   // Read localStorage only once the editor code is ready. Another tab may edit during download.
   const waitingForEditor = !useStudioReady() && !storageBridge();
   const [kept, setKept] = useState<{ id: string; project: ProjectState } | null>(null);
@@ -177,6 +178,8 @@ export function useProjectRoute() {
 
   // Every entry point, including old URLs and browser history, must read before autosave mounts.
   useEffect(() => {
+    // The index can become unreadable in another tab while a link or history change arrives.
+    if (blocked) return;
     // The previous editor stays mounted while switching routes. Give an unsaved local draft
     // a chance to stop navigation before another project can replace it, including browser Back.
     if (kept && kept.id !== studioId && beforeLeave.current && !beforeLeave.current()) {
@@ -213,7 +216,7 @@ export function useProjectRoute() {
       },
     );
     return () => controller.abort();
-  }, [studioId, kept, navigate, setNotice, waitingForEditor]);
+  }, [blocked, studioId, kept, navigate, setNotice, waitingForEditor]);
 
   // Back on the introduction: return to where the reader was.
   useEffect(() => {
