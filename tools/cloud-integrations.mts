@@ -1,6 +1,10 @@
 // Only report variable names. Even malformed input can contain credentials.
 import { isIPv6 } from 'node:net';
-import { readApiLimits, readApiTokens } from '../apps/server/src/engine-config.ts';
+import {
+  readApiFileLimit,
+  readApiLimits,
+  readApiTokens,
+} from '../apps/server/src/engine-config.ts';
 import { gatewayCatalog } from '../packages/shared/src/manifest/catalog.ts';
 
 type Env = Record<string, string | undefined>;
@@ -203,5 +207,6 @@ export function checkIntegrations(app: Env = {}, api: Env = {}) {
   checkStorage(app, api);
   gatewayCatalog(app);
   readApiLimits(app.FRAMEOUT_API_LIMITS);
+  readApiFileLimit(app.FRAMEOUT_API_FILE_LIMIT_MB);
   readApiTokens(app.FRAMEOUT_API_TOKENS);
 }

@@ -161,12 +161,11 @@ export function createApp(
     )
       app.use(
         PUBLIC_API_PATH,
-        express.json({ limit }),
         async (_req, _res, next) => {
           await started;
           next();
         },
-        publicApiRoutes(engine, started, directory, settings, objectStore, fetchImpl),
+        publicApiRoutes(engine, started, directory, settings, limit, objectStore, fetchImpl),
       );
     if (!settings.allowedHosts && settings.accountApi && settings.storageDirectory)
       app.use('/api/mcp', mcpRoutes(settings, fetchImpl));

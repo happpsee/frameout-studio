@@ -1,7 +1,7 @@
 // Server configuration. Users' provider keys never come from here: only FRAMEOUT's own, in the
 // cloud, for calls paid from a 帧外账号.
 import path from 'node:path';
-import { readApiLimits, readApiTokens, type ApiLimits } from './engine-config.ts';
+import { readApiFileLimit, readApiLimits, readApiTokens, type ApiLimits } from './engine-config.ts';
 export { readApiTokens } from './engine-config.ts';
 import { cloudOrigin } from './cloud-origin.ts';
 import {
@@ -35,6 +35,8 @@ export interface Settings {
   apiTokens: Record<string, string>;
   /** Per caller, with optional '*' defaults. Missing limits leave generation unrestricted. */
   apiLimits: ApiLimits;
+  /** MiB per upload to POST /api/v1/files, independent of JSON and project storage. */
+  apiFileLimitMb: number;
   /** The engine API signs the callbacks it sends with this (FRAMEOUT_CALLBACK_SECRET). Unset, callbacks are off. */
   callbackSecret: string | null;
   /** Cloud only: FRAMEOUT's own provider keys, for calls paid from a 帧外账号. */
@@ -70,6 +72,7 @@ export function createSettings(overrides: Partial<Settings> = {}): Settings {
     storageDirectory: null,
     apiTokens: {},
     apiLimits: {},
+    apiFileLimitMb: readApiFileLimit(),
     callbackSecret: null,
     platformKeys: {},
     voicePlatformKey: null,
@@ -99,6 +102,7 @@ export function settingsFromEnv(
     ...(env.FRAMEOUT_STORAGE_DIR && { storageDirectory: path.resolve(env.FRAMEOUT_STORAGE_DIR) }),
     apiTokens: readApiTokens(env.FRAMEOUT_API_TOKENS),
     apiLimits: readApiLimits(env.FRAMEOUT_API_LIMITS),
+    apiFileLimitMb: readApiFileLimit(env.FRAMEOUT_API_FILE_LIMIT_MB),
     ...(env.FRAMEOUT_CALLBACK_SECRET && { callbackSecret: env.FRAMEOUT_CALLBACK_SECRET }),
     // FRAMEOUT_PLATFORM_ARK_KEY, FRAMEOUT_PLATFORM_KLING_KEY and so on, one per official provider.
     voicePlatformKey: env.FRAMEOUT_PLATFORM_VOICE_KEY || null,
