@@ -208,3 +208,28 @@ describe('React studio integration', () => {
     expect(screen.queryByRole('dialog', { name: '导出成片' })).toBeNull();
   });
 });
+
+it('explains how to reach a sound added to an empty film and makes it available with the first shot', () => {
+  const project = initialState();
+  project.cards = [
+    {
+      id: 'clip',
+      name: '港口',
+      src: '/assets/port.mp4',
+      kind: 'video',
+      x: 170,
+      y: 165,
+      duration: 3,
+    },
+  ];
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(project));
+  render(<Studio projectId={TEST_PROJECT} onClose={vi.fn()} />);
+  frame();
+  frame();
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  click('选择素材：港口');
+  click('加入音轨');
+  expect(screen.getByText('声音已加入。添加第一个镜头后，可在音乐轨上调整。')).toBeTruthy();
+  click('加入成片');
+  expect(within(screen.getByLabelText('音乐轨')).getByText('港口')).toBeTruthy();
+});

@@ -720,7 +720,12 @@ function StudioContent({
                   }
                   const note = from.startsWith('note:') ? from.slice(5) : null;
                   if ([from, to].some(id => cardKind(id) === 'audio')) {
-                    toast('音频不能当参考 · 选中它点「取声音」放到音频轨');
+                    toast(
+                      msg(
+                        '音频不能当参考。选中音频卡片，点「加入音轨」。',
+                        'Audio can’t be a reference. Select the audio card and choose Add to track.',
+                      ),
+                    );
                     return;
                   }
                   let linked = false;
@@ -933,7 +938,17 @@ function StudioContent({
                   onAddShot={() => addToSequence(selected.id)}
                   onAddSound={() => {
                     update(draft => void addSound(draft, selected));
-                    toast(t('已放到成片的音频轨 · 在下方点它调整时间和替换方式'));
+                    toast(
+                      project.sequence.length
+                        ? msg(
+                            '声音已加入。可在音乐轨上调整时间和混音。',
+                            'Audio added. Adjust timing and mixing on the Music track.',
+                          )
+                        : msg(
+                            '声音已加入。添加第一个镜头后，可在音乐轨上调整。',
+                            'Audio added. Add your first shot to adjust it on the Music track.',
+                          ),
+                    );
                   }}
                   onUseAsMusic={() => makeMusic(selected.id)}
                   onTrim={() => setTrimming(selected)}
@@ -943,8 +958,19 @@ function StudioContent({
                       importFiles,
                       update,
                     }).then(
-                      () => toast('已提取音频 · 选中它点「取声音」放到音频轨'),
-                      error => toast(error instanceof Error ? error.message : '提取音频失败'),
+                      () =>
+                        toast(
+                          msg(
+                            '已提取音频。选中音频卡片，点「加入音轨」。',
+                            'Audio extracted. Select the new card and choose Add to track.',
+                          ),
+                        ),
+                      error =>
+                        toast(
+                          error instanceof Error
+                            ? error.message
+                            : msg('提取音频失败', 'Could not extract audio.'),
+                        ),
                     )
                   }
                   onDownload={() => void generation.download(selected)}

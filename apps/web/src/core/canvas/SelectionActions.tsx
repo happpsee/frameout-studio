@@ -222,11 +222,11 @@ function MediaButtons({
           type="button"
           className="fo-small-button"
           disabled={unavailable}
-          title="把这段声音放到成片的音频轨上"
+          title={msg('把这段声音放到成片的音频轨上', 'Add this sound to the film’s audio track')}
           onClick={onAddSound}
         >
           <Icon name="volume" />
-          <span>{msg('取声音', 'Extract audio')}</span>
+          <span>{t('加入音轨')}</span>
         </button>
       )}
       {audio && (
@@ -234,7 +234,10 @@ function MediaButtons({
           type="button"
           className="fo-small-button"
           disabled={unavailable}
-          title="铺满整部成片，短了自动重复，长了在结尾淡出"
+          title={msg(
+            '铺满整部成片，短了自动重复，长了在结尾淡出',
+            'Play throughout the film. Short tracks loop and longer tracks fade out at the end.',
+          )}
           onClick={onUseAsMusic}
         >
           <Icon name="film" />
@@ -246,11 +249,14 @@ function MediaButtons({
           type="button"
           className="fo-small-button"
           disabled={unavailable}
-          title="选一段剪出来，做成一张新卡片；原视频不变"
+          title={msg(
+            '选一段剪出来，做成一张新卡片，原视频不变',
+            'Create a new clip and keep the original video',
+          )}
           onClick={onTrim}
         >
           <Icon name="film" />
-          <span>剪一段</span>
+          <span>{t('剪一段')}</span>
         </button>
       )}
       {card.kind === 'video' && (
@@ -258,11 +264,14 @@ function MediaButtons({
           type="button"
           className="fo-small-button"
           disabled={unavailable}
-          title="把这段视频的声音单独做成一张音频卡片"
+          title={msg(
+            '把这段视频的声音单独做成一张音频卡片',
+            'Create a separate audio card from this video',
+          )}
           onClick={onExtractAudio}
         >
           <Icon name="copy" />
-          <span>提取音频</span>
+          <span>{t('提取音频')}</span>
         </button>
       )}
     </>

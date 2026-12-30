@@ -27,8 +27,6 @@ const english = {
   先写脚本: 'Write a script',
   '在卡片下方写下运镜或动作，再点图生视频':
     'Describe the motion below the card, then choose Image to video.',
-  '已放到成片的音频轨 · 在下方点它调整时间和替换方式':
-    'Audio added to the film. Select it in the audio track to adjust timing and mixing.',
   滚动平移: 'Scroll to pan',
   '⌘ / Ctrl + 滚轮缩放': '⌘ / Ctrl + scroll to zoom',
   空格拖动画布: 'Space + drag to pan',
@@ -181,7 +179,11 @@ const english = {
     'Click to choose a reference role: character, scene, prop, or style',
   标注用途: 'Set role',
   把这段视频的声音放到成片的音频轨上: 'Add this video’s audio to the film',
-  取声音: 'Extract audio',
+  加入音轨: 'Add to track',
+  提取音频: 'Extract audio',
+  剪一段: 'Trim',
+  剪辑片段: 'Trimmed clip',
+  提取的音频: 'Extracted audio',
   下载生成素材: 'Download generated media',
   删除选中素材: 'Delete selected asset',
   再来一条: 'Generate another video',
@@ -259,8 +261,8 @@ const english = {
   已复制: 'Copied',
   '复制失败，请手动选中文字': 'Copy failed. Select the text to copy it manually.',
   音频: 'Audio',
-  '选中视频卡片，点「取声音」把它的声音放到这里':
-    'Select a video and choose Extract audio to add it here.',
+  '选中视频卡片，点「加入音轨」把它的声音放到这里':
+    'Select a video and choose Add to track to place its audio here.',
   音频轨: 'Audio track',
   声音: 'Audio',
   替换原声: 'Replace original',

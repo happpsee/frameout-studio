@@ -56,7 +56,12 @@ export function useFilm({
       });
       // A sound has no picture: it goes on the sound track, not in the row of shots.
       if (cards.some(card => card.kind === 'audio')) {
-        toast('音频不能当镜头 · 选中它点「设为背景音乐」或「取声音」');
+        toast(
+          msg(
+            '音频不能当镜头。请选择「设为背景音乐」或「加入音轨」。',
+            'Audio can’t be a shot. Choose Use as background music or Add to track.',
+          ),
+        );
         return;
       }
       if (!cards.length) return;

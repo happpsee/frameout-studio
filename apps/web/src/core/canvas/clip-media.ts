@@ -8,6 +8,7 @@ import {
   Mp4OutputFormat,
   Output,
 } from 'mediabunny';
+import { msg } from '../../i18n';
 import type { Card } from '../../types';
 
 /** A video's sound as a file of its own: the same audio, copied out without its picture. */
@@ -15,7 +16,8 @@ export async function extractAudio(card: Card): Promise<File> {
   const blob = await (await fetch(card.src)).blob();
   const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
   try {
-    if (!(await input.getPrimaryAudioTrack())) throw new Error(`「${card.name}」没有声音`);
+    if (!(await input.getPrimaryAudioTrack()))
+      throw new Error(msg(`「${card.name}」没有声音`, `“${card.name}” has no audio track.`));
     const output = new Output({ format: new Mp4OutputFormat(), target: new BufferTarget() });
     const conversion = await Conversion.init({
       input,
@@ -23,7 +25,10 @@ export async function extractAudio(card: Card): Promise<File> {
       video: { discard: true },
       showWarnings: false,
     });
-    if (!conversion.isValid) throw new Error(`「${card.name}」的声音提取不出来`);
+    if (!conversion.isValid)
+      throw new Error(
+        msg(`「${card.name}」的声音提取不出来`, `Could not extract audio from “${card.name}”.`),
+      );
     await conversion.execute();
     return new File([output.target.buffer!], `${card.name} · 音频.m4a`, { type: 'audio/mp4' });
   } finally {
