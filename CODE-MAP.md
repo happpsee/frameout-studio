@@ -63,6 +63,7 @@ flowchart TB
 | --- | --- | --- |
 | SRT 时间和原工程不同 | [字幕导入导出](apps/web/src/core/film/SubtitleExchange.tsx) → [播放计划](apps/web/src/core/film/film-plan.ts) | 成片跳过缺失或未完成的镜头，后续跟随镜头的字幕会提前。自由字幕保留绝对时间，超出成片的部分会截掉。补素材时可另存完整时间线。 |
 | 字幕导入提示编码或分段错误 | [SRT 解析](apps/web/src/core/film/srt.ts) | 使用 UTF-8 或带字节序标记的 UTF-16。相邻时间码之间请留一个空行。整份通过后才追加，关闭弹窗会忽略迟到的文件。 |
+| 英文界面交付给剪辑师 | [交付面板](apps/web/src/core/film/FilmDeliveryDialog.tsx) → [Shotcut 打包](apps/web/src/core/film/edit-delivery.ts) | 界面语言决定轨道名和默认旁白音色，手动选择优先。解压 ZIP，检查素材名、字幕原文及双语 HANDOFF.txt。 |
 | 离开项目时仍在录音 | [工作台](apps/web/src/core/Studio.tsx) → [时间线](apps/web/src/core/film/FilmTimeline.tsx) → [录音器](apps/web/src/core/film/Narration.tsx) | 退出项目时面板关闭，录音轨结束。授权稍后返回时也会释放音轨。检查本机 Whisper 时要区分读取素材和桌面转写两个阶段。 |
 | 精剪重复创建工程 | [精剪连接与同步](apps/web/src/core/fine-cut/FineCut.tsx) → [MediaKit 代理](apps/server/src/mediakit.ts) | 同一工作区使用同一连接时复用进行中的创建请求。关闭会停止素材传输，已经提交的创建仍可能成功。若创建响应丢失，先在服务商处确认工程。 |
 | 精剪里仍是旧对白 | [素材列表](apps/web/src/core/fine-cut/film-materials.ts) → [同步测试](apps/web/src/core/fine-cut/fine-cut.test.ts) | 新版字幕 ID 根据整份 SRT 生成。首次打开旧工程时可能多上传一份字幕，原素材保留。核对素材列表和实际使用的字幕轨。 |
@@ -71,7 +72,9 @@ flowchart TB
 
 1. [应用启动](apps/server/src/app.ts)后，[公开 API](apps/server/src/public-api.ts)等待生成任务加载完成。[渲染队列](apps/server/src/render/renders.ts)按提交时间恢复待处理作业。重启前正在运行的作业会标为 `RESTART_INTERRUPTED`，不会自动重跑。
 2. 若少了一条记录，先检查 [JSON 读取与校验](apps/server/src/render/record.ts)。损坏记录会留在原目录并跳过，其余记录仍可查询。遇到 `RENDER_STORAGE` 时检查目录权限和磁盘空间，先保留现场再处理。旧项目里无法判定用途的未引用文件会保留。
-3. [删除渲染](apps/server/src/render/routes.ts)依次清理对象存储、本地 MP4 和记录。收到 `503 RENDER_DELETE_FAILED` 时部分文件可能已删除，按[删除指南](deploy/README.md#删除渲染记录和成片)检查原存储，再用同一 ID 重试。
+3. 收到 `409 RENDER_INPUT_IN_USE`，先看[输入占用](apps/server/src/render/inputs.ts)。排队和执行中的作业会保留上传文件及生成任务，包含背景音乐。等最后一条作业结束再删除。若删除已经开始，则新提交会被拒绝。
+4. [删除生成任务](apps/server/src/task-results.ts)先写[用量收据](apps/server/src/api-usage.ts)，等上传结束后依次清理远端、本机和任务记录。收到 `503 TASK_DELETE_FAILED` 时按[任务清理指南](deploy/README.md#删除生成任务和结果)用原 ID 重试。删除不退还当天生成次数。
+5. [删除渲染](apps/server/src/render/routes.ts)依次清理对象存储、本地 MP4 和记录。收到 `503 RENDER_DELETE_FAILED` 时部分文件可能已删除，按[删除指南](deploy/README.md#删除渲染记录和成片)检查原存储，再用同一 ID 重试。
 
 ## 同一个项目可能保存在哪里
 
@@ -109,6 +112,8 @@ flowchart TB
 | 自托管项目保存时断网 | [画布和历史写入](apps/web/src/core/project/server-storage.ts) → [回读测试](apps/web/src/core/project/server-confirm.test.ts) | 已带版本的写入遇到响应丢失、5xx 或缺少版本号时，客户端回读一次。只有文件完整、版本更新且字节一致才认定成功。收到 409 时停止这对文件的后续写入。 |
 | 另一窗口已保存 | [浏览器保存](apps/web/src/core/project/useWorkspace.ts) · [自托管文件版本](apps/server/src/project-revisions.ts) | 同一项目发生冲突时先保留本页草稿。[列表合并](apps/web/src/core/project/merge-index.ts)处理互不冲突的目录变更。 |
 | 世界观打不开或剧集列表不对 | [世界观恢复](apps/web/src/core/world/WorldRecovery.tsx) · [当前世界观的剧集](apps/web/src/core/world/WorldsPage.tsx) → [逐项读取项目](apps/web/src/core/world/world-projects.ts) | 世界观损坏时可下载原文件。剧集全部读取失败时，修复后再次选择当前世界观。部分项目不可读时，集数和演员表只取自可读项目。 |
+| 改名或移入回收站后没有变化 | [大厅操作](apps/web/src/shell/lobby/LobbyDialogs.tsx) → [项目列表](apps/web/src/core/project/projects.ts) | 浏览器拒写时保留原列表、正文和版本。检查站点存储权限和剩余空间，再在原弹窗重试。过期清理失败时，也能先恢复要保留的项目。 |
+| 回收站已清空但文件还在 | [桌面存储](apps/web/src/core/project/desktop-storage.ts) → [自托管存储](apps/server/src/storage.ts) | 等待列表保存成功。同一会话再次保存列表时可重试清理。换账号或项目重新出现时中止。自托管还会核对列表版本和清理资格，[清理记录](apps/server/src/project-revisions.ts)在服务重启或超出容量时可能丢失，这种情况下文件会保留。共享素材保留。 |
 | 远程工具找不到项目 | [远程项目接口](apps/server/src/projects-api.ts) → [按账号分隔的存储](apps/server/src/storage.ts) | 先核对个人令牌所属账号和回收站。远程工具只能读取服务器里的项目。 |
 
 ## 从本机导出到访客播放
@@ -128,6 +133,8 @@ flowchart LR
 
 ## 排查桌面生成任务
 
+桌面端同时开启令牌 API 时，`/api/tasks` 只列出本机任务，`/api/v1/tasks` 按调用方隔离。对照[混合运行测试](apps/server/src/engine/isolation.test.ts)检查事件流、结果读取和恢复时的付款来源。
+
 先用 [引擎路由](apps/server/src/engine/routes.ts) 和 [任务执行器](apps/server/src/engine/engine.ts) 区分本地排队、供应商执行中和结果待接收。再看 [页面如何接收快照和增量事件](apps/web/src/core/generation/useEngineTasks.ts)。
 
 例如，关掉窗口后再打开，宫格任务已经完成，但分镜仍为空。先看任务 ID、项目 ID 和母图卡片 ID 能否对应，再看原分镜有没有被修改。已改动的分镜会保留，母图可以手动切分。遇到提交结果不确定的情况，[队列核对逻辑](apps/web/src/core/generation/grid-queue.ts) 只读取本机任务。重新发起生成前请先核对供应商记录。
@@ -141,8 +148,11 @@ flowchart LR
 ## 追踪一次团队邀请
 
 1. [团队页](apps/web/src/core/team/TeamsPage.tsx)按当前登录会话加载[团队列表和详情](apps/web/src/core/team/teams.ts)。新建项目弹窗共用这份列表。列表读取失败时可重试，个人项目仍可创建。
-2. 创建者发出邀请时，[账号服务](apps/api/src/frameout_api/teams.py)在数据库事务中核对[人数上限](deploy/README.md#限制每个团队的人数)。待注册和有效邮件邀请都会预留名额。过期邮件仍可在面板查看，重发需要空位。启用 [SMTP](deploy/README.md#发送团队邀请邮件) 后，事务提交才[发送邮件](apps/api/src/frameout_api/invite_mail.py)。若投递失败，面板会重新读取记录，创建者可以取消或手动重发。新版面板提交时携带邀请版本，账号服务在锁定团队后核对版本。如果另一页面已经重发或取消，返回 `409 INVITE_CHANGED`，面板刷新后由创建者再次决定。
+2. 创建者发出邀请时，[账号服务](apps/api/src/frameout_api/teams.py)在数据库事务中核对[人数上限](deploy/README.md#限制每个团队的人数)。符合域名规则的待注册邀请和有效邮件邀请都会预留名额。过期邮件仍可在面板查看，重发需要空位。启用 [SMTP](deploy/README.md#发送团队邀请邮件) 后，事务提交才[发送邮件](apps/api/src/frameout_api/invite_mail.py)。若投递失败，面板会重新读取记录，创建者可以取消或手动重发。新版面板提交时携带邀请版本，账号服务在锁定团队后核对版本。如果另一页面已经重发或取消，返回 `409 INVITE_CHANGED`，面板刷新后由创建者再次决定。
 3. 收件人打开 `#/join/{token}`，登录后通过 [Express 账号代理](apps/server/src/account.ts)向 `/teams/invitations/preview` 请求团队名和截止时间。只有受邀邮箱的登录会话可以预览。点击确认后，`/teams/invitations/accept` 再次验证链接和名额，成功后删除邀请。未启用邮件时，新邀请走[注册入组流程](apps/api/src/frameout_api/main.py)，已注册账号可直接加入。
+4. 若返回 `INVITE_DOMAIN_BLOCKED`，核对[受邀邮箱规则](apps/api/src/frameout_api/invite_domains.py)与[域名配置](deploy/README.md#限制团队受邀邮箱域名) `FRAMEOUT_TEAM_INVITE_DOMAINS`。留空不限制，子域名须单独列出。原有成员不变，受限的旧邀请可取消且暂停占用名额。
+
+成员离队后重新加入会生成新的[入队标识](apps/api/src/frameout_api/team_assignments.py)。收到 `409 MEMBERSHIP_CHANGED` 时，刷新[成员管理](apps/web/src/core/team/TeamsPage.tsx)或[钱包](apps/web/src/core/team/TeamWallet.tsx)，核对新成员后再操作。[剧集草稿](apps/web/src/core/team/useSeriesDrafts.ts)里的旧授权须移除并重新选择。旧客户端省略标识时无法提供这项保护。
 
 ## 追踪一次团队交付
 
@@ -285,6 +295,16 @@ pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/fine-cut/Fin
 pnpm --filter @frameout/server exec vitest run --maxWorkers=2 src/render/recovery.test.ts src/render/restore-order.test.ts src/render/remove.test.ts src/object-store.test.ts
 pnpm --filter @frameout/server exec vitest run --maxWorkers=2 src/oidc-provisioning.test.ts src/oidc.test.ts
 (cd apps/api && uv run pytest -q tests/test_oidc_provisioning.py)
+```
+
+检查项目清理、渲染输入、剪辑交付和团队授权时，以下命令使用本机文件与模拟请求。
+
+```sh
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/shell/lobby/trash-write.test.tsx src/core/project/trash-retry.test.ts
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/film/handoff-language.test.tsx src/core/team/TeamMembership.test.tsx
+pnpm --filter @frameout/server exec vitest run --maxWorkers=2 src/render/inputs.test.ts src/task-results.test.ts src/engine/isolation.test.ts
+pnpm --filter @frameout/server exec vitest run --maxWorkers=2 src/invite-domains.test.ts src/storage-create.test.ts
+(cd apps/api && uv run pytest -q tests/test_membership.py tests/test_invite_domains.py)
 ```
 
 提交前按[贡献指南](CONTRIBUTING.md)运行 `pnpm check`。
