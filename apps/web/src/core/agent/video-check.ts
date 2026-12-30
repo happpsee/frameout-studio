@@ -52,7 +52,9 @@ function greyGrid({ data, width, height }: ImageData, block: number) {
   return grid;
 }
 
-async function motion(card: Card, signal?: AbortSignal) {
+type Interval = { from: number; to: number };
+
+async function motion(card: Card, signal?: AbortSignal, range?: Interval) {
   const video = await loadVideo(card.src);
   try {
     const rows = Math.round((MOTION_WIDTH * video.videoHeight) / video.videoWidth);
@@ -61,7 +63,9 @@ async function motion(card: Card, signal?: AbortSignal) {
     const step = 1 / MOTION_RATE;
     const changes: number[] = [];
     let previous: Float32Array | null = null;
-    for (let time = 0; time < video.duration; time += step) {
+    const start = range?.from ?? 0;
+    const end = Math.min(range?.to ?? video.duration, video.duration);
+    for (let time = start; time < end; time += step) {
       signal?.throwIfAborted();
       await seek(video, time);
       signal?.throwIfAborted();
@@ -74,7 +78,11 @@ async function motion(card: Card, signal?: AbortSignal) {
       }
       previous = grid;
     }
-    return { seconds: round(video.duration), still: stillSpans(changes, step), changes };
+    const still = stillSpans(changes, step).map(({ from, to }) => ({
+      from: start + from,
+      to: start + to,
+    }));
+    return { seconds: round(video.duration), still, changes };
   } finally {
     video.removeAttribute('src');
     video.load();
@@ -171,8 +179,8 @@ async function sound(card: Card) {
 }
 
 /** Stretches of a video card where the picture barely moves, in seconds of the card. */
-export const stillParts = async (card: Card, signal?: AbortSignal) =>
-  (await motion(card, signal)).still;
+export const stillParts = async (card: Card, signal?: AbortSignal, range?: Interval) =>
+  (await motion(card, signal, range)).still;
 
 /** check_video: where the picture stands still, and how the sound runs. An audio card has no picture. */
 export async function checkVideo(card: Card) {

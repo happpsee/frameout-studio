@@ -56,7 +56,7 @@ function Loudness({ value, onChange }: { value: number; onChange: (value: number
 }
 
 export type ShotActions = {
-  trim: (patch: { from?: number; duration?: number }) => void;
+  trim: (patch: { from?: number; duration?: number; hold?: boolean }) => void;
   /** Sets how long the shot plays, letting it run past its video on the last frame. */
   hold: (duration: number) => void;
   fades: (patch: { fadeIn?: number; fadeOut?: number }) => void;
@@ -177,26 +177,34 @@ export function ShotInspector({
  * or the longest still stretch in its middle.
  */
 function StillFixes({ shot, card, actions }: { shot: Shot; card: Card; actions: ShotActions }) {
-  const stills = useStillSpans(card) ?? [];
+  const stills = useStillSpans(card, shot) ?? [];
   const from = shot.from ?? 0;
   const end = from + shot.duration;
   const head = stills.find(span => span.from <= from + 0.1 && span.to > from + 0.3);
   const tail = stills.find(span => span.to >= end - 0.1 && span.from < end - 0.3);
+  // Keep at least half a second after an automatic cut. A detected stretch
+  // can extend far beyond either edge of this particular shot.
+  const removable = Math.max(0, shot.duration - 0.5);
+  const startCut = head ? Math.min(head.to - from, removable) : 0;
+  const endCut = tail ? Math.min(end - tail.from, removable) : 0;
   const middle = stills
     .filter(span => span.from > from + 0.3 && span.to < end - 0.3 && span.to - span.from >= 0.8)
     .sort((a, b) => b.to - b.from - (a.to - a.from))[0];
   return (
     <>
-      {head && (
+      {startCut > 0 && (
         <button
           type="button"
           className="fo-inspector-fix"
-          onClick={() => {
-            const cut = Math.min(head.to - from, shot.duration - 0.5);
-            actions.trim({ from: from + cut, duration: shot.duration - cut });
-          }}
+          onClick={() =>
+            actions.trim({
+              from: from + startCut,
+              duration: shot.duration - startCut,
+              hold: end > (card.duration ?? Infinity),
+            })
+          }
         >
-          剪掉开头定格 {round(head.to - from)} {msg('秒', 's')}
+          剪掉开头定格 {round(startCut)} {msg('秒', 's')}
         </button>
       )}
       {middle && (
@@ -209,13 +217,13 @@ function StillFixes({ shot, card, actions }: { shot: Shot; card: Card; actions: 
           剪掉中间定格 {round(middle.to - middle.from)} {msg('秒', 's')}
         </button>
       )}
-      {tail && (
+      {endCut > 0 && (
         <button
           type="button"
           className="fo-inspector-fix"
-          onClick={() => actions.trim({ duration: Math.max(0.5, tail.from - from) })}
+          onClick={() => actions.trim({ duration: shot.duration - endCut })}
         >
-          剪掉结尾定格 {round(end - tail.from)} {msg('秒', 's')}
+          剪掉结尾定格 {round(endCut)} {msg('秒', 's')}
         </button>
       )}
     </>

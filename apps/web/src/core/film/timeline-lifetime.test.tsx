@@ -1,6 +1,9 @@
 import { act, cleanup, render, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Card } from '../../types';
+import { ShotInspector } from './TimelineInspector';
+import { initialState } from '../project/project';
+import { Inspector } from './TimelinePanels';
 import { Frames } from './TimelineLanes';
 import { useFilmstrip, useSoundPeaks, useStillSpans } from './timeline-media';
 
@@ -190,4 +193,135 @@ it('drops successful peaks and empty still results independently of an active fi
   expect(fetch).toHaveBeenCalledTimes(2);
   expect(media.loadVideo).toHaveBeenCalledTimes(3);
   expect(strip.result.current?.frames[0].close).not.toHaveBeenCalled();
+});
+
+it('samples near a late shot, keeps source times and shares the cache between adjacent edits', async () => {
+  const clip = { ...card('long-take'), duration: 3600 };
+  media.loadVideo.mockImplementation(async () => video(clip.duration));
+  const useShotMedia = (from: number) => {
+    const shot = { from, duration: 3 };
+    return { strip: useFilmstrip(clip, shot), stills: useStillSpans(clip, shot) };
+  };
+  const first = renderHook(useShotMedia, { initialProps: 3586 });
+  await waitFor(() => expect(first.result.current.stills).toBeDefined());
+  const { strip, stills } = first.result.current;
+  expect(strip?.frames.length).toBeLessThan(50);
+  expect(strip?.step).toBe(0.5);
+  expect(strip!.offset).toBeGreaterThan(3570);
+  expect(stills).toHaveLength(1);
+  expect(stills![0].from).toBeLessThanOrEqual(3585);
+  expect(stills![0].to).toBeGreaterThanOrEqual(3589);
+  expect(media.seek.mock.calls.every(([, time]) => time > 3570 && time < 3600)).toBe(true);
+  const duplicate = renderHook(useShotMedia, { initialProps: 3586.2 });
+  await waitFor(() => expect(duplicate.result.current.strip).toBe(strip));
+  expect(duplicate.result.current.stills).toBe(stills);
+  expect(media.loadVideo).toHaveBeenCalledTimes(2);
+  first.rerender(42);
+  expect(first.result.current.strip).toBeUndefined();
+  await waitFor(() => expect(first.result.current.stills).toBeDefined());
+  expect(first.result.current.stills![0].to).toBeLessThan(60);
+  expect(first.result.current.strip).not.toBe(strip);
+  expect(strip!.frames[0].close).not.toHaveBeenCalled();
+  duplicate.unmount();
+  await waitFor(() => expect(strip!.frames[0].close).toHaveBeenCalledOnce());
+});
+
+it('bounds a full trim strip while retaining samples near the end of a long source', async () => {
+  media.loadVideo.mockResolvedValueOnce(video(3600));
+  const viewer = renderHook(() => useFilmstrip(card('overview')));
+  await waitFor(() => expect(viewer.result.current).toBeTruthy());
+  const strip = viewer.result.current!;
+  expect(strip.frames.length).toBeLessThanOrEqual(320);
+  expect(strip.frames.length * strip.step).toBeCloseTo(3600);
+  expect(media.seek.mock.calls.at(-1)![1]).toBeGreaterThan(3580);
+});
+
+it('uses the visible part of a narrow tile instead of a frame several seconds after the cut', () => {
+  const drawImage = vi.fn();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    drawImage,
+    scale: vi.fn(),
+  } as unknown as CanvasRenderingContext2D);
+  const strip = {
+    frames: Array.from({ length: 24 }, frame) as unknown as ImageBitmap[],
+    step: 0.5,
+    offset: 200,
+  };
+  const view = render(<Frames strip={strip} from={202} duration={0.5} scale={6} />);
+  expect(drawImage.mock.calls[0][0]).toBe(strip.frames[4]);
+  view.rerender(<Frames strip={strip} from={202.1} duration={0.5} scale={6} />);
+  expect(drawImage.mock.calls[1][0]).toBe(strip.frames[5]);
+});
+
+it('limits suggested still removal to the current shot and never lengthens a short shot', async () => {
+  const clip = { ...card('held'), duration: 300 };
+  media.loadVideo.mockImplementation(async () => video(clip.duration));
+  const trim = vi.fn();
+  const actions = {
+    trim,
+    hold: vi.fn(),
+    fades: vi.fn(),
+    cut: vi.fn(),
+    volume: vi.fn(),
+    move: vi.fn(),
+    remove: vi.fn(),
+    preview: vi.fn(),
+  };
+  const view = (duration: number) => (
+    <ShotInspector
+      card={clip}
+      shot={{ id: 's', cardId: clip.id, from: 200, duration }}
+      number={1}
+      count={1}
+      start={0}
+      actions={actions}
+    />
+  );
+  const inspector = render(view(3));
+  const head = await inspector.findByText(/剪掉开头定格/);
+  const tail = inspector.getByText(/剪掉结尾定格/);
+  expect(head.textContent).toContain('2.5');
+  expect(tail.textContent).toContain('2.5');
+  head.click();
+  expect(trim).toHaveBeenCalledWith({ from: 202.5, duration: 0.5, hold: false });
+  tail.click();
+  expect(trim).toHaveBeenLastCalledWith({ duration: 0.5 });
+  inspector.rerender(view(0.2));
+  expect(inspector.queryByText(/剪掉/)).toBeNull();
+});
+
+it('takes a dedicated frame when a short shot falls between two regular samples', async () => {
+  const clip = { ...card('flash'), duration: 5 };
+  media.loadVideo.mockResolvedValueOnce(video(5));
+  const view = renderHook(() => useFilmstrip(clip, { from: 1.1, duration: 0.1 }));
+  await waitFor(() => expect(view.result.current).toBeTruthy());
+  expect(view.result.current!.offset).toBeCloseTo(1.1);
+  expect(view.result.current!.frames).toHaveLength(1);
+});
+
+it('keeps a deliberate end hold when trimming the still head of a shot', async () => {
+  const clip = { ...card('freeze'), duration: 300 };
+  media.loadVideo.mockImplementation(async () => video(clip.duration));
+  const shot = { id: 's', cardId: clip.id, from: 298, duration: 3 };
+  const project = { ...initialState(), cards: [clip], sequence: [shot] };
+  const errors: unknown[] = [];
+  const inspector = render(
+    <Inspector
+      project={project}
+      pick={{ kind: 'shot', id: 's' }}
+      commit={recipe => {
+        try {
+          recipe(project);
+        } catch (error) {
+          errors.push(error);
+        }
+      }}
+      onPreview={vi.fn()}
+      setPick={vi.fn()}
+    />,
+  );
+  (await inspector.findByText(/剪掉开头定格/)).click();
+  expect(errors).toEqual([]);
+  expect(shot.from).toBe(299.75);
+  expect(shot.from + shot.duration).toBe(301);
 });

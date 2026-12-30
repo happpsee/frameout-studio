@@ -99,8 +99,8 @@ function ShotBlock({
   const thumbnail = useSyncExternalStore(thumbnails.subscribe, () => thumbnails.peek(card));
   useEffect(() => thumbnails.request(card), [card]);
   const image = card.kind === 'image' ? card.src : (card.poster ?? thumbnail?.src);
-  const stills = useStillSpans(card) ?? [];
-  const strip = useFilmstrip(card);
+  const strip = useFilmstrip(card, shot);
+  const stills = useStillSpans(card, shot) ?? [];
   const from = shot.from ?? 0;
   return (
     <div
@@ -303,12 +303,17 @@ export function Frames({
     element.height = height * ratio;
     context.scale(ratio, ratio);
     const frameWidth = (first.width / first.height) * height;
+    const last = strip.frames.length - 1;
+    const start = Math.min(last, Math.max(0, Math.ceil((from - strip.offset) / strip.step)));
+    const end = Math.min(last, Math.ceil((from + duration - strip.offset) / strip.step) - 1);
     for (let x = 0; x < width; x += frameWidth) {
-      const time = from + (x + frameWidth / 2) / scale;
-      const frame = strip.frames[Math.min(strip.frames.length - 1, Math.floor(time / strip.step))];
+      const center = x + Math.min(frameWidth, width - x) / 2;
+      const time = from + (center / width) * duration;
+      const index = Math.floor((time - strip.offset) / strip.step);
+      const frame = strip.frames[Math.max(start, Math.min(end, index))];
       context.drawImage(frame, x, 0, frameWidth, height);
     }
-  }, [strip, from, scale, width]);
+  }, [strip, from, duration, width]);
   return <canvas ref={canvas} className="fo-shot-frames" style={{ width }} aria-hidden="true" />;
 }
 
