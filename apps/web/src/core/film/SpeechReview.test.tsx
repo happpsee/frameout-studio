@@ -49,7 +49,7 @@ function open(project = example()) {
       project={next}
       active={active}
       update={fn => {
-        commits.push(produce(next, fn));
+        commits.push(produce(commits.at(-1) ?? next, fn));
       }}
       config={defaults('ark')}
       toast={vi.fn()}
@@ -185,12 +185,12 @@ it('skips overlapping replacement ranges and clips cues to the approved source w
   ]);
   const { commits } = open(p);
   fireEvent.click(button('确认识别 2 段'));
-  await waitFor(() => expect(commits).toHaveLength(1));
+  await waitFor(() => expect(commits).toHaveLength(2));
   expect(api.speechWav.mock.calls.map(([p]) => p)).toMatchObject([
     { from: 3, length: 1 },
     { from: 6, length: 1 },
   ]);
-  expect(commits[0].subtitles).toMatchObject([
+  expect(commits[1].subtitles).toMatchObject([
     { at: 0, length: 1, follow: { shotId: 's', time: 3 } },
     { at: 3, length: 1, follow: { shotId: 's', time: 6 } },
   ]);
@@ -217,4 +217,38 @@ it('disables oversized cloud recordings and never describes unreadable audio as 
   fireEvent.click(button('确认识别 1 段'));
   await waitFor(() => expect(dialog().getByRole('status').textContent).toContain('没有可读取'));
   expect(api.heardLines).not.toHaveBeenCalled();
+});
+
+it('distinguishes two source ranges mixed at the same timeline position', async () => {
+  const p = example();
+  p.sequence[0].volume = 0;
+  p.cards[1].duration = 70;
+  const clip = { ...p.sounds![0], from: 0, length: 2, at: 0 };
+  p.sounds = [clip, { ...clip, id: 'b', from: 59.96 }];
+  const { commits } = open(p);
+  const first = dialog().getByRole('checkbox', { name: /素材 00:00\.000 – 00:02\.000/ });
+  expect(dialog().getByRole('checkbox', { name: /素材 00:59\.960 – 01:01\.960/ })).toBeTruthy();
+  fireEvent.click(first);
+  fireEvent.click(button('确认识别 1 段'));
+  await waitFor(() => expect(commits).toHaveLength(1));
+  expect(api.speechWav).toHaveBeenCalledOnce();
+  expect(api.speechWav.mock.calls[0][0]).toMatchObject({ id: 'sound-b', from: 59.96, length: 2 });
+});
+
+it('saves the first completed segment before leaving with the second in flight', async () => {
+  let finish!: (value: unknown) => void;
+  api.heardLines.mockResolvedValueOnce([cue]).mockReturnValueOnce(
+    new Promise(resolve => {
+      finish = resolve;
+    }),
+  );
+  const p = example();
+  const { commits, change } = open(p);
+  fireEvent.click(button(/确认识别/));
+  await waitFor(() => expect(api.heardLines).toHaveBeenCalledTimes(2));
+  change(p, false);
+  await act(async () => finish([cue]));
+  expect(api.heardLines.mock.calls[1][1].aborted).toBe(true);
+  expect(commits).toHaveLength(1);
+  expect(commits[0].subtitles).toMatchObject([{ text: cue.text, at: 0 }]);
 });

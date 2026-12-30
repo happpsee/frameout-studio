@@ -1,4 +1,4 @@
-import type { ProjectState } from '../../types';
+import type { ProjectState, UpdateProject } from '../../types';
 import { heardLines } from '../voice/voices';
 import { filmPlan } from './film-plan';
 import { addTranscript, speechTargets, speechWav, type SpeechTarget } from './speech-media';
@@ -6,7 +6,6 @@ import type { PlacedSubtitle } from './subtitle-style';
 
 type Span = { start: number; end: number };
 export type Part = { target: SpeechTarget; at: number; offset: number; length: number };
-type Heard = { part: Part; cues: PlacedSubtitle[] };
 
 function subtract(spans: Span[], mask: Span) {
   return spans.flatMap(({ start, end }) => {
@@ -73,7 +72,8 @@ export function samePart(a: Part, b: Part) {
 }
 
 export type Outcome = {
-  heard: Heard[];
+  completed: number;
+  added: number;
   skipped: number;
   stopped?: 'cancelled' | 'changed' | 'failed';
 };
@@ -84,8 +84,9 @@ export async function recognizeFilm(
   current: (part: Part) => boolean,
   progress: (index: number) => void,
   signal: AbortSignal,
+  update: UpdateProject,
 ) {
-  const outcome: Outcome = { heard: [], skipped: 0 };
+  const outcome: Outcome = { completed: 0, added: 0, skipped: 0 };
   for (const [index, part] of parts.entries()) {
     const reason = (): Outcome['stopped'] =>
       signal.aborted ? 'cancelled' : !current(part) ? 'changed' : undefined;
@@ -102,41 +103,39 @@ export async function recognizeFilm(
       outcome.skipped++;
       continue;
     }
+    let cues: PlacedSubtitle[];
     try {
-      const cues = await heardLines(wav, signal);
-      if (signal.aborted) {
-        outcome.stopped = 'cancelled';
-        break;
-      }
-      if (!current(part)) {
-        outcome.stopped = 'changed';
-        break;
-      }
-      outcome.heard.push({ part, cues });
+      cues = await heardLines(wav, signal);
     } catch {
       outcome.stopped = signal.aborted ? 'cancelled' : 'failed';
       break;
     }
+    const stopped = reason();
+    if (stopped) return { ...outcome, stopped };
+    // Commit each accepted reply before the next request. Leaving the editor
+    // can unmount the dialog and abort an in-flight segment at any time.
+    if (cues.length) {
+      let added: number | undefined;
+      update(draft => {
+        added = addHeard(draft, part, cues);
+      });
+      if (added === undefined) return { ...outcome, stopped: 'changed' as const };
+      outcome.added += added;
+    }
+    outcome.completed++;
   }
   return outcome;
 }
 
-/** Re-check the exact approved recording and place replies back on the original cut. */
-export function addHeard(draft: ProjectState, heard: Heard[]) {
+/** Re-check the exact approved recording and place the reply back on the original cut. */
+function addHeard(draft: ProjectState, part: Part, cues: PlacedSubtitle[]) {
+  if (!recognitionParts(draft).some(p => samePart(p, part))) return;
   const before = draft.subtitles?.length ?? 0;
-  const parts = recognitionParts(draft);
-  let changed = 0;
-  for (const { part, cues } of heard) {
-    if (!parts.some(p => samePart(p, part))) {
-      changed++;
-      continue;
-    }
-    const placed = cues.flatMap(cue => {
-      const start = Math.max(0, cue.at);
-      const end = Math.min(cue.at + cue.length, part.length);
-      return end > start ? [{ text: cue.text, at: start + part.offset, length: end - start }] : [];
-    });
-    if (placed.length) addTranscript(draft, part.target, placed);
-  }
-  return { added: (draft.subtitles?.length ?? 0) - before, changed };
+  const placed = cues.flatMap(cue => {
+    const start = Math.max(0, cue.at);
+    const end = Math.min(cue.at + cue.length, part.length);
+    return end > start ? [{ text: cue.text, at: start + part.offset, length: end - start }] : [];
+  });
+  if (placed.length) addTranscript(draft, part.target, placed);
+  return (draft.subtitles?.length ?? 0) - before;
 }

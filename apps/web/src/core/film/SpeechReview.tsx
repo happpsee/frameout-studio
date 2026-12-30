@@ -6,36 +6,37 @@ import {
   recognitionParts,
   samePart,
   recognizeFilm,
-  addHeard,
   type Outcome,
   type Part,
 } from './recognize-lines';
-import { clockLabel } from './time-label';
+import { timeLabel } from './time-label';
 import './SpeechReview.css';
 
 // Match the relay's 60 MiB cap for mono 16 kHz PCM, including the WAV header.
 const fits = ({ length }: Part) => 44 + Math.ceil(length * 16000) * 2 <= 60 * 1024 * 1024;
 const seconds = (n: number) => `${Number(n.toFixed(3))} ${msg('秒', 's')}`;
 
-function result({ stopped, skipped, heard }: Outcome, added: number, changed: number) {
+function result({ stopped, skipped, completed, added }: Outcome) {
   const messages = [
     stopped === 'cancelled' && msg('已停止。', 'Stopped.'),
     stopped === 'failed' &&
       msg('识别失败，未自动重试。', 'Transcription failed. No automatic retry.'),
-    (stopped === 'changed' || changed > 0) &&
-      msg('片段已变化，请重新核对。', 'Clips changed. Review them again.'),
+    stopped === 'changed' && msg('片段已变化，请重新核对。', 'Clips changed. Review them again.'),
     skipped > 0 &&
       msg(`${skipped} 段没有可读取的声音。`, `Could not read audio from ${skipped} clips.`),
-    !stopped &&
-      !changed &&
-      heard.length > 0 &&
-      !added &&
-      msg('未识别到台词。', 'No speech detected.'),
+    !stopped && completed > 0 && !added && msg('未识别到台词。', 'No speech detected.'),
     msg(`已添加 ${added} 条字幕`, `Subtitles added: ${added}`),
-    (stopped || changed) &&
-      msg('已发送的请求仍可能计费。', 'Submitted requests may still incur charges.'),
+    stopped && msg('已发送的请求仍可能计费。', 'Submitted requests may still incur charges.'),
   ];
   return messages.filter(Boolean).join(' ');
+}
+
+function range(start: number, length: number) {
+  const at = (s: number) => {
+    const ms = Math.round(s * 1000);
+    return timeLabel(Math.floor(ms / 1000)) + '.' + String(ms % 1000).padStart(3, '0');
+  };
+  return at(start) + ' – ' + at(start + length);
 }
 
 function ClipOption({
@@ -53,12 +54,17 @@ function ClipOption({
     <label>
       <input type="checkbox" checked={checked} disabled={busy || !fits(part)} onChange={toggle} />
       <span>
-        <strong>{part.target.card.name}</strong>
-        <small>
+        <strong>
+          {part.target.card.name} ·{' '}
           {part.target.id.startsWith('shot-')
             ? msg('镜头原声', 'Shot audio')
-            : msg('音轨', 'Audio track')}{' '}
-          · {clockLabel(part.at)} – {clockLabel(part.at + part.length)}
+            : msg('音轨', 'Audio track')}
+        </strong>
+        <small>
+          {msg('成片', 'Film')} {range(part.at, part.length)}
+        </small>
+        <small>
+          {msg('素材', 'Source')} {range(part.target.from + part.offset, part.length)}
         </small>
       </span>
       <span>
@@ -98,14 +104,8 @@ export default function SpeechReview({ project, update, onClose }: Props) {
     work.current = controller;
     const current = (part: Part) => recognitionParts(latest.current).some(c => samePart(c, part));
     try {
-      const outcome = await recognizeFilm(approved, current, setIndex, controller.signal);
-      if (work.current !== controller) return;
-      let counts = { added: 0, changed: 0 };
-      if (outcome.heard.some(h => h.cues.length))
-        update(draft => {
-          counts = addHeard(draft, outcome.heard);
-        });
-      setStatus(result(outcome, counts.added, counts.changed));
+      const outcome = await recognizeFilm(approved, current, setIndex, controller.signal, update);
+      if (work.current === controller) setStatus(result(outcome));
     } catch {
       if (work.current === controller)
         setStatus(
