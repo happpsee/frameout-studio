@@ -82,17 +82,38 @@ const latestCast = (projects: WorldProject[]) =>
     undefined,
   )?.cast ?? [];
 
+/** A previous visit must not supply the next episode number or cast, even on A → B → A. */
+function useEpisodes(id?: string) {
+  const [attempt, setAttempt] = useState(0);
+  const [loaded, setLoaded] = useState<{ id: string; projects: WorldProject[] | null }>();
+  useEffect(() => {
+    setLoaded(undefined);
+    if (!id) return;
+    let current = true;
+    void worldProjects(id).then(
+      projects => current && setLoaded({ id, projects }),
+      () => current && setLoaded({ id, projects: null }),
+    );
+    return () => {
+      current = false;
+    };
+  }, [id, attempt]);
+  const projects = loaded?.id === id ? loaded?.projects : undefined;
+  return { projects, retry: () => setAttempt(value => value + 1) };
+}
+
 function Episodes({
   world,
   projects,
   onOpenProject,
 }: {
   world: World;
-  projects: WorldProject[];
+  projects: WorldProject[] | null | undefined;
   onOpenProject: (id: string) => void;
 }) {
   const [planning, setPlanning] = useState(false);
   const next = () => {
+    if (!projects) return;
     const title = msg(
       `${world.name} · 第 ${projects.length + 1} 集`,
       `${world.name} · Part ${projects.length + 1}`,
@@ -103,19 +124,33 @@ function Episodes({
     <div
       className="fo-world-episodes"
       aria-label={msg('这个世界观里的项目', 'Projects in this world')}
+      aria-busy={projects === undefined}
     >
-      {projects.map(project => (
+      {projects === null && (
+        <span role="alert">
+          {msg(
+            '剧集读取失败，请再次选择当前世界观重试。',
+            'Could not load episodes. Select this world again to retry.',
+          )}
+        </span>
+      )}
+      {projects?.map(project => (
         <button key={project.id} type="button" onClick={() => onOpenProject(project.id)}>
           {project.title}
         </button>
       ))}
-      <button type="button" className="is-dashed" onClick={next}>
+      <button type="button" className="is-dashed" disabled={!projects} onClick={next}>
         + {msg('新的一集', 'New part')}
       </button>
-      <button type="button" className="is-dashed" onClick={() => setPlanning(true)}>
+      <button
+        type="button"
+        className="is-dashed"
+        disabled={!projects}
+        onClick={() => setPlanning(true)}
+      >
         {msg('整部导入，按集分好', 'Plan a whole book')}
       </button>
-      {planning && (
+      {planning && projects && (
         <BookPlan
           worldName={world.name}
           existing={projects.length}
@@ -171,20 +206,36 @@ function Problem() {
   );
 }
 
+function EmptyWorlds() {
+  return (
+    <section className="fo-worlds-empty">
+      <h1>
+        {msg(
+          '把人物、道具和场景放进世界观，每一集都能用',
+          'Keep characters, props and places in a world, for every part of a series',
+        )}
+      </h1>
+      <p>
+        {msg(
+          '同一个人物在第二集、第三集，甚至另一部片子里出场时，不用再找参考图、复制设定：写镜头时写他的名字，帧外会带上他的设定图。',
+          'When a character comes back in another part, there is no need to find the pictures again: name them in a shot and FRAMEOUT sends their sheet.',
+        )}
+      </p>
+    </section>
+  );
+}
+
 export default function WorldsPage({ onOpenProject }: { onOpenProject: (id: string) => void }) {
   const library = useWorldLibrary();
   const [worldId, setWorldId] = useState<string>();
   const [kind, setKind] = useState<AssetKind>('character');
   const [assetId, setAssetId] = useState<string>();
-  const [projects, setProjects] = useState<WorldProject[]>([]);
   const upload = useRef<HTMLInputElement>(null);
   const teams = useSyncExternalStore(subscribeTeams, teamsSnapshot);
   const [teamId, setTeamId] = useState<string>();
   const team = teams.find(item => item.id === teamId);
   const world = library?.worlds.find(item => item.id === worldId) ?? library?.worlds[0];
-  useEffect(() => {
-    if (world) attempt(worldProjects(world.id).then(setProjects, () => setProjects([])));
-  }, [world, library]);
+  const { projects, retry } = useEpisodes(team ? undefined : world?.id);
   if (!library) return <main className="fo-worlds" aria-busy="true" />;
   const assets = library.assets.filter(asset => asset.worldId === world?.id);
   const shown = assets.filter(asset => asset.kind === kind);
@@ -198,7 +249,11 @@ export default function WorldsPage({ onOpenProject }: { onOpenProject: (id: stri
             key={item.id}
             type="button"
             aria-pressed={!team && item.id === world?.id}
-            onClick={() => (setWorldId(item.id), setTeamId(undefined))}
+            onClick={() => {
+              if (item.id === world?.id && projects === null) retry();
+              setWorldId(item.id);
+              setTeamId(undefined);
+            }}
           >
             <strong>{item.name}</strong>
             <span>
@@ -215,20 +270,7 @@ export default function WorldsPage({ onOpenProject }: { onOpenProject: (id: stri
       {team ? (
         <TeamLibrary team={team} />
       ) : !world ? (
-        <section className="fo-worlds-empty">
-          <h1>
-            {msg(
-              '把人物、道具和场景放进世界观，每一集都能用',
-              'Keep characters, props and places in a world, for every part of a series',
-            )}
-          </h1>
-          <p>
-            {msg(
-              '同一个人物在第二集、第三集，甚至另一部片子里出场时，不用再找参考图、复制设定：写镜头时写他的名字，帧外会带上他的设定图。',
-              'When a character comes back in another part, there is no need to find the pictures again: name them in a shot and FRAMEOUT sends their sheet.',
-            )}
-          </p>
-        </section>
+        <EmptyWorlds />
       ) : (
         <section className="fo-worlds-main">
           <header className="fo-worlds-head">
@@ -239,7 +281,12 @@ export default function WorldsPage({ onOpenProject }: { onOpenProject: (id: stri
               defaultValue={world.name}
               onBlur={event => attempt(updateWorld(world.id, { name: event.target.value }))}
             />
-            <Episodes world={world} projects={projects} onOpenProject={onOpenProject} />
+            <Episodes
+              key={`episodes-${world.id}`}
+              world={world}
+              projects={projects}
+              onOpenProject={onOpenProject}
+            />
           </header>
           <label className="fo-world-field">
             <span>
@@ -308,7 +355,7 @@ export default function WorldsPage({ onOpenProject }: { onOpenProject: (id: stri
                 }}
               />
             </div>
-            {asset && (
+            {asset && projects && (
               <AssetDetail
                 asset={asset}
                 projects={projects}

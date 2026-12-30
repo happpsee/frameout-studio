@@ -1,7 +1,7 @@
 // Which projects belong to a world, and where each of its assets appears: read from the saved
 // projects, so the world page can show a world's episodes and what changing an asset would touch.
-import { loadDesktopKeys, readStoredValue } from '../project/desktop-storage';
-import { listProjects, projectDataKeys } from '../project/projects';
+import { loadDesktopKeys } from '../project/desktop-storage';
+import { listProjects, projectDataKeys, type ProjectSummary } from '../project/projects';
 import { displayProjectTitle } from '../project/project';
 import { cleanProjectWorld, type CastEntry } from './cast';
 
@@ -15,36 +15,38 @@ export interface WorldProject {
 }
 
 export async function worldProjects(worldId: string): Promise<WorldProject[]> {
-  const projects = listProjects();
-  // One unreadable project must not hide the other episodes in this world.
-  await Promise.allSettled(
-    projects.map(project => loadDesktopKeys([projectDataKeys(project.id).project])),
+  // Validate before caching. Retrying after a repair must read the corrected bytes.
+  const reads = await Promise.allSettled(
+    listProjects().map(project => {
+      const key = projectDataKeys(project.id).project;
+      return loadDesktopKeys([key], read => episode(project, read(key), worldId));
+    }),
   );
-  return projects.flatMap(project => {
-    let saved: { world?: unknown; cards?: unknown } | null;
-    try {
-      saved = JSON.parse(readStoredValue(projectDataKeys(project.id).project) || 'null');
-    } catch {
-      return [];
-    }
-    const world = cleanProjectWorld(saved?.world);
-    if (world?.id !== worldId) return [];
-    const cards = (Array.isArray(saved?.cards) ? saved.cards : []).flatMap(card => {
-      const cast = cleanProjectWorld({ id: worldId, cast: card?.cast })?.cast ?? [];
-      return cast.length && typeof card.id === 'string'
-        ? [{ id: card.id, name: String(card.name ?? ''), cast }]
-        : [];
-    });
-    return [
-      {
-        id: project.id,
-        title: displayProjectTitle(project.title),
-        updatedAt: project.updatedAt,
-        cast: world.cast,
-        cards,
-      },
-    ];
+  // A blank canvas may have no file. Keep readable episodes if only some reads failed.
+  if (reads.length && reads.every(read => read.status === 'rejected'))
+    throw new Error('Could not read any projects');
+  return reads.flatMap(read => (read.status === 'fulfilled' ? read.value : []));
+}
+
+function episode(project: ProjectSummary, raw: string | null, worldId: string): WorldProject[] {
+  const saved: { world?: unknown; cards?: unknown } | null = JSON.parse(raw || 'null');
+  const world = cleanProjectWorld(saved?.world);
+  if (world?.id !== worldId) return [];
+  const cards = (Array.isArray(saved?.cards) ? saved.cards : []).flatMap(card => {
+    const cast = cleanProjectWorld({ id: worldId, cast: card?.cast })?.cast ?? [];
+    return cast.length && typeof card.id === 'string'
+      ? [{ id: card.id, name: String(card.name ?? ''), cast }]
+      : [];
   });
+  return [
+    {
+      id: project.id,
+      title: displayProjectTitle(project.title),
+      updatedAt: project.updatedAt,
+      cast: world.cast,
+      cards,
+    },
+  ];
 }
 
 /** Where an asset appears: per project, the shots made with it (in a given look, if asked). */
