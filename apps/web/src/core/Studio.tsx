@@ -5,7 +5,8 @@ import SaveToWorld from './world/SaveToWorld';
 import { msg } from '../i18n';
 import { displayProjectTitle } from './project/project';
 import { editorText as t, assetCount } from './editor-text';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { accountSnapshot, subscribeAccount } from '../shell/settings/account';
 import type { Card, ProjectState } from '../types';
 import { outdatedCards, outdatedCount } from './storyboard/outdated';
 import { useWorldLibrary } from './world/useWorldLibrary';
@@ -113,6 +114,8 @@ interface StudioProps {
 }
 
 export default function Studio(props: StudioProps) {
+  // Visible quotes follow changes to payment sources and the account site's price.
+  useSyncExternalStore(subscribeAccount, accountSnapshot);
   return (
     <ProjectPayment projectId={props.projectId}>
       <StudioContent {...props} />

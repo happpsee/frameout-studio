@@ -121,7 +121,10 @@ export function oidcRoutes(settings: Settings, fetchImpl: FetchImpl): Router {
     try {
       const me = await ask('GET', '/me', { authorization: `Bearer ${token}` });
       if (!me.ok) return send(res, failure(401, 'SIGNED_OUT', '企业账号登录已失效，请重新登录'));
-      res.json({ account: await me.json(), token });
+      const profile = await me.json();
+      if (!profile || typeof profile !== 'object' || Array.isArray(profile))
+        return send(res, failure(502, 'ACCOUNT_UNREACHABLE', '连不上帧外账号服务，请稍后重试'));
+      res.json({ account: { ...profile, model_markup: settings.markup }, token });
     } catch {
       send(res, failure(502, 'ACCOUNT_UNREACHABLE', '连不上帧外账号服务，请稍后重试'));
     }

@@ -1,4 +1,5 @@
-import { PROVIDERS, videoPrice } from '@frameout/shared';
+import { PROVIDERS } from '@frameout/shared';
+import { configuredQuote } from '../generation/pricing';
 import { msg } from '../../i18n';
 import type { AIConfig, Card } from '../../types';
 import {
@@ -72,12 +73,7 @@ export function comparisonModels(config: AIConfig, frames: Card[]) {
         duration,
         resolution,
       };
-      const price = videoPrice({
-        provider,
-        model: settings.videoModel,
-        resolution,
-        seconds: duration,
-      });
+      const price = configuredQuote(settings, 'video', 0, false);
       return { config: settings, price };
     });
     const price = variants.some(item => item.price === null)
