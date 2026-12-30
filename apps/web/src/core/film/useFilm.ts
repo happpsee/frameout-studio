@@ -7,7 +7,7 @@ import { pending } from '../canvas/CanvasCard';
 import { clamp } from '../canvas/canvas-camera';
 import { uid } from '../project/project';
 import type { PreviewItem } from './PreviewDialog';
-import { filmPlan } from './film-plan';
+import { filmPlan, playbackTime } from './film-plan';
 import type { PlacedSubtitle } from './subtitle-style';
 
 function clipDuration(card: Card) {
@@ -122,7 +122,7 @@ export function useFilm({
       title: card?.name ?? displayProjectTitle(project.title),
       sounds: plan.sounds,
       subtitles: plan.subtitles,
-      start,
+      start: card ? start : playbackTime(project.sequence, plan.shots, start),
     });
   }
   function updateDuration(card: Card, duration: number) {
