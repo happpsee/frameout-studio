@@ -3,11 +3,12 @@ import { editWithLookHistory, isVersion } from '../storyboard/input-versions';
 // by world ("哈利波特宇宙"). Kept once for the whole app, like the local asset shelf; a project
 // only records which world it belongs to and who is in its cast (see cast.ts).
 import { msg } from '../../i18n';
-import { loadDesktopKeys, readStoredValue, writeStoredValue } from '../project/desktop-storage';
+import { readWorldFile } from './world-file';
+import { loadDesktopKeys, UnconfirmedLibrarySave, WORLDS_KEY } from '../project/desktop-storage';
 import { discardImportedMedia, putMedia } from '../project/media-store';
 import { randomId } from '../project/random-id';
 
-export const WORLDS_KEY = 'frameout-worlds-v1';
+export { WORLDS_KEY, UnconfirmedLibrarySave };
 
 /** The same four words as a reference's role, so an asset's images go to the model with that role. */
 export type AssetKind = 'character' | 'prop' | 'scene' | 'style';
@@ -172,19 +173,8 @@ export function cleanLibrary(raw: unknown): WorldLibrary {
 let library: WorldLibrary | null = null;
 let loading: Promise<WorldLibrary> | null = null;
 const listeners = new Set<() => void>();
-const DAMAGED_KEY = `${WORLDS_KEY}-damaged`;
 
-/** What is saved now. A copy that cannot be read is kept aside, never silently written over. */
-function readSaved(): WorldLibrary {
-  const raw = readStoredValue(WORLDS_KEY);
-  if (!raw) return { worlds: [], assets: [] };
-  try {
-    return cleanLibrary(JSON.parse(raw));
-  } catch {
-    if (!readStoredValue(DAMAGED_KEY)) void writeStoredValue(DAMAGED_KEY, raw);
-    return { worlds: [], assets: [] };
-  }
-}
+const readSaved = () => readWorldFile(cleanLibrary, false).library;
 
 function settle(next: WorldLibrary) {
   library = next;
@@ -194,7 +184,7 @@ function settle(next: WorldLibrary) {
 
 export function loadLibrary(): Promise<WorldLibrary> {
   if (library) return Promise.resolve(library);
-  loading ??= loadDesktopKeys([WORLDS_KEY, DAMAGED_KEY]).then(
+  loading ??= loadDesktopKeys([WORLDS_KEY]).then(
     () => settle(readSaved()),
     (error: unknown) => {
       // Try again next time rather than staying stuck on one failed read.
@@ -242,9 +232,11 @@ let lastWrite = Promise.resolve();
 export function editLibrary(change: (draft: WorldLibrary) => void): Promise<WorldLibrary> {
   async function commit() {
     await loadLibrary();
-    const draft = readSaved();
+    // An inconclusive save invalidates the cached bytes. Read again before editing.
+    await loadDesktopKeys([WORLDS_KEY]);
+    const { library: draft, save } = readWorldFile(cleanLibrary, true);
     editWithLookHistory(draft, change);
-    await writeStoredValue(WORLDS_KEY, JSON.stringify(draft));
+    await save();
     return settle(draft);
   }
   const write = lastWrite.then(async () =>
@@ -305,7 +297,17 @@ export async function createAsset(
     looks: [look],
     createdAt: Date.now(),
   };
-  await editLibrary(draft => void draft.assets.push(asset));
+  try {
+    await editLibrary(draft => {
+      if (!draft.worlds.some(world => world.id === worldId))
+        throw new Error(msg('目标世界观已不存在', 'The destination world no longer exists.'));
+      draft.assets.push(asset);
+    });
+  } catch (error) {
+    if (!(error instanceof UnconfirmedLibrarySave) && look.images.length)
+      await discardImportedMedia(look.images[0].mediaId).catch(() => {});
+    throw error;
+  }
   return asset;
 }
 
