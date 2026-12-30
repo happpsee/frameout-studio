@@ -28,6 +28,36 @@ afterEach(() => {
   localStorage.clear();
 });
 
+it('does not offer a backup if an earlier version expects a different kind of the same media', async () => {
+  const fetch = vi.fn(async () => new Response(media()));
+  vi.stubGlobal('fetch', fetch);
+  const first = image('封面');
+  const project = initialState();
+  project.cards = [first];
+  project.checkpoints = [
+    {
+      id: 'v1',
+      name: '旧版本',
+      createdAt: 1,
+      state: { ...initialState(), cards: [{ ...first, kind: 'video' }] },
+    },
+  ];
+  await expect(createProjectBackup(project)).rejects.toThrow('无法备份');
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it('does not silently drop a dangling shot when writing a backup', async () => {
+  const project = initialState();
+  project.sequence = [{ id: 'shot', cardId: 'gone', duration: 4 }];
+  await expect(createProjectBackup(project)).rejects.toThrow('无法备份');
+});
+
+it('refuses to package a truncated note from the live canvas', async () => {
+  const project = initialState();
+  project.notes = [{ id: 'n', x: 0, y: 0, kind: 'script', title: '开场', text: '字'.repeat(8001) }];
+  await expect(createProjectBackup(project)).rejects.toThrow('无法备份');
+});
+
 it('reports unique files across the canvas and checkpoints and skips unfinished placeholders', async () => {
   const fetch = vi.fn(async () => new Response(media()));
   vi.stubGlobal('fetch', fetch);
