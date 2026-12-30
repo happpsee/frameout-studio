@@ -60,9 +60,10 @@ async function installPictures(
   let replaced: AssetLook[] | undefined;
   try {
     const looks = await download(teamId, content, fresh);
-    await editLibrary(draft => {
+    await editLibrary((draft, retire) => {
       replaced = change(draft, looks);
       if (!replaced) throw skipped;
+      for (const look of replaced) look.images.forEach(retire);
     });
   } catch (error) {
     // A lost acknowledgement can mean the library already references the new files.
@@ -71,8 +72,6 @@ async function installPictures(
     if (error !== skipped) throw error;
     return;
   }
-  for (const look of replaced ?? [])
-    for (const image of look.images) await discardImportedMedia(image.mediaId).catch(() => {});
 }
 
 const fields = (content: TeamAssetContent) => ({

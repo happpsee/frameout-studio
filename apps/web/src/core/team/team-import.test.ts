@@ -76,6 +76,16 @@ async function firstCopy() {
   return importTeamAsset('team-1', version(1, '短发'), world.id);
 }
 
+it('keeps a picture still used by another asset after a version switch', async () => {
+  const copy = await firstCopy();
+  await editLibrary(draft => {
+    draft.assets.push({ ...copy, id: 'personal-copy', fromTeam: undefined });
+  });
+  await switchTeamVersion(copy.id, version(2, '长发'));
+  expect(blobs.has(copy.looks[0].images[0].mediaId)).toBe(true);
+  expect(blobs.size).toBe(2);
+});
+
 function failSave(error = new Error('full')) {
   vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
     throw error;

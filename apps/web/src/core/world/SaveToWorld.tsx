@@ -5,7 +5,7 @@ import { msg } from '../../i18n';
 import type { Card, ProjectState, UpdateProject } from '../../types';
 import Icon from '../../ui/Icon';
 import { cardBlob } from '../canvas/assets/shelf';
-import { discardImportedMedia, putMedia } from '../project/media-store';
+import { savePicture } from './world-media';
 import { useWorldLibrary } from './useWorldLibrary';
 import {
   ASSET_KINDS,
@@ -16,7 +16,6 @@ import {
   loadLibrary,
   newLook,
   SHEET_VIEWS,
-  UnconfirmedLibrarySave,
   type AssetKind,
   type WorldLibrary,
 } from './world-library';
@@ -77,11 +76,9 @@ async function saveNewLook(
   picture: Blob,
 ) {
   const look = newLook(name);
-  let mediaId: string | undefined;
-  try {
-    mediaId = await putMedia(picture, id => (mediaId = id));
+  await savePicture(picture, mediaId => {
     look.images.push({ mediaId, view: kind === 'character' ? SHEET_VIEWS[0] : '' });
-    await editLibrary(draft => {
+    return editLibrary(draft => {
       const asset = draft.assets.find(item => item.id === assetId);
       if (
         !draft.worlds.some(world => world.id === worldId) ||
@@ -94,11 +91,7 @@ async function saveNewLook(
         );
       asset.looks.push(look);
     });
-  } catch (error) {
-    if (mediaId && !(error instanceof UnconfirmedLibrarySave))
-      await discardImportedMedia(mediaId).catch(() => {});
-    throw error;
-  }
+  });
   return look.id;
 }
 
