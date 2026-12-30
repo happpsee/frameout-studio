@@ -90,7 +90,7 @@ docker compose --env-file deploy/.env logs --tail=100 caddy app api
 登录帧外账号，在导出完成后展开「分享成片」，填写标题和简介，按需勾选分镜图和角色图。点击「上传并生成链接」才会上传。持有链接的人可在浏览器或微信中直接播放，无需登录。链接可以转发，请只发给受邀观众。作者可在「帧外账号 → 我的成片分享」复制或撤回链接。
 
 - 需要账号服务、私有 S3 桶和公开可达的 HTTPS 站点。Compose 用 `FRAMEOUT_DOMAIN` 设置 API 的 `FRAMEOUT_PUBLIC_URL`，独立运行时请填完整站点地址（例如 `https://film.example.com`）。沿用上文的 S3 设置，并为 `FRAMEOUT_S3_PREFIX` 下的 `shares/` 目录授权读、写、删除。
-- 每条分享包含一个 MP4（最大 250 MiB），最多 12 张分镜和 8 张角色图（每张最大 2 MiB）。只有 `POST /api/account/shares` 放宽到 300 MiB。额外反向代理也应允许该大小和足够的上传时间。临时文件用 API 的 `TMPDIR`，请按并发上传数留足磁盘空间。
+- 每条分享包含一个 MP4（最大 250 MiB），最多 12 张分镜和 8 张角色图（每张最大 2 MiB）。`POST /api/account/shares` 的整个表单上限为 300 MiB。额外反向代理也应允许该大小和足够的上传时间。临时文件用 API 的 `TMPDIR`，请按并发上传数留足磁盘空间。
 - 反向代理需将 `/s/` 转发给应用，透传 Range、HEAD 和 206 响应，禁用缓存，并避免把链接写入访问日志或分析系统。播放页只依赖本站，视频和图片每次请求均检查撤回状态。撤回后新请求返回 404，后台尝试删除对应的私有文件。清理失败时可按服务日志中的对象路径手动清理。已下载、正在传输或已缓冲的内容无法收回。
 - 验收时从未登录的手机打开链接、播放并拖动进度条。撤回后刷新播放页，应显示链接无效，原视频地址的新分段请求也应被拒绝。
 
@@ -165,6 +165,22 @@ curl -H "Authorization: Bearer $FRAMEOUT_TOKEN" "https://$FRAMEOUT_DOMAIN/api/v1
 静态令牌和个人令牌共用这一上限。请用对应的 `Content-Type` 直接发送图片、音频或视频的原始字节。引擎先核验令牌，再检查声明的 `Content-Length` 和实际读取的文件大小。分块上传同样受限，压缩请求还会检查解压后的大小。恰好达到上限可上传，超限返回 `413 BODY_TOO_LARGE` 和包含上限的 JSON 错误信息，不保存文件或索引。
 
 降低上限不会删除已上传的素材，也不会改变项目素材、成片分享、本机 Agent 文件传输或 JSON 请求的限制。
+
+### 升级 Caddy 上传配置
+
+旧版 `deploy/Caddyfile` 可能在请求到达应用前就拒绝超过 16 MiB 的文件。升级时请同步更新该文件。若 Caddy 已运行，可在项目根目录执行以下命令，重新挂载并加载新配置。此操作只重建 Caddy 容器，可能短暂中断访问。后续仅调整 `FRAMEOUT_API_FILE_LIMIT_MB` 时只需更新 `app`。
+
+```bash
+docker compose --env-file deploy/.env up -d --no-deps --force-recreate caddy
+```
+
+随附配置保留普通请求的 16 MiB 上限。团队交付表单仍为 101 MiB，成片分享表单仍为 300 MiB。以下写入使用各自的请求体上限，应用仍会独立校验令牌、权限及文件大小。
+
+| 请求 | Caddy 上限 |
+| --- | --- |
+| `POST /api/v1/files`（含末尾斜线） | 500 MiB，可在应用端继续下调 |
+| `POST /api/v1/projects/{id}/media` 的图片、视频和音频 | 100 MiB |
+| 工作台通过 `PUT /api/storage/{key}` 保存二进制数据，或通过 `POST /api/storage/{key}/create` 迁移素材或项目 | 110 MiB，使用 `application/octet-stream` |
 
 ### 删除生成任务和结果
 
