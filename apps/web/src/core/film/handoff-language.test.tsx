@@ -28,14 +28,14 @@ function film() {
   return project;
 }
 const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
-function open(project = film(), importFiles = true) {
+function open(project = film(), allowNarration = true) {
   render(
     <FilmDeliveryDialog
       project={project}
       update={vi.fn()}
       onClose={vi.fn()}
       shotId="s"
-      onImportFiles={importFiles ? vi.fn() : undefined}
+      onImportNarration={allowNarration ? vi.fn() : undefined}
     />,
     { reactStrictMode: true },
   );

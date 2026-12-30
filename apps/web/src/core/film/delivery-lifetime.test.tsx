@@ -37,7 +37,7 @@ function edit() {
       toast={vi.fn()}
       onPlay={vi.fn()}
       onPreview={vi.fn()}
-      onImportFiles={vi.fn()}
+      onImportNarration={vi.fn()}
       onToCanvas={vi.fn()}
     />
   );

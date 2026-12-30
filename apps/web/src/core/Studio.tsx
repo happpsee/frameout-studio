@@ -243,7 +243,12 @@ function StudioContent({
   const { pause: pauseWorkflow } = workflow;
   const generationActive = useRef(active);
   generationActive.current = active;
-  const { importFiles, pendingImports } = useFileImport({ projectRef, viewportRef, update, toast });
+  const { importFiles, importNarration, pendingImports } = useFileImport({
+    projectRef,
+    viewportRef,
+    update,
+    toast,
+  });
   useAgentCommands({
     active: isActive,
     projectId,
@@ -1033,7 +1038,7 @@ function StudioContent({
             </main>
             <FilmTimeline
               active={isActive}
-              onImportFiles={importFiles}
+              onImportNarration={importNarration}
               collapsed={desktop && !timelineOpen}
               onToggle={desktop ? toggleTimeline : undefined}
               project={project}

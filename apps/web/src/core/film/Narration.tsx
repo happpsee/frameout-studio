@@ -1,3 +1,4 @@
+import type { ImportNarration } from '../canvas/useFileImport';
 import { getLocale, msg } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import type { ProjectState, UpdateProject } from '../../types';
@@ -7,11 +8,11 @@ import { placeNarration } from './speech-media';
 type Props = {
   project: ProjectState;
   update: UpdateProject;
-  importFiles: (files: File[]) => Promise<string[]>;
+  importNarration: ImportNarration;
   shotId: string;
   voices: { name: string; locale: string }[];
 };
-function useNarration({ project, update, importFiles, shotId, voices }: Props) {
+function useNarration({ project, update, importNarration, shotId, voices }: Props) {
   const [target, setTarget] = useState(shotId || project.sequence[0]?.id || '');
   const [text, setText] = useState('');
   const [voice, setVoice] = useState('');
@@ -115,10 +116,17 @@ function useNarration({ project, update, importFiles, shotId, voices }: Props) {
   }
   async function attach() {
     if (!take) return;
+    setStatus('');
     setPhase('working');
     try {
-      const [id] = await importFiles([take.file]);
-      if (!id) throw new Error(msg('旁白未能保存', 'Could not save narration.'));
+      const id = await importNarration(take.file);
+      if (!id)
+        throw new Error(
+          msg(
+            '旁白未能保存。请检查存储后再次点击「使用此版旁白」。',
+            'Could not save narration. Check storage, then select “Use this take” again.',
+          ),
+        );
       update(draft => placeNarration(draft, id, take.duration, target));
       if (alive.current) {
         setTake(undefined);
