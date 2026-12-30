@@ -18,22 +18,74 @@ export function canvasOf(width: number, height: number) {
 export const jpeg = (canvas: HTMLCanvasElement) =>
   canvas.toDataURL('image/jpeg', 0.85).slice('data:image/jpeg;base64,'.length);
 
+// A stalled request or a decoder failure must not hold up every video behind it.
+const VIDEO_WAIT_MS = 15_000;
+const unreadable = () => new Error(msg('视频无法读取', 'Could not read the video.'));
+
+function waitForVideo(video: HTMLVideoElement, event: 'loadeddata' | 'seeked', start: () => void) {
+  return new Promise<void>((resolve, reject) => {
+    const ready = () => finish();
+    const failed = () => finish(unreadable());
+    function finish(error?: Error) {
+      clearTimeout(timer);
+      video.removeEventListener(event, ready);
+      video.removeEventListener('error', failed);
+      video.removeEventListener('abort', failed);
+      if (error) reject(error);
+      else resolve();
+    }
+    const timer = setTimeout(
+      () =>
+        finish(
+          new Error(msg('读取视频超时，请重试', 'Reading the video timed out. Please retry.')),
+        ),
+      VIDEO_WAIT_MS,
+    );
+    video.addEventListener(event, ready);
+    video.addEventListener('error', failed);
+    video.addEventListener('abort', failed);
+    try {
+      start();
+    } catch {
+      failed();
+    }
+  });
+}
+
 export async function loadVideo(src: string) {
   const video = document.createElement('video');
   video.muted = true;
   video.preload = 'auto';
-  video.src = src;
-  await new Promise<void>((resolve, reject) => {
-    video.onloadeddata = () => resolve();
-    video.onerror = () => reject(new Error(msg('视频无法读取', 'Could not read the video.')));
-  });
-  return video;
+  try {
+    await waitForVideo(video, 'loadeddata', () => {
+      video.src = src;
+    });
+    if (
+      !Number.isFinite(video.duration) ||
+      video.duration <= 0 ||
+      !video.videoWidth ||
+      !video.videoHeight
+    )
+      throw unreadable();
+    return video;
+  } catch (error) {
+    video.removeAttribute('src');
+    video.load();
+    throw error;
+  }
 }
 
 export async function seek(video: HTMLVideoElement, seconds: number) {
-  video.currentTime = Math.min(Math.max(0, seconds), Math.max(0, video.duration - 0.05));
-  await new Promise<void>(resolve => {
-    video.onseeked = () => resolve();
+  if (video.error || !Number.isFinite(video.duration)) throw unreadable();
+  const target = Math.min(Math.max(0, seconds), Math.max(0, video.duration - 0.05));
+  if (
+    !video.seeking &&
+    video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
+    video.currentTime === target
+  )
+    return;
+  await waitForVideo(video, 'seeked', () => {
+    video.currentTime = target;
   });
 }
 
