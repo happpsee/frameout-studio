@@ -91,3 +91,28 @@ it('on the user’s computer, forwards the call to the FRAMEOUT cloud with the s
   expect((init.headers as Record<string, string>).authorization).toBe('Bearer t');
   expect((await accountRelay(image, 'Bearer t', createSettings(), fetch)).status).toBe(503);
 });
+
+it('stops a stale or malformed account rate before reserving personal or team funds', async () => {
+  const team = { team_id: 't', project_id: 'p', project_title: 'Episode', user_id: 7 };
+  for (const teamBilling of [undefined, team]) {
+    for (const quotedMarkup of [1, 1.3, '1.2', null]) {
+      const backend = world(200);
+      const result = await accountRelay(
+        { ...image, quotedMarkup, teamBilling },
+        'Bearer t',
+        cloud,
+        backend,
+      );
+      expect(result.status).toBe(409);
+      expect(JSON.parse(result.body).error.code).toBe('MODEL_PRICE_CHANGED');
+      expect(backend).not.toHaveBeenCalled();
+    }
+  }
+  const current = await accountRelay(
+    { ...image, quotedMarkup: 1.2 },
+    'Bearer t',
+    cloud,
+    world(200),
+  );
+  expect(current.status).toBe(200);
+});

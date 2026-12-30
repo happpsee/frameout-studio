@@ -75,6 +75,7 @@ export interface ImageTaskInput {
   request: { prompt: string; references: string[]; size: string };
   context: ImageTaskContext;
   apiKey: string;
+  quotedMarkup?: number;
   teamBilling?: TeamBilling;
 }
 

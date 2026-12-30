@@ -428,9 +428,10 @@ export function sourced(config: AIConfig, capability: Capability, images = false
         };
   if (!usesAccount(capability)) return config;
   const signIn = token ? ACCOUNT_KEY_PREFIX + token : '';
+  const quotedMarkup = view?.modelMarkup;
   // A video on another service is made there with FRAMEOUT's key for it, paid from the balance.
   if (capability === 'video' && accountVideo !== 'ark')
-    return onVideoService(config, accountVideo, signIn);
+    return onVideoService({ ...config, quotedMarkup }, accountVideo, signIn);
   const ark = PROVIDERS.ark;
   const switching = config.provider !== 'ark';
   return {
@@ -439,6 +440,7 @@ export function sourced(config: AIConfig, capability: Capability, images = false
     baseUrl: ark.baseUrl,
     transport: 'proxy',
     key: signIn,
+    quotedMarkup,
     ...(switching && {
       imageModel: ark.defaultImageModel,
       videoModel: ark.defaultVideoModel,

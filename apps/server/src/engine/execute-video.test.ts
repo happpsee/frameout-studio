@@ -69,3 +69,27 @@ test('after a restart, a task with a job id is only polled, never submitted agai
   assert.equal(outcome.status, 'succeeded');
   assert.equal(calls.filter(call => call.startsWith('POST')).length, 0);
 });
+
+test('a changed account rate stops video submission without retrying or polling', async () => {
+  const calls: Record<string, unknown>[] = [];
+  const execute = createVideoExecutor({
+    directory: os.tmpdir(),
+    timeoutMs: 1000,
+    accountRelayUrl: 'https://cloud.example/api/ai',
+    fetchImpl: async (_, init) => {
+      calls.push(JSON.parse(String(init.body)));
+      return Response.json(
+        { error: { code: 'MODEL_PRICE_CHANGED', message: '刷新后重试' } },
+        { status: 409 },
+      );
+    },
+  });
+  const input = { ...task, quotedMarkup: 1.1 };
+  const result = await execute(input, {
+    key: 'frameout-account:test',
+    update: async () => assert.fail('must not poll'),
+  });
+  assert.equal(result.status, 'failed');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].quotedMarkup, 1.1);
+});

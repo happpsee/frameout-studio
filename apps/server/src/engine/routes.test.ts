@@ -135,3 +135,48 @@ test('a desktop team request never accepts a missing payment choice or a provide
     assert.equal((await call(base, '/api/tasks')).json().tasks.length, 0);
   });
 });
+
+test('the desktop image queue preserves the account quote on disk and forwards it only to the relay', async () => {
+  const seen: Record<string, unknown>[] = [];
+  await withServer(
+    async (_url, init) => {
+      seen.push(JSON.parse(String(init.body)));
+      return Response.json({ data: [{ b64_json: PNG }] });
+    },
+    async (base, dir) => {
+      const apiKey = 'frameout-account:temporary-user';
+      const submitted = await call(base, '/api/tasks', { ...TASK, apiKey, quotedMarkup: 1.25 });
+      assert.equal(submitted.status, 200);
+      await events(base, event =>
+        [event.task, ...(event.tasks ?? [])].some(
+          task => task && ['succeeded', 'failed', 'interrupted'].includes(task.status),
+        ),
+      );
+      const disk = JSON.parse(await fs.readFile(path.join(dir, 'task-1.json'), 'utf8'));
+      assert.equal(disk.quotedMarkup, 1.25);
+      assert.equal(seen.length, 1);
+      assert.equal(seen[0].account, true);
+      assert.equal(seen[0].quotedMarkup, 1.25);
+      assert.equal(Object.hasOwn(seen[0].body as object, 'quotedMarkup'), false);
+    },
+  );
+});
+
+test('malformed quotes and attempts to attach a quote to a personal key are refused before queueing', async () => {
+  await withServer(noUpstream, async base => {
+    for (const quotedMarkup of [0, null, '1']) {
+      assert.equal(
+        (
+          await call(base, '/api/tasks', {
+            ...TASK,
+            apiKey: 'frameout-account:fixture',
+            quotedMarkup,
+          })
+        ).status,
+        400,
+      );
+    }
+    assert.equal((await call(base, '/api/tasks', { ...TASK, quotedMarkup: 1.5 })).status, 400);
+    assert.deepEqual((await call(base, '/api/tasks')).json(), { tasks: [] });
+  });
+});

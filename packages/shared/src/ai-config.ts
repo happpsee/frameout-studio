@@ -5,6 +5,8 @@ export interface AIConfig {
   provider: ProviderId;
   baseUrl: string;
   key: string;
+  /** Account quote at submission. Only the billing service receives this field. */
+  quotedMarkup?: number;
   /** Only at runtime. Project-specific, never part of the provider profile. */
   teamBilling?: import('./relay.ts').TeamBilling;
   imageModel: string;

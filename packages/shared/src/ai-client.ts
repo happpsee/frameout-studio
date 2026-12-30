@@ -420,6 +420,8 @@ function createClient(config: Partial<AIConfig> = {}, options: ClientOptions = {
           provider,
           baseUrl,
           ...(account ? { account: true as const } : { apiKey: key }),
+          ...(account &&
+            config.quotedMarkup !== undefined && { quotedMarkup: config.quotedMarkup }),
           ...(account && config.teamBilling ? { teamBilling: config.teamBilling } : {}),
           path,
           method,

@@ -72,6 +72,7 @@ export function createVideoExecutor({
       {
         provider: task.provider,
         teamBilling: task.teamBilling,
+        quotedMarkup: task.quotedMarkup,
         baseUrl: task.baseUrl,
         key,
         videoModel: task.model,

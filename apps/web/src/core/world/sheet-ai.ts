@@ -2,7 +2,8 @@
 // say), the director writes a design-sheet prompt from what is written about it and Seedream
 // draws it; the picture goes into that look, so every shot that names it brings it in.
 import { createClient } from '@frameout/shared';
-import { sourced } from '../../shell/settings/account';
+import { useSyncExternalStore } from 'react';
+import { accountSnapshot, sourced, subscribeAccount } from '../../shell/settings/account';
 import { msg } from '../../i18n';
 import type { AIConfig } from '../../types';
 import { askDirector, worldBrief } from '../director/director-brain';
@@ -39,9 +40,31 @@ function request(asset: WorldAsset, look: AssetLook, brief: string) {
     .join('\n');
 }
 
+/** Keep the payment choices shown at confirmation for this whole batch, without retaining keys. */
+export function useSheetPaymentCheck() {
+  const { sessionId, sources, view } = useSyncExternalStore(subscribeAccount, accountSnapshot);
+  const account = sources.image === 'account' || sources.director === 'account';
+  const markup = view?.modelMarkup;
+  return () => {
+    const current = accountSnapshot();
+    if (
+      current.sources.image !== sources.image ||
+      current.sources.director !== sources.director ||
+      (account && (current.sessionId !== sessionId || current.view?.modelMarkup !== markup))
+    )
+      throw new Error(
+        msg(
+          '付款方式、账号或价格已变化，已暂停绘制。请重新确认后再试。',
+          'Payment method, account or price changed. Drawing stopped. Review before trying again.',
+        ),
+      );
+  };
+}
+
 /** Draws the look's sheet and keeps it as the look's main picture. */
 export async function generateSheet(o: {
   config: AIConfig;
+  checkPayment: () => void;
   model: string;
   asset: WorldAsset;
   look: AssetLook;
@@ -50,6 +73,7 @@ export async function generateSheet(o: {
 }) {
   const world = { id: o.asset.worldId, cast: [] };
   const brief = worldBrief(world, o.library, '');
+  o.checkPayment();
   const { prompt } = readOptimized(
     await askDirector({
       config: o.config,
@@ -59,6 +83,7 @@ export async function generateSheet(o: {
       signal: o.signal,
     }),
   );
+  o.checkPayment();
   const result = await createClient(sourced(o.config, 'image')).generateImage({
     prompt,
     signal: o.signal,

@@ -38,7 +38,7 @@ const modelNames = (): Record<AccountVideoService, string> => ({
  * The explicit choices never change preferences or borrow another provider's key. */
 export function comparisonModels(config: AIConfig, frames: Card[]) {
   const account = usesAccount('video');
-  const accountKey = account ? sourced(config, 'video').key : '';
+  const payment = account ? sourced(config, 'video') : undefined;
   const keys = {
     ark: config.provider === 'ark' ? config.key : startingProfile('ark').key,
     dashscope: wanKeyValue(),
@@ -57,7 +57,7 @@ export function comparisonModels(config: AIConfig, frames: Card[]) {
         : config.resolution === '1080p'
           ? '1080p'
           : '720p';
-    const key = account ? accountKey : keys[provider];
+    const key = payment?.key ?? keys[provider];
     const variants = frames.map(source => {
       const seconds = source.storyboard?.seconds ?? config.duration;
       const duration = durations.reduce((a, b) =>
@@ -67,6 +67,7 @@ export function comparisonModels(config: AIConfig, frames: Card[]) {
         ...config,
         provider,
         key,
+        quotedMarkup: payment?.quotedMarkup,
         baseUrl: preset.baseUrl,
         videoModel: preset.defaultVideoModel,
         transport: 'proxy',

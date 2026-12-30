@@ -31,6 +31,8 @@ export interface RelayEnvelope {
   apiKey?: string;
   /** Paid from the 帧外账号 whose sign-in goes in the Authorization header. */
   account?: true;
+  /** Account quote at submission. Only the billing service receives this field. */
+  quotedMarkup?: number;
   teamBilling?: TeamBilling;
   path: string;
   method: 'GET' | 'POST';

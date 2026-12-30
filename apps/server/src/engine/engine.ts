@@ -154,6 +154,8 @@ export class Engine {
   async #add(input: NewTask, key?: string): Promise<TaskView> {
     const existing = this.#tasks.get(input.id);
     if (existing) return this.#view(existing);
+    if (input.quotedMarkup !== undefined && !isAccountKey(key))
+      throw new EngineError('INVALID_TASK', '个人 Key 任务不能使用账号报价');
     if (input.teamBilling && (!key || !isAccountKey(key)))
       throw new EngineError('INVALID_TASK', '团队付款需要帧外账号');
     const { id, kind, provider, baseUrl, model, request, context } = input;
@@ -163,6 +165,7 @@ export class Engine {
       provider,
       baseUrl,
       model,
+      ...(input.quotedMarkup !== undefined && { quotedMarkup: input.quotedMarkup }),
       ...(input.teamBilling && { teamBilling: input.teamBilling }),
       ...(key &&
         !input.teamBilling && { paymentSource: sourceOf(key), keyTag: keyTag(input, key) }),
