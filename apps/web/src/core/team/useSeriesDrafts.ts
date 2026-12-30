@@ -18,6 +18,34 @@ type Entry = {
   uncertain?: boolean;
 };
 
+// Freeze each grant when selected. A later refresh must not retarget it to a rejoined member.
+function snapshot(value: Series, members: TeamMember[]): Series {
+  return {
+    ...value,
+    grants: value.grants.map(grant =>
+      'membership_id' in grant
+        ? grant
+        : {
+            ...grant,
+            membership_id: members.find(m => m.userId === grant.user_id)?.membershipId,
+          },
+    ),
+  };
+}
+
+function missingGrants(draft: Series, members: TeamMember[], entry?: Entry) {
+  return draft.grants.filter(grant => {
+    const person = members.find(member => member.userId === grant.user_id);
+    const previous = entry?.members.find(member => member.userId === grant.user_id);
+    return (
+      !person ||
+      person.owner ||
+      person.membershipId !== grant.membership_id ||
+      (previous && person.email !== previous.email)
+    );
+  });
+}
+
 export function useSeriesDrafts({ team, series, onChange, onReload, onSaving }: SeriesProps) {
   const [selected, setSelected] = useState(series[0]?.id ?? '');
   const [drafts, setDrafts] = useState(new Map<string, Entry>());
@@ -34,14 +62,10 @@ export function useSeriesDrafts({ team, series, onChange, onReload, onSaving }: 
 
   const entry = drafts.get(selected);
   const latest = series.find(item => item.id === selected);
-  const draft = entry?.value ?? latest ?? fresh();
+  const draft = entry?.value ?? snapshot(latest ?? fresh(), team.members);
   const conflict =
     Boolean(selected) && (!latest || latest.revision !== draft.revision || !!entry?.rejected);
-  const missing = draft.grants.filter(grant => {
-    const person = team.members.find(member => member.userId === grant.user_id);
-    const previous = entry?.members.find(member => member.userId === grant.user_id);
-    return !person || person.owner || (previous && person.email !== previous.email);
-  });
+  const missing = missingGrants(draft, team.members, entry);
   const remember = (next?: Entry) => {
     setDrafts(before => {
       const result = new Map(before);
@@ -53,7 +77,11 @@ export function useSeriesDrafts({ team, series, onChange, onReload, onSaving }: 
     setSaved('');
   };
   const change = (value: Series) =>
-    remember({ ...entry, value, members: entry?.members ?? team.members });
+    remember({
+      ...entry,
+      value: snapshot(value, team.members),
+      members: entry?.members ?? team.members,
+    });
   const choose = (id: string) => {
     setSelected(id);
     setError('');
@@ -99,7 +127,7 @@ export function useSeriesDrafts({ team, series, onChange, onReload, onSaving }: 
           rejected: true,
         });
         onReload?.();
-      } else if (code === 'INVALID_GRANT') {
+      } else if (code === 'INVALID_GRANT' || code === 'MEMBERSHIP_CHANGED') {
         setError(
           msg('成员已变更，请重新核对授权。', 'Membership changed. Review the granted access.'),
         );

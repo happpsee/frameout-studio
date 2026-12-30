@@ -17,6 +17,7 @@ class Transfer(BaseModel):
 
 
 class Budget(BaseModel):
+    membership_id: str | None = None
     limit_fen: int = Field(ge=0, le=100_000_000, strict=True)
 
 
@@ -43,7 +44,7 @@ def wallet_routes(wallet: Wallet, signed_in: Callable[..., tuple[User, str]]) ->
     @router.patch("/members/{member_id}")
     def allow(team: str, me: Me, member_id: int, body: Budget) -> Statement:
         user = person(me)
-        wallet.allow(team, user, member_id, body.limit_fen)
+        wallet.allow(team, user, member_id, body.limit_fen, body.membership_id)
         return wallet.statement(team, user)
 
     return router

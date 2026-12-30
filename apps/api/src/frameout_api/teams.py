@@ -78,6 +78,7 @@ def _digest(token: str) -> str:
 @dataclass
 class MemberView:
     user_id: int
+    membership_id: str
     email: str
     role: str
     can_publish: bool
@@ -216,7 +217,8 @@ class Teams:
                 role=me.role,
                 can_publish=me.can_publish,
                 members=[
-                    MemberView(m.user_id, email, m.role, m.can_publish) for m, email in members
+                    MemberView(m.user_id, m.membership_id, email, m.role, m.can_publish)
+                    for m, email in members
                 ],
                 mail_invites=self.mail is not None,
                 invite_days=self.invite_days,
@@ -345,21 +347,27 @@ class Teams:
             elif expected is not None:
                 raise StoreError(409, "INVITE_CHANGED", "邀请已变更，请核对后再试")
 
-    def set_can_publish(self, team_id: str, user_id: int, member_id: int, allowed: bool) -> None:
+    def set_can_publish(
+        self, team_id: str, user_id: int, member_id: int, allowed: bool, expected: str | None = None
+    ) -> None:
         with self.session.begin() as db:
             lock_team(db, team_id)
             self._owner(db, team_id, user_id)
             member = self._member(db, team_id, member_id)
+            member.check_membership(expected)
             if member.role != "owner":
                 member.can_publish = allowed
 
-    def remove(self, team_id: str, user_id: int, member_id: int) -> None:
+    def remove(
+        self, team_id: str, user_id: int, member_id: int, expected: str | None = None
+    ) -> None:
         """创建者移除别人，成员自己退出；创建者不能退出自己的团队。"""
         with self.session.begin() as db:
             lock_team(db, team_id)
             if member_id != user_id:
                 self._owner(db, team_id, user_id)
             member = self._member(db, team_id, member_id)
+            member.check_membership(expected)
             if member.role == "owner":
                 raise StoreError(409, "OWNER_STAYS", "团队创建者不能离开自己的团队")
             allowance = db.get(Allowance, (team_id, member_id))

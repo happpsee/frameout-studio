@@ -33,6 +33,7 @@ class InvitePreviewOut(BaseModel):
 
 
 class PublishIn(BaseModel):
+    membership_id: str | None = None
     can_publish: bool
 
 
@@ -44,6 +45,7 @@ class TeamOut(BaseModel):
 
 
 class MemberOut(BaseModel):
+    membership_id: str
     user_id: int
     email: str
     role: str
@@ -134,12 +136,13 @@ def team_routes(teams: Teams, signed_in: Callable[..., Any]) -> APIRouter:
 
     @router.patch("/{team_id}/members/{user_id}")
     def publish(team_id: str, user_id: int, body: PublishIn, me: Me) -> TeamDetail:
-        teams.set_can_publish(team_id, me[0].id, user_id, body.can_publish)
+        teams.set_can_publish(team_id, me[0].id, user_id, body.can_publish, body.membership_id)
         return detail(teams.view(team_id, me[0].id))
 
     @router.delete("/{team_id}/members/{user_id}", status_code=204)
-    def remove(team_id: str, user_id: int, me: Me) -> Response:
-        teams.remove(team_id, me[0].id, user_id)
+    @router.delete("/{team_id}/members/{user_id}/{membership_id}", status_code=204)
+    def remove(team_id: str, user_id: int, me: Me, membership_id: str | None = None) -> Response:
+        teams.remove(team_id, me[0].id, user_id, membership_id)
         return Response(status_code=204)
 
     return router

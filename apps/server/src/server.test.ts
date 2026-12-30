@@ -369,6 +369,8 @@ test('account routes forward team calls with their method, and refuse odd paths'
         body: body === undefined ? undefined : JSON.stringify(body),
       });
     assert.equal((await call('PATCH', '/teams/ab12/members/3', { can_publish: true })).status, 200);
+    const membership = 'a'.repeat(32);
+    assert.equal((await call('DELETE', '/teams/ab12/members/3/' + membership)).status, 200);
     assert.equal((await call('DELETE', '/teams/ab12/invites/9')).status, 200);
     assert.equal((await call('GET', '/teams/ab12/assets/cd34/versions')).status, 200);
     assert.equal((await call('GET', '/teams/..%2f..%2fholds')).status, 404);
@@ -376,6 +378,7 @@ test('account routes forward team calls with their method, and refuse odd paths'
   });
   assert.deepEqual(seen, [
     'PATCH http://api.internal/teams/ab12/members/3 {"can_publish":true}',
+    'DELETE http://api.internal/teams/ab12/members/3/' + 'a'.repeat(32) + ' ',
     'DELETE http://api.internal/teams/ab12/invites/9 ',
     'GET http://api.internal/teams/ab12/assets/cd34/versions ',
   ]);

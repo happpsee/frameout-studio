@@ -1,7 +1,7 @@
 import { msg } from '../../i18n';
 import { accountCall } from '../../shell/settings/account';
 
-export type Grant = { user_id: number; edit: boolean; deliver: boolean };
+export type Grant = { membership_id?: string; user_id: number; edit: boolean; deliver: boolean };
 export type Series = {
   id: string;
   title: string;

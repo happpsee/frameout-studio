@@ -95,7 +95,16 @@ def test_wallet(tmp_path: Path) -> None:
     ]
     mine = api.get(wallet, headers=ann).json()
     assert mine["members"] == [
-        {"user_id": uid, "email": "ann@x.co", "limit_fen": 200, "spent_fen": 180, "held_fen": 0}
+        {
+            "user_id": uid,
+            "email": "ann@x.co",
+            "limit_fen": 200,
+            "spent_fen": 180,
+            "held_fen": 0,
+            "membership_id": next(
+                m["membership_id"] for m in statement["members"] if m["user_id"] == uid
+            ),
+        }
     ]
     assert all(row["email"] == "ann@x.co" for row in mine["entries"])
     assert api.post("/holds/team", headers=owner, json=charge).status_code == 403
