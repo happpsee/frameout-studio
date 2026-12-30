@@ -60,6 +60,7 @@ export {
 export {
   currentCatalog,
   customVideo,
+  gatewayCatalog,
   manifestRequestUrl,
   officialCatalog,
   operatorUrl,

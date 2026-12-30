@@ -6,14 +6,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import {
+  gatewayCatalog,
   ManifestError,
-  officialCatalog,
-  OFFICIAL_BASE_URLS,
-  operatorUrl,
   parseVideoManifest,
   type Catalog,
   type CustomVideoManifest,
-  type OfficialProvider,
 } from '@frameout/shared';
 import type { Settings } from './config.ts';
 import { failure, send } from './relay.ts';
@@ -82,15 +79,7 @@ function saveManifest(directory: string, manifest: CustomVideoManifest) {
 
 /** FRAMEOUT_<PROVIDER>_BASE_URL for each built-in provider, and the manifests in FRAMEOUT_MANIFESTS_DIR. */
 export function catalogFromEnv(env: NodeJS.ProcessEnv, skipBadManifests = false): Catalog {
-  const catalog = officialCatalog();
-  for (const provider of Object.keys(OFFICIAL_BASE_URLS) as OfficialProvider[]) {
-    if (provider === 'fal' || provider === 'imagineart') continue;
-    const name = `FRAMEOUT_${provider.toUpperCase()}_BASE_URL`;
-    if (!env[name]) continue;
-    const url = operatorUrl(env[name]);
-    if (!url) throw new Error(`${name} 必须是完整的 http(s) 地址，不能带账号、查询参数或 #`);
-    catalog.baseUrls[provider] = url;
-  }
+  const catalog = gatewayCatalog(env);
   if (env.FRAMEOUT_MANIFESTS_DIR)
     catalog.videos = loadManifests(path.resolve(env.FRAMEOUT_MANIFESTS_DIR), skipBadManifests);
   return catalog;
