@@ -315,6 +315,7 @@ function restoreWorkspace(input: unknown): WorkspaceSnapshot {
       : {}),
     ...(Array.isArray(saved.reviews) ? { reviews: readReviews(saved.reviews) } : {}),
     cards,
+    consistency: normalizeConsistency(saved.consistency, cards),
     selected:
       typeof saved.selected === 'string' && cards.some(card => card.id === saved.selected)
         ? saved.selected
@@ -368,7 +369,6 @@ export function restoreProject(input: unknown): ProjectState {
   if (Array.isArray(saved.scriptVersions))
     value.scriptVersions = cleanVersions(saved.scriptVersions);
   value.workflow = restoreWorkflow(saved.workflow);
-  value.consistency = normalizeConsistency(saved.consistency, value.cards);
   if (Array.isArray(saved.checkpoints))
     value.checkpoints = saved.checkpoints
       .slice(-8)

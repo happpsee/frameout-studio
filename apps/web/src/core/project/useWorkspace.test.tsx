@@ -195,6 +195,63 @@ describe('undo covers the whole project', () => {
 });
 
 describe('restoring a version', () => {
+  it.each(['separate', 'inline'])(
+    'keeps version references and notes after reopening and saving (%s)',
+    async layout => {
+      const { id } = createProject();
+      const keys = projectDataKeys(id);
+      const first = renderHook(() => useWorkspace(id));
+      const old = { notes: '黄昏', references: ['sunset'] };
+      const current = { notes: '清晨', references: ['dawn'] };
+      const setLook = (look: typeof old) =>
+        first.result.current.update(draft => {
+          const [image] = look.references;
+          draft.cards = [
+            { id: image, name: image, kind: 'image', src: '', mediaId: image, x: 0, y: 0 },
+          ];
+          draft.consistency = look;
+        });
+      let version = '';
+      act(() => {
+        setLook(old);
+        version = first.result.current.createCheckpoint('黄昏版');
+        setLook(current);
+      });
+      await act(async () => first.result.current.flush());
+      first.unmount();
+      if (layout === 'inline') {
+        const saved = JSON.parse(localStorage.getItem(keys.project)!);
+        saved.checkpoints = JSON.parse(localStorage.getItem(keys.checkpoints)!);
+        localStorage.setItem(keys.project, JSON.stringify(saved));
+        localStorage.removeItem(keys.checkpoints);
+      }
+      const { result } = renderHook(() => useWorkspace(id));
+      expect(result.current.project.consistency).toEqual(current);
+      act(() => result.current.renameProject('海边'));
+      await act(async () => result.current.flush());
+      expect(JSON.parse(localStorage.getItem(keys.checkpoints)!)[0].state.consistency).toEqual(old);
+      act(() => result.current.restoreCheckpoint(version));
+      expect(result.current.project.consistency).toEqual(old);
+      expect(result.current.project.cards[0].mediaId).toBe('sunset');
+      act(() => result.current.undo());
+      expect(result.current.project.consistency).toEqual(current);
+      act(() => result.current.redo());
+      expect(result.current.project.consistency).toEqual(old);
+    },
+  );
+
+  it('keeps the current notes when a legacy version has no consistency settings', () => {
+    const { result } = renderHook(() => useWorkspace(TEST_PROJECT));
+    act(() => {
+      const version = result.current.createCheckpoint('旧版');
+      result.current.update(draft => {
+        draft.consistency = { notes: '暖色', references: [] };
+      });
+      result.current.restoreCheckpoint(version);
+    });
+    expect(result.current.project.consistency?.notes).toBe('暖色');
+  });
+
   it('brings back its sound track and subtitles too', () => {
     const { result } = renderHook(() => useWorkspace(TEST_PROJECT));
     act(() =>
