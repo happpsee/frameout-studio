@@ -7,7 +7,9 @@ import { failedImage } from './failed-image';
 import { PROVIDER_CAPABILITIES } from '@frameout/shared';
 import { instantiateTemplate, type WorkflowTemplate } from './workflow-templates';
 import { resolveStepInputs } from './workflow-inputs';
-import { approveConnections } from './template-billing';
+import { loadLibrary } from '../world/world-library';
+import { BatchPicturesChanged } from './batch-cast';
+import { approveConnections, connectionNotice } from './template-billing';
 import type { TemplateDrop, TemplateOrigin } from './template-drop';
 import { freeSpot } from '../canvas/canvas-layout';
 import { bindBudgetReferences, failedBatchSteps, inspectBatch } from './batch-check';
@@ -29,6 +31,7 @@ export function useWorkflow(options: Options) {
   latest.current = options;
   const executing = useRef(false);
   const approved = useRef<ReturnType<typeof approveConnections> | null>(null);
+  const pictures = useRef(new Map<string, string[]>());
   const starting = useRef(false);
   const mounted = useRef(true);
 
@@ -131,26 +134,13 @@ export function useWorkflow(options: Options) {
     }
     const connection = approveConnections(workflow, generation.config);
     if (!connection(next, generation.config)) {
-      const config = next.config ?? workflow.config;
-      const notice =
-        !workflow.templateName && !generation.config.key
-          ? msg(
-              '镜头计划需要先连接生成服务。',
-              'Connect a generation provider to run the shot plan.',
-            )
-          : msg(
-              '请核对付款方式、供应商和 API 地址：',
-              'Check payment source, provider and API address: ',
-            ) +
-            config.provider +
-            ' · ' +
-            config.baseUrl;
-      (openSettings ?? toast)(notice);
+      (openSettings ?? toast)(connectionNotice(workflow, next, generation.config));
       return;
     }
     const batch = bindBudgetReferences(workflow, projectRef.current);
-    const issue = inspectBatch(batch, projectRef.current).issues[0];
-    if (issue) return toast(issue);
+    const { issues, budgetPictures, needsLibrary } = inspectBatch(batch, projectRef.current);
+    if (needsLibrary) void loadLibrary().catch(() => {});
+    if (issues.length) return toast(issues[0]);
     starting.current = true;
     try {
       const checkpointId =
@@ -162,6 +152,7 @@ export function useWorkflow(options: Options) {
       await flush();
       if (!mounted.current || !latest.current.enabled) return;
       approved.current = connection;
+      pictures.current = budgetPictures;
       mutate(workflow.id, value => {
         value.status = 'running';
         recordEvent(value, '开始执行镜头计划');
@@ -182,7 +173,7 @@ export function useWorkflow(options: Options) {
     (stepId: string) => {
       const { projectRef, update } = latest.current;
       const workflow = projectRef.current.workflow;
-      if (!workflow || workflow.status === 'running' || executing.current) return;
+      if (!workflow || isBusy()) return;
       // The new attempt goes where the failed image was, so the failed card makes way.
       const output = workflow.steps.find(item => item.id === stepId)?.outputCardId;
       const failed = projectRef.current.cards.find(card => card.id === output);
@@ -209,7 +200,7 @@ export function useWorkflow(options: Options) {
         recordEvent(value, '已由用户确认重试此步骤', step.id);
       });
     },
-    [mutate],
+    [mutate, isBusy],
   );
 
   useEffect(() => {
@@ -266,7 +257,7 @@ export function useWorkflow(options: Options) {
     });
     void (async () => {
       let error = '';
-      let connectionChanged = false;
+      let needsReview = false;
       try {
         // Persist the claimed step before starting a request that can be billed.
         await latest.current.flush();
@@ -278,7 +269,7 @@ export function useWorkflow(options: Options) {
           return;
         const activeConfig = approved.current?.(step, latest.current.generation.config);
         if (!activeConfig) {
-          connectionChanged = true;
+          needsReview = true;
           throw new Error(
             '连接已变更，请切回 ' + config.provider + ' · ' + config.baseUrl + ' 后继续',
           );
@@ -321,6 +312,8 @@ export function useWorkflow(options: Options) {
           );
         } else {
           const project = latest.current.projectRef.current;
+          if (workflow.budgetYuan !== undefined && !pictures.current.has(step.id))
+            throw new BatchPicturesChanged();
           const { firstFrame, ...inputs } = resolveStepInputs(step, workflow, project);
           const index = workflow.templateName ? workflow.steps.indexOf(step) : imageIndex;
           const position = {
@@ -332,6 +325,7 @@ export function useWorkflow(options: Options) {
             mode: step.mode,
             config: activeConfig,
             template: Boolean(workflow.templateName),
+            budgetPictures: step.mode === 'image' ? pictures.current.get(step.id) : undefined,
             ...inputs,
             textIds: step.textIds,
             replace: step.replace,
@@ -348,6 +342,10 @@ export function useWorkflow(options: Options) {
           });
         }
       } catch (caught) {
+        if (caught instanceof BatchPicturesChanged) {
+          needsReview = true;
+          if (mounted.current) latest.current.toast(caught.message);
+        }
         error = caught instanceof Error ? caught.message : msg('步骤执行失败', 'Step failed');
       } finally {
         executing.current = false;
@@ -370,7 +368,7 @@ export function useWorkflow(options: Options) {
             } else {
               // A failed image is on the canvas with its reason; the step waits for a retry.
               current.status =
-                connectionChanged && !current.outputCardId
+                needsReview && !current.outputCardId
                   ? 'queued'
                   : failedImage(card)
                     ? 'failed'

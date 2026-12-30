@@ -18,6 +18,7 @@ import {
 } from '../project/desktop-storage';
 import { checkInputRoles, readInput, readyMedia } from './workflow-inputs';
 import { formatYuan } from './pricing';
+import { batchPictures } from './batch-cast';
 import { templateQuote, templateSettings } from './template-billing';
 
 type Slot = { id: string; name: string; kind: 'image' | 'sound' | 'note' };
@@ -172,6 +173,20 @@ export function slotChoices(slot: Slot, project: ProjectState) {
   );
 }
 
+type Preview = {
+  project: ProjectState;
+  bindings: Record<string, string>;
+  prompts: Record<string, string>;
+};
+function boundPrompt(
+  step: Pick<WorkflowStep, 'id' | 'prompt' | 'textIds'>,
+  { project, bindings, prompts }: Preview,
+) {
+  const textIds = (step.textIds ?? []).map(id => bindings[id]);
+  const texts = textIds.flatMap(id => project.notes?.find(note => note.id === id) ?? []);
+  return { textIds, text: withTexts(prompts[step.id] ?? step.prompt, texts) };
+}
+
 export function instantiateTemplate(
   template: WorkflowTemplate,
   bindings: Record<string, string>,
@@ -187,9 +202,7 @@ export function instantiateTemplate(
   }
   const ids = new Map(template.steps.map(step => [step.id, uid()]));
   const steps: WorkflowStep[] = template.steps.map(step => {
-    const textIds = step.textIds.map(id => bound.get(id)!);
-    const texts = textIds.flatMap(id => project.notes?.find(note => note.id === id) ?? []);
-    const text = withTexts(prompts[step.id] ?? step.prompt, texts);
+    const { textIds, text } = boundPrompt(step, { project, bindings, prompts });
     if (!text || text.length > 4000) throw new Error('每步的完整提示词需在 1 到 4000 字之间');
     return {
       id: ids.get(step.id)!,
@@ -291,12 +304,21 @@ export async function storeTemplates(templates: WorkflowTemplate[]) {
   await writeStoredValue(WORKFLOW_TEMPLATES_KEY, JSON.stringify(readTemplates(templates)));
 }
 
-export function templatePrice(steps: WorkflowStep[]) {
+export function templatePrice(steps: WorkflowStep[], preview?: Preview) {
   let known = 0;
   let unknown = 0;
   for (const step of steps) {
     if (step.status === 'succeeded' || step.outputCardId) continue;
-    const price = templateQuote(step);
+    const pictures =
+      preview && step.mode === 'image' && step.config
+        ? batchPictures(
+            { ...step, prompt: boundPrompt(step, preview).text },
+            preview.project.world,
+            step.config,
+            step.inputs?.filter(input => input.role === 'reference').length ?? 0,
+          )
+        : [];
+    const price = pictures && templateQuote(step, pictures.length);
     if (price == null) unknown++;
     else known += price;
   }

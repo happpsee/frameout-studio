@@ -1,3 +1,4 @@
+import { BatchPicturesChanged, checkBatchPictures } from './batch-cast';
 import { samePayer } from './template-billing';
 import { comparisonModels, type ComparisonVideo } from '../storyboard/model-comparison';
 import { frameLine } from '../storyboard/input-versions';
@@ -88,6 +89,8 @@ type GenerationRequest = {
   textIds?: string[];
   /** The cast a re-run keeps, in the looks the card was made with. */
   cast?: CastEntry[];
+  /** In-memory approval for automatic picture inputs in a capped batch. */
+  budgetPictures?: string[];
   lineAtGeneration?: Card['lineAtGeneration'];
   onCard?: (id: string) => void;
 };
@@ -521,6 +524,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
     // Set once the submission is handed to the client, so earlier failures are known not to be sent.
     let sent = false;
     let releaseCast = () => {};
+    let picturesChanged = false;
     try {
       const client = createClient(generationConfig);
       // Shot consistency: shared notes go with every prompt; reference images with images where supported.
@@ -546,6 +550,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
         }),
       });
       releaseCast = cast.release;
+      checkBatchPictures(request?.budgetPictures, cast.plan);
       const prompted = cast.prompt(withNotes(text, project.consistency?.notes), base.length + 1);
       const input =
         source ??
@@ -730,6 +735,10 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       if (!current(task)) return;
       await poll(id, client, task, generationConfig.key, result);
     } catch (error) {
+      if (error instanceof BatchPicturesChanged) {
+        picturesChanged = true;
+        throw error;
+      }
       const message = redact(error instanceof Error ? error.message : error, generationConfig.key);
       if (mounted.current && ownsTask(task) && task.cardId) {
         const card = getProject().cards.find(c => c.id === task.cardId);
@@ -761,7 +770,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
     } finally {
       releaseCast();
       // A call paid from the 帧外账号 changed its balance.
-      if (isAccountKey(generationConfig.key)) void refreshAccount();
+      if (!picturesChanged && isAccountKey(generationConfig.key)) void refreshAccount();
       finish(task);
     }
   }
