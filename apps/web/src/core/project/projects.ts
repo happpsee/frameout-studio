@@ -8,6 +8,7 @@ import {
   CHECKPOINTS_STORAGE_KEY,
   PROJECT_STORAGE_KEY,
   PROJECTS_INDEX_KEY,
+  ProjectConflict,
   loadDesktopKeys,
   removeAfterIndexSave,
   UnconfirmedIndexSave,
@@ -257,10 +258,21 @@ export function createProject(
 
 /** Commit an imported project under fresh keys. The library is updated after its data is durable. */
 export async function saveImportedProject(state: ProjectState): Promise<ProjectSummary> {
+  return commitImport(state, newId());
+}
+
+/** A retry of the same draft also settles earlier failed desktop writes to this key. */
+export function prepareImport(state: ProjectState) {
+  const id = newId();
+  return () => commitImport(state, id);
+}
+
+async function commitImport(state: ProjectState, id: string): Promise<ProjectSummary> {
+  if (findStored(id)) throw new ProjectConflict();
   const now = Date.now();
   const entry: ProjectSummary = {
     ...summarizeProject(state),
-    id: newId(),
+    id,
     createdAt: now,
     updatedAt: now,
   };

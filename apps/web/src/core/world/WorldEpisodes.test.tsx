@@ -75,7 +75,7 @@ it('waits for the chosen world before opening, numbering or carrying over a cast
 });
 
 it('discards an earlier visit even after returning to the same world', async () => {
-  const { a, read, open, create } = await worlds();
+  const { a, read, open } = await worlds();
   const old = pending();
   const other = pending();
   const current = pending();
@@ -101,13 +101,16 @@ it('discards an earlier visit even after returning to the same world', async () 
   });
   expect((screen.getByLabelText('整部小说或剧本') as HTMLTextAreaElement).value).toBe('潮水退去。');
   fireEvent.click(button(/按长度自动分/));
-  fireEvent.click(button(/建好这 1 集/));
-  expect(create).toHaveBeenCalledWith(
-    '雨港 · 第 2 集',
-    { id: a.id, cast: latest.cast },
-    undefined,
-    expect.any(Array),
-  );
+  await act(async () => {
+    fireEvent.click(button(/建好这 1 集/));
+  });
+  const [saved] = projects.listProjects();
+  expect(open).toHaveBeenCalledExactlyOnceWith(saved.id);
+  expect(await projects.prepareProject(saved.id)).toMatchObject({
+    title: '雨港 · 第 2 集',
+    world: { id: a.id, cast: latest.cast },
+    notes: [{ kind: 'script', text: '潮水退去。' }],
+  });
 });
 
 it('distinguishes failure from an empty world and lets the user retry the selection', async () => {
@@ -162,7 +165,7 @@ it('keeps readable episodes available if one other project is damaged', async ()
 });
 
 it('checks every episode before creating the first and lets the user revise the whole source', async () => {
-  const { read, open, create } = await worlds();
+  const { read, open } = await worlds();
   const pendingRead = pending();
   read.mockReturnValueOnce(pendingRead.promise);
   render(<WorldsPage onOpenProject={open} />);
@@ -172,7 +175,7 @@ it('checks every episode before creating the first and lets the user revise the 
   fireEvent.change(screen.getByLabelText('整部小说或剧本'), { target: { value: source } });
   fireEvent.click(button(/按长度自动分/));
   fireEvent.click(button(/建好这 2 集/));
-  expect(create).not.toHaveBeenCalled();
+  expect(projects.listProjects()).toHaveLength(0);
   expect(open).not.toHaveBeenCalled();
   expect(screen.getByRole('alert').textContent).toMatch(/第 2 集.*40/);
   fireEvent.click(button(/重新分/));
@@ -181,6 +184,9 @@ it('checks every episode before creating the first and lets the user revise the 
   expect(screen.queryByRole('alert')).toBeNull();
   fireEvent.change(input, { target: { value: '序章' } });
   fireEvent.click(button(/按长度自动分/));
-  fireEvent.click(button(/建好这 1 集/));
-  expect(create).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    fireEvent.click(button(/建好这 1 集/));
+  });
+  expect(projects.listProjects()).toHaveLength(1);
+  expect(open).toHaveBeenCalledOnce();
 });
