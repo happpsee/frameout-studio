@@ -14,6 +14,7 @@ from .teams import Teams, TeamView
 
 
 class TeamIn(BaseModel):
+    request_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     name: str = Field(min_length=1, max_length=40)
 
 
@@ -101,7 +102,7 @@ def team_routes(teams: Teams, signed_in: Callable[..., Any]) -> APIRouter:
 
     @router.post("", status_code=201)
     def create(body: TeamIn, me: Me) -> TeamDetail:
-        return detail(teams.view(teams.create(me[0].id, body.name), me[0].id))
+        return detail(teams.view(teams.create(me[0].id, body.name, body.request_id), me[0].id))
 
     @router.post("/invitations/preview")
     def preview(body: AcceptIn, me: Me) -> InvitePreviewOut:

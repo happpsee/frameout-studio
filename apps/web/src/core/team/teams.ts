@@ -187,11 +187,14 @@ function change<T>(id: string, work: (session: number) => Promise<T>) {
   });
 }
 
-export async function createTeam(name: string) {
+export async function createTeam(name: string, requestId: string) {
   const { sessionId } = accountSnapshot();
-  const made = detail(await accountCall<RawDetail>('/teams', send('POST', { name })));
+  const made = detail(
+    await accountCall<RawDetail>('/teams', send('POST', { name, request_id: requestId })),
+  );
   requireSession(sessionId);
   await loadTeams();
+  requireSession(sessionId);
   return made;
 }
 

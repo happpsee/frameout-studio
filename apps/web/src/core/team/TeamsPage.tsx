@@ -2,6 +2,7 @@
 // library. A team shares published assets and delivered shots. each member's projects and canvases stay their own.
 import { type FormEvent, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { msg } from '../../i18n';
+import { randomId } from '../project/random-id';
 import TeamWorkspace from './TeamWorkspace';
 import TeamReadStatus from './TeamReadStatus';
 import TeamInvitations from './TeamInvitations';
@@ -11,6 +12,7 @@ import { accountSnapshot, subscribeAccount } from '../../shell/settings/account'
 import {
   allowPublishing,
   createTeam,
+  loadTeams,
   refreshMembers,
   removeFromTeam,
   subscribeTeams,
@@ -28,29 +30,62 @@ const failed = (error: unknown) =>
 function NewTeam({ onCreated }: { onCreated: (id: string) => void }) {
   const [name, setName] = useState('');
   const [error, setError] = useState('');
-  const submit = (event: FormEvent) => {
+  const [busy, setBusy] = useState(false);
+  // The form is scoped to this sign-in. Only an explicit retry of the same draft
+  // can reuse an unconfirmed request. Identically named teams are otherwise valid.
+  const attempt = useRef<{ id: string; name: string; pending: boolean } | null>(null);
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!name.trim()) return;
-    createTeam(name.trim()).then(
-      team => (setName(''), onCreated(team.id)),
-      e => setError(failed(e)),
-    );
+    const title = name.trim();
+    if (!title || attempt.current?.pending) return;
+    const { sessionId } = accountSnapshot();
+    const id = attempt.current?.name === title ? attempt.current.id : randomId();
+    attempt.current = { id, name: title, pending: true };
+    setBusy(true);
+    setError('');
+    try {
+      const team = await createTeam(title, id);
+      attempt.current = null;
+      setName(current => (current.trim() === title ? '' : current));
+      onCreated(team.id);
+    } catch (reason) {
+      if (sessionId !== accountSnapshot().sessionId) return;
+      const { status } = (reason ?? {}) as { status?: number };
+      if (!status || status === 408 || status >= 500) {
+        // The POST may already have committed. A refresh must never repeat it.
+        void loadTeams();
+        setError(
+          msg(
+            '未能确认团队是否已创建，请先核对团队列表，必要时用原名称重试。',
+            'Creation could not be confirmed. Check your teams before retrying with the same name.',
+          ),
+        );
+      } else {
+        attempt.current = null;
+        setError(failed(reason));
+      }
+    } finally {
+      if (attempt.current) attempt.current.pending = false;
+      setBusy(false);
+    }
   };
   return (
-    <form className="fo-world-new" onSubmit={submit}>
-      <input
-        value={name}
-        maxLength={40}
-        aria-label={msg('新团队的名字', 'Name of the new team')}
-        placeholder={msg('新团队，比如：雨夜组', 'New team')}
-        onChange={event => setName(event.target.value)}
-      />
-      <button type="submit" disabled={!name.trim()}>
-        <Icon name="plus" />
-        <span className="fo-sr-only">{msg('新建团队', 'Create team')}</span>
-      </button>
+    <>
+      <form className="fo-world-new" onSubmit={event => void submit(event)}>
+        <input
+          value={name}
+          maxLength={40}
+          aria-label={msg('新团队的名字', 'Name of the new team')}
+          placeholder={msg('新团队，比如：雨夜组', 'New team')}
+          onChange={event => setName(event.target.value)}
+        />
+        <button type="submit" disabled={busy || !name.trim()}>
+          <Icon name="plus" />
+          <span className="fo-sr-only">{msg('新建团队', 'Create team')}</span>
+        </button>
+      </form>
       {error && <small role="alert">{error}</small>}
-    </form>
+    </>
   );
 }
 
