@@ -1,7 +1,9 @@
+import { batchPictures } from './batch-cast';
+import { sourced } from '../../shell/settings/account';
 import { isProviderId } from '@frameout/shared';
 import type { ProjectState, Workflow, WorkflowStep } from '../../types';
 import { referenceCards, supportsReferences } from './consistency';
-import { formatYuan, quote } from './pricing';
+import { formatYuan, configuredQuote } from './pricing';
 import { templateQuote } from './template-billing';
 import {
   acceptsMedia,
@@ -72,7 +74,9 @@ export function bindBudgetReferences(run: Workflow, project: ProjectState): Work
 export function inspectBatch(run: Workflow, project: ProjectState) {
   const issues: string[] = [];
   const waiting: string[] = [];
+  const budgetPictures = new Map<string, string[]>();
   const unavailable = new Set<string>();
+  let needsLibrary = false;
   let known = 0;
   let unknown = 0;
   let pending = 0;
@@ -98,21 +102,30 @@ export function inspectBatch(run: Workflow, project: ProjectState) {
     const references =
       step.inputs?.filter(input => input.role === 'reference').length ??
       referenceCards(project).length;
-    const price = run.templateName
-      ? templateQuote(step)
-      : quote({ ...config, key: '' }, step.mode, references);
+    const effective = run.templateName ? config : sourced({ ...config, key: '' }, step.mode);
+    const pictures = batchPictures(step, project.world, effective, references);
+    if (run.budgetYuan !== undefined) {
+      if (pictures) budgetPictures.set(step.id, pictures);
+      else needsLibrary = true;
+    }
+    const price = !pictures
+      ? null
+      : run.templateName
+        ? templateQuote(step, pictures.length)
+        : configuredQuote(effective, step.mode, references + pictures.length, false);
     if (price === null) unknown++;
     else known += price;
   }
   known = Math.round(known * 100) / 100;
   if (run.budgetYuan !== undefined && pending > 0) {
-    if (unknown) issues.push('部分步骤暂无报价。请改用有报价的模型，或清除本批限额。');
+    if (needsLibrary) issues.push('还无法确认世界观参考图，请在素材库加载完成后重试。');
+    else if (unknown) issues.push('部分步骤暂无报价。请改用有报价的模型，或清除本批限额。');
     if (known > run.budgetYuan)
       issues.push(
         `待提交步骤预估 ${formatYuan(known)}，超过本批限额 ${formatYuan(run.budgetYuan)}`,
       );
   }
-  return { issues, waiting, known, unknown, pending };
+  return { issues, waiting, known, unknown, pending, budgetPictures, needsLibrary };
 }
 
 /** Batch retry is restricted to terminal items. Ambiguous submissions keep their manual reconciliation path. */

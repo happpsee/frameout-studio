@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import { isAccountKey, isProviderId, PROVIDERS } from '@frameout/shared';
 import type { AIConfig, GenerationMode, Workflow, WorkflowStep } from '../../types';
 import {
@@ -110,13 +111,26 @@ export function approveConnections(run: Workflow, active: AIConfig) {
   };
 }
 
-export function templateQuote(step: WorkflowStep) {
+export function connectionNotice(workflow: Workflow, next: WorkflowStep, active: AIConfig) {
+  const config = next.config ?? workflow.config;
+  return !workflow.templateName && !active.key
+    ? msg('镜头计划需要先连接生成服务。', 'Connect a generation provider to run the shot plan.')
+    : msg(
+        '请核对付款方式、供应商和 API 地址：',
+        'Check payment source, provider and API address: ',
+      ) +
+        config.provider +
+        ' · ' +
+        config.baseUrl;
+}
+
+export function templateQuote(step: WorkflowStep, pictures = 0) {
   const inputs = stepInputs(step);
   return step.config
     ? configuredQuote(
         step.config,
         step.mode,
-        inputs.filter(i => i.role === 'reference').length,
+        inputs.filter(i => i.role === 'reference').length + pictures,
         !inputs.some(i => i.role === 'firstFrame'),
       )
     : null;

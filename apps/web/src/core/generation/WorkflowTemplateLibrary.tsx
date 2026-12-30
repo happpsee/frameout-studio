@@ -279,7 +279,10 @@ export default function WorkflowTemplateLibrary({
           <TemplatePayment steps={template.steps} />
           <strong>
             {msg('预估总价', 'Estimated total')} ·{' '}
-            {templatePrice(template.steps.map(step => ({ ...step, status: 'queued' })))}
+            {templatePrice(
+              template.steps.map(step => ({ ...step, status: 'queued' })),
+              { project, bindings, prompts },
+            )}
           </strong>
           <button type="submit" className="fo-plan-preview" disabled={busy}>
             {project.workflow && project.workflow.status !== 'completed'

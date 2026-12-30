@@ -8,10 +8,13 @@ import { createClient } from '@frameout/shared';
 import * as consistency from './consistency';
 import { quote } from './pricing';
 import { defaults } from '../../shell/settings/preferences';
+import { login, resetAccountForTests, setSource } from '../../shell/settings/account';
 import { getMedia } from '../project/media-store';
+import { loadLibrary, resetLibraryForTests, WORLDS_KEY } from '../world/world-library';
+import { inspectBatch } from './batch-check';
 import { initialState, serializeProject } from '../project/project';
 import { createWorkflow } from './workflow';
-import { captureTemplate } from './workflow-templates';
+import { captureTemplate, templatePrice } from './workflow-templates';
 import { projectDataKeys } from '../project/projects';
 const TEST_PROJECT = 'test';
 const STORAGE_KEY = projectDataKeys(TEST_PROJECT).project;
@@ -40,6 +43,7 @@ function harness() {
   });
 }
 beforeEach(() => {
+  resetLibraryForTests();
   localStorage.clear();
   vi.clearAllMocks();
   vi.mocked(createClient).mockReturnValue(client as unknown as ReturnType<typeof createClient>);
@@ -358,5 +362,220 @@ describe('persisted creative workflow', () => {
     );
     expect(hook.result.current.workspace.project.cards[0].src).toBe('blob:restored-checkpoint');
     expect(hook.result.current.workspace.project.checkpoints).toHaveLength(2);
+  });
+});
+
+describe('cast references in batch estimates', () => {
+  const world = { id: 'port', cast: [{ assetId: 'actor', lookId: 'look' }] };
+  const photos = ['media-front', 'media-side'];
+  async function sheets(ids = photos) {
+    resetLibraryForTests();
+    localStorage.setItem(
+      WORLDS_KEY,
+      JSON.stringify({
+        worlds: [{ id: world.id, name: '港口' }],
+        assets: [
+          {
+            id: 'actor',
+            worldId: world.id,
+            kind: 'character',
+            name: '阿蓝',
+            aliases: ['蓝姐'],
+            looks: [
+              {
+                id: 'look',
+                images: ids.map(mediaId => ({ mediaId, view: '' })),
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    await loadLibrary();
+  }
+  async function plan(text: string, ids = photos) {
+    await sheets(ids);
+    vi.mocked(getMedia).mockResolvedValue(new Blob(['photo']));
+    vi.spyOn(consistency, 'encodeReference').mockImplementation(async card => card.id);
+    const hook = harness();
+    act(() => {
+      hook.result.current.generation.setConfig(config);
+      hook.result.current.workspace.update(draft => {
+        draft.world = world;
+      });
+    });
+    act(() => hook.result.current.workflow.plan(text, false));
+    const project = () => hook.result.current.workspace.project;
+    const run = () => project().workflow!;
+    const cap = (amount: number) => act(() => hook.result.current.workflow.setBudget(amount));
+    const start = () => act(async () => hook.result.current.workflow.start());
+    return { hook, project, run, cap, start };
+  }
+  it('includes automatic references before applying the account multiplier and budget', async () => {
+    const profile = { email: 'fixture@example.test', balance_fen: 200, model_markup: 1.5 };
+    const account = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ account: profile, token: 'fixture' }));
+    vi.stubGlobal('fetch', account);
+    try {
+      await login(profile.email, 'local', false);
+      setSource('image', 'account');
+      const { project, run, cap, start } = await plan('阿蓝上船');
+      cap(0.9);
+      expect(inspectBatch(run(), project())).toMatchObject({ known: 0.93, unknown: 0 });
+      await start();
+      expect(client.generateImage).not.toHaveBeenCalled();
+      expect(run().checkpointId).toBeUndefined();
+      expect(account).toHaveBeenCalledOnce();
+    } finally {
+      cleanup();
+      resetAccountForTests();
+      vi.unstubAllGlobals();
+    }
+  });
+  it('does not requeue an unquoted retry while the capped run saves its checkpoint', async () => {
+    const { hook, run, cap } = await plan('阿蓝上船\n雨停了');
+    act(() =>
+      hook.result.current.workspace.update(draft => {
+        draft.workflow!.status = 'paused';
+        draft.workflow!.steps[0].status = 'failed';
+      }),
+    );
+    cap(0.6);
+    await act(async () => {
+      const starting = hook.result.current.workflow.start();
+      hook.result.current.workflow.retry(run().steps[0].id);
+      await starting;
+    });
+    await waitFor(() => expect(run().steps[1].status).toBe('succeeded'));
+    expect(run().steps[0].status).toBe('failed');
+    expect(client.generateImage).toHaveBeenCalledOnce();
+    expect(client.generateImage.mock.calls[0][0].prompt).toContain('雨停了');
+  });
+  it('counts both automatic pictures before allowing a paid step to start', async () => {
+    const { project, run, cap, start } = await plan('蓝姐上船');
+    cap(0.6);
+    const preview = inspectBatch(run(), project());
+    await start();
+    expect(client.generateImage).not.toHaveBeenCalled();
+    expect(run().checkpointId).toBeUndefined();
+    expect(preview).toMatchObject({
+      known: 0.62,
+      issues: [expect.stringContaining('超过本批限额')],
+    });
+    cap(0.62);
+    await start();
+    await waitFor(() => expect(run().status).toBe('completed'));
+    expect(client.generateImage).toHaveBeenCalledOnce();
+    expect(client.generateImage.mock.calls[0][0].references).toEqual([
+      'cast:media-front',
+      'cast:media-side',
+    ]);
+  });
+  it('keeps an unverified library out of a capped start and lets the user retry after loading', async () => {
+    const { project, run, cap, start } = await plan('阿蓝');
+    resetLibraryForTests();
+    cap(0.6);
+    expect(inspectBatch(run(), project())).toMatchObject({
+      unknown: 1,
+      issues: [expect.stringContaining('世界观')],
+    });
+    await start();
+    expect(createClient).not.toHaveBeenCalled();
+    await waitFor(() => expect(inspectBatch(run(), project()).known).toBe(0.62));
+    expect(run().status).toBe('draft');
+    expect(run().checkpointId).toBeUndefined();
+    expect(createClient).not.toHaveBeenCalled();
+  });
+  it('reflects edited prompts in the template preview before binding the run', async () => {
+    const { project, run } = await plan('远景');
+    const step = { ...run().steps[0], config: run().config, inputs: [] };
+    const preview = { project: project(), bindings: {}, prompts: { [step.id]: '阿蓝' } };
+    expect(templatePrice([step], preview)).toBe('约 ¥0.62');
+    expect(templatePrice([step], { ...preview, prompts: {} })).toBe('约 ¥0.60');
+    const note = { id: 'note', text: '阿蓝', title: '角色', kind: 'text' as const, x: 0, y: 0 };
+    expect(
+      templatePrice([{ ...step, textIds: ['slot'] }], {
+        project: { ...project(), notes: [note] },
+        bindings: { slot: 'note' },
+        prompts: {},
+      }),
+    ).toBe('约 ¥0.62');
+  });
+  it('adds cast pictures to the explicit references for templates without changing the saved model', async () => {
+    const { hook, project, run, cap, start } = await plan('阿蓝');
+    act(() =>
+      hook.result.current.workspace.update(draft => {
+        const workflow = draft.workflow!;
+        workflow.templateName = 'boarding';
+        workflow.steps[0].config = workflow.config;
+        workflow.steps[0].inputs = [{ source: 'card', id: 'scene', role: 'reference' }];
+        draft.cards.push({
+          id: 'scene',
+          name: '码头',
+          kind: 'image',
+          src: '/still.webp',
+          x: 0,
+          y: 0,
+        });
+      }),
+    );
+    cap(0.62);
+    expect(inspectBatch(run(), project()).known).toBe(0.64);
+    await start();
+    expect(createClient).not.toHaveBeenCalled();
+    cap(0.64);
+    await start();
+    await waitFor(() => expect(run().status).toBe('completed'));
+    expect(client.generateImage.mock.calls[0][0].references).toEqual([
+      'scene',
+      'cast:media-front',
+      'cast:media-side',
+    ]);
+  });
+  it.each([
+    { change: 'gained', initial: [] },
+    { change: 'replaced', initial: ['media-front', 'media-previous'] },
+  ])(
+    'stops before a second submission if cast pictures are $change during a capped run',
+    async ({ initial }) => {
+      const { run, cap, start } = await plan('远景\n阿蓝上船', initial);
+      cap(initial.length ? 1.22 : 1.2);
+      client.generateImage.mockImplementationOnce(async () => {
+        await sheets();
+        return {
+          src: 'https://media.example/first.png',
+          provider: 'ark',
+          model: config.imageModel,
+        };
+      });
+      await start();
+      await waitFor(() => expect(run().status).not.toBe('running'));
+      expect(client.generateImage).toHaveBeenCalledOnce();
+      expect(run().status).toBe('paused');
+      expect(run().steps[1].status).toBe('queued');
+      expect(run().steps[1].error).toContain('参考图');
+      expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2);
+    },
+  );
+  it('never silently pays for an incomplete cast in a capped batch, even if loading fails', async () => {
+    const { run, cap, start } = await plan('阿蓝上船');
+    cap(0.62);
+    vi.mocked(getMedia).mockRejectedValueOnce(new Error('unavailable'));
+    await start();
+    await waitFor(() => expect(run().status).not.toBe('running'));
+    expect(client.generateImage).not.toHaveBeenCalled();
+    expect(run().status).toBe('paused');
+    expect(URL.revokeObjectURL).toHaveBeenCalledOnce();
+    await start();
+    await waitFor(() => expect(run().status).toBe('completed'));
+    expect(client.generateImage).toHaveBeenCalledOnce();
+  });
+  it('does not charge an unreadable picture against an uncapped generation', async () => {
+    const { run, start } = await plan('蓝姐');
+    vi.mocked(getMedia).mockResolvedValueOnce(null);
+    await start();
+    await waitFor(() => expect(run().status).toBe('completed'));
+    expect(client.generateImage.mock.calls[0][0].references).toEqual(['cast:media-side']);
   });
 });
