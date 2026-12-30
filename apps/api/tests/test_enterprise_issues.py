@@ -128,19 +128,30 @@ def test_binding_validation_and_expiration(monkeypatch: pytest.MonkeyPatch) -> N
     assert api.post(ISSUE, headers=ADMIN, json=other).status_code == 409
 
 
-def test_parallel_submissions_issue_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.filterwarnings("error::pydantic.warnings.UnsupportedFieldAttributeWarning")
+@pytest.mark.parametrize("instances", [1, 2], ids=["cold-instance", "ready-replicas"])
+def test_parallel_submissions_issue_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, instances: int
+) -> None:
     monkeypatch.setenv("FRAMEOUT_TOKEN_OPERATOR", KEY)
     url = f"sqlite:///{tmp_path / 'parallel.db'}"
     app = create_app(url, "local", oidc=OIDC)
     _, session, _ = app.state.store.sign_in_identity(
         ISSUER, TARGET["subject"], "one@example.test", True
     )
-    clients = [TestClient(app), TestClient(create_app(url, "local", oidc=OIDC))]
+    clients = [TestClient(app)]
+    if instances == 2:
+        clients.append(TestClient(create_app(url, "local", oidc=OIDC)))
+        # Unlike separate Uvicorn workers, TestClient threads share Python's warning filters.
+        # Follow the deployment readiness check so FastAPI builds each app's routes in turn.
+        for client in clients:
+            ready = client.get("/ready", headers={"X-Internal-Token": "local"})
+            assert ready.status_code == 200 and ready.json() == {"status": "ok"}
     gate = Barrier(4)
 
     def submit(index: int) -> int:
         gate.wait(timeout=5)
-        return clients[index % 2].post(ISSUE, headers=ADMIN, json=ORDER).status_code
+        return clients[index % instances].post(ISSUE, headers=ADMIN, json=ORDER).status_code
 
     with ThreadPoolExecutor(max_workers=4) as workers:
         assert sorted(workers.map(submit, range(4))) == [201, 409, 409, 409]
