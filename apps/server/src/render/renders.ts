@@ -7,6 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { EngineError } from '../engine/task.ts';
 import type { ObjectStore } from '../object-store.ts';
+import { writeStored } from '../storage.ts';
+import { loadRender } from './record.ts';
 import { ffmpeg, probe, renderArgs, toSrt, type Media } from './ffmpeg.ts';
 import type { RenderSpec, Source } from './spec.ts';
 
@@ -57,11 +59,12 @@ export class Renders {
   }
 
   async start() {
-    await fs.mkdir(this.#dir, { recursive: true });
-    await fs.mkdir(this.#files, { recursive: true });
-    for (const name of await fs.readdir(this.#dir)) {
-      if (!name.endsWith('.json')) continue;
-      const render = JSON.parse(await fs.readFile(path.join(this.#dir, name), 'utf8')) as Render;
+    await fs.mkdir(this.#dir, { recursive: true, mode: 0o700 });
+    await fs.mkdir(this.#files, { recursive: true, mode: 0o700 });
+    for (const entry of await fs.readdir(this.#dir, { withFileTypes: true })) {
+      if (!entry.isFile()) continue;
+      const render = await loadRender(this.#dir, entry.name);
+      if (!render) continue;
       this.#renders.set(render.id, render);
       if (render.status === 'queued') this.#enqueue(render.id);
       else if (render.status === 'running')
@@ -167,10 +170,11 @@ export class Renders {
     const render = this.#renders.get(id);
     if (!render?.spec || render.status !== 'queued') return;
     const spec = render.spec;
-    render.status = 'running';
-    await this.#save(render);
-    const work = await fs.mkdtemp(path.join(os.tmpdir(), 'frameout-render-'));
+    let work: string | undefined;
+    let failure: Render['error'];
     try {
+      await this.#save({ ...render, status: 'running' });
+      work = await fs.mkdtemp(path.join(os.tmpdir(), 'frameout-render-'));
       const media: Media[] = [];
       for (const clip of spec.clips) {
         const file = await this.#source(render.caller, clip.source);
@@ -201,34 +205,49 @@ export class Renders {
       await this.#store
         ?.put(`renders/${render.id}.mp4`, this.output(render), 'video/mp4')
         .catch(() => {});
-      await this.#finish(render);
     } catch (error) {
       const message =
-        error instanceof Error ? error.message.split('\n').slice(-3).join(' ').slice(0, 300) : '';
-      await this.#finish(
-        render,
+        work && error instanceof Error
+          ? error.message.split('\n').slice(-3).join(' ').slice(0, 300)
+          : '';
+      failure =
         error instanceof EngineError
           ? { code: error.code, message: error.message }
-          : { code: 'RENDER_FAILED', message: message || '渲染失败' },
-      );
+          : { code: 'RENDER_FAILED', message: message || '渲染失败' };
+    }
+    try {
+      await this.#finish(render, failure);
     } finally {
-      await fs.rm(work, { recursive: true, force: true });
+      if (work) await fs.rm(work, { recursive: true, force: true });
     }
   }
 
   async #finish(render: Render, error?: Render['error']) {
-    for (const id of render.spec?.stagedFiles ?? [])
+    const { spec, ...job } = render;
+    for (const id of spec?.stagedFiles ?? [])
       await this.removeFile(render.caller, id).catch(() => {});
-    render.status = error ? 'failed' : 'succeeded';
-    if (error) render.error = error;
-    render.finishedAt = Date.now();
-    delete render.spec;
-    await this.#save(render);
-    this.#finished(render);
+    const completed: Render = {
+      ...job,
+      status: error ? 'failed' : 'succeeded',
+      finishedAt: Date.now(),
+      ...(error && { error }),
+    };
+    try {
+      await this.#save(completed);
+    } catch {
+      // Keep the last durable record for recovery. Do not publish a callback twice.
+      this.#renders.set(render.id, {
+        ...completed,
+        status: 'failed',
+        error: { code: 'RENDER_STORAGE', message: '无法保存渲染结果，请检查任务存储' },
+      });
+      return;
+    }
+    this.#finished(completed);
   }
 
   async #save(render: Render) {
+    await writeStored(path.join(this.#dir, `${render.id}.json`), JSON.stringify(render));
     this.#renders.set(render.id, render);
-    await fs.writeFile(path.join(this.#dir, `${render.id}.json`), JSON.stringify(render));
   }
 }

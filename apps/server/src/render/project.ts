@@ -3,7 +3,7 @@
 import { RelayError } from '../relay.ts';
 import { readStored, storedFile } from '../storage.ts';
 import type { Renders } from './renders.ts';
-import { readSpec, type Overlay } from './spec.ts';
+import { readSpec, snapshotFiles, type Overlay } from './spec.ts';
 
 type Card = { id: string; mediaId?: string; duration?: number; missingMedia?: boolean };
 export interface Timeline {
@@ -141,7 +141,14 @@ export async function renderProject(args: Options) {
       const span = overlay(clip, total);
       if (span) spec.overlays.push({ ...span, source: await source(card) });
     }
-    spec.stagedFiles = [...files.values()];
+    // Music can be measured before the plan finds it is outside the film.
+    const used = snapshotFiles(spec);
+    for (const [key, file] of files) {
+      if (used.has(file)) continue;
+      await renders.removeFile(caller, file);
+      files.delete(key);
+    }
+    spec.stagedFiles = [...used];
     return await renders.add(caller, spec, metadata, callback);
   } catch (error) {
     for (const id of files.values()) await renders.removeFile(caller, id).catch(() => {});
