@@ -349,6 +349,12 @@ pnpm --filter @frameout/server exec vitest run src/oidc-provisioning.test.ts src
 
 服务端按提交时的项目快照合成镜头、原声、混入或替换音轨、循环配乐和字幕。成片需有 1 到 200 个镜头，含配乐循环最多 256 个音轨片段。项目版本已变化或成片素材未保存到服务器时返回 409。成功入队返回 202 和渲染 ID。用同一账号的个人令牌查询 `GET /api/v1/renders/{id}`，成功后从 `GET /api/v1/renders/{id}/result` 下载 MP4。
 
+### 渲染期间保留输入素材
+
+`POST /api/v1/renders` 从检查素材开始保留用到的上传文件和生成任务，覆盖排队、执行和重启后恢复的队列。此时删除同一调用方正在使用的素材（`DELETE /api/v1/files/{id}` 或 `DELETE /api/v1/tasks/{id}`）会返回 `409 RENDER_INPUT_IN_USE`。请等最后一个引用它的渲染结束再删除。未使用的文件可照常删除。
+
+若素材已在删除，提交引用它的渲染也会返回 `409 RENDER_INPUT_IN_USE`。删除成功后请上传或选择其他素材。若删除中断且本机只剩记录，提交会返回 404，先完成清理再更换素材。
+
 ### 删除渲染记录和成片
 
 对已结束的项目渲染或直接提交的渲染，用原调用方的令牌请求 `DELETE /api/v1/renders/{id}`。删除范围包括渲染记录和输出的 MP4，原项目、上传素材和生成任务保留。启用 S3 时，需允许删除 `FRAMEOUT_S3_PREFIX` 下 `renders/` 目录中的对象。

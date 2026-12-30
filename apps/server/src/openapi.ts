@@ -3,6 +3,10 @@ import { renderRequests } from './render/openapi.ts';
 // The engine API's description, served at /api/v1/openapi.json for other systems to generate
 // clients from. Keep it in step with public-api.ts.
 import { error, json, ref, submitted, usage, unavailable } from './openapi-responses.ts';
+const inputConflict = {
+  ...error,
+  description: 'RENDER_INPUT_IN_USE，素材正在删除或被渲染占用，请等操作完成后重试。',
+};
 const CALLBACK = {
   type: 'string',
   format: 'uri',
@@ -65,7 +69,11 @@ export const OPENAPI = {
         responses: {
           204: { description: '已删除' },
           404: error,
-          409: error,
+          409: {
+            ...error,
+            description:
+              'NOT_FINISHED 表示生成尚未完成。RENDER_INPUT_IN_USE 表示有渲染正在使用结果。',
+          },
           503: {
             ...unavailable,
             description:
@@ -116,7 +124,10 @@ export const OPENAPI = {
     },
     '/files/{id}': {
       parameters: [taskId],
-      delete: { summary: '删除素材', responses: { 204: { description: '已删除' }, 404: error } },
+      delete: {
+        summary: '删除素材',
+        responses: { 204: { description: '已删除' }, 404: error, 409: inputConflict },
+      },
     },
     '/renders': {
       post: {
@@ -126,6 +137,8 @@ export const OPENAPI = {
           202: { description: '已排队', ...json(ref('Render')) },
           400: error,
           404: error,
+          409: inputConflict,
+          503: { ...error, description: 'STORAGE_UNAVAILABLE，暂时无法读取素材' },
         },
       },
       get: {

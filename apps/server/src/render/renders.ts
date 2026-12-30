@@ -7,7 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { EngineError } from '../engine/task.ts';
 import type { ObjectStore } from '../object-store.ts';
-import { writeStored } from '../storage.ts';
+import { hasStoredFile, writeStored } from '../storage.ts';
+import { RenderInputs } from './inputs.ts';
 import { loadRender } from './record.ts';
 import { ffmpeg, probe, renderArgs, toSrt, type Media } from './ffmpeg.ts';
 import type { RenderSpec, Source } from './spec.ts';
@@ -39,6 +40,7 @@ const notFound = (what: string) => new EngineError('NOT_FOUND', `找不到这个
 export class Renders {
   readonly #dir: string;
   readonly #files: string;
+  readonly #inputs = new RenderInputs();
   readonly #renders = new Map<string, Render>();
   readonly #deleting = new Map<string, Promise<void>>();
   readonly #taskFile: TaskFile;
@@ -63,18 +65,22 @@ export class Renders {
     await fs.mkdir(this.#dir, { recursive: true, mode: 0o700 });
     await fs.mkdir(this.#files, { recursive: true, mode: 0o700 });
     const waiting: Render[] = [];
+    const interrupted: Render[] = [];
     for (const entry of await fs.readdir(this.#dir, { withFileTypes: true })) {
       if (!entry.isFile()) continue;
       const render = await loadRender(this.#dir, entry.name);
       if (!render) continue;
       this.#renders.set(render.id, render);
-      if (render.status === 'queued') waiting.push(render);
-      else if (render.status === 'running')
-        await this.#finish(render, {
-          code: 'RESTART_INTERRUPTED',
-          message: '服务重启，渲染中断，请重新提交',
-        });
+      if (render.status === 'queued' && render.spec) {
+        this.#inputs.reserve(render.id, render.caller, render.spec);
+        waiting.push(render);
+      } else if (render.status === 'running') interrupted.push(render);
     }
+    for (const render of interrupted)
+      await this.#finish(render, {
+        code: 'RESTART_INTERRUPTED',
+        message: '服务重启，渲染中断，请重新提交',
+      });
     // Filenames are random. Resume older requests first, including across callers.
     waiting.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
     for (const render of waiting) this.#enqueue(render.id);
@@ -93,10 +99,16 @@ export class Renders {
     return probe(file.path, file.mime);
   }
 
-  async removeFile(caller: string, id: string) {
-    await this.#file(caller, id);
-    await fs.rm(path.join(this.#files, id), { force: true });
-    await fs.rm(path.join(this.#files, `${id}.json`), { force: true });
+  removeTask(caller: string, id: string, remove: () => Promise<void>) {
+    return this.#inputs.remove(caller, { task: id }, remove);
+  }
+
+  removeFile(caller: string, id: string) {
+    return this.#inputs.remove(caller, { file: id }, async () => {
+      await this.#file(caller, id);
+      await fs.rm(path.join(this.#files, id), { force: true });
+      await fs.rm(path.join(this.#files, `${id}.json`), { force: true });
+    });
   }
 
   async #file(caller: string, id: string) {
@@ -116,10 +128,6 @@ export class Renders {
   }
 
   async add(caller: string, spec: RenderSpec, metadata?: unknown, callback?: string) {
-    // Every source must be the caller's, checked now so a mistake is told at once.
-    for (const clip of spec.clips) await this.#source(caller, clip.source);
-    if (spec.music) await this.#source(caller, spec.music.source);
-    for (const sound of spec.overlays ?? []) await this.#source(caller, sound.source);
     const render: Render = {
       id: newId('render'),
       caller,
@@ -129,7 +137,18 @@ export class Renders {
       ...(callback ? { callback } : {}),
       createdAt: Date.now(),
     };
-    await this.#save(render);
+    const sources = this.#inputs.reserve(render.id, caller, spec);
+    try {
+      for (const source of sources) {
+        const file = await this.#source(caller, source);
+        // A partial deletion may leave metadata without the media itself.
+        if (!(await hasStoredFile(file.path))) throw notFound('素材');
+      }
+      await this.#save(render);
+    } catch (error) {
+      this.#inputs.release(render.id);
+      throw error;
+    }
     this.#enqueue(render.id);
     return render;
   }
@@ -246,6 +265,8 @@ export class Renders {
 
   async #finish(render: Render, error?: Render['error']) {
     const { spec, ...job } = render;
+    // Project snapshots are private to the job. Reclaim them before dropping its durable spec.
+    if (spec?.stagedFiles) this.#inputs.release(render.id);
     for (const id of spec?.stagedFiles ?? [])
       await this.removeFile(render.caller, id).catch(() => {});
     const completed: Render = {
@@ -264,6 +285,8 @@ export class Renders {
         error: { code: 'RENDER_STORAGE', message: '无法保存渲染结果，请检查任务存储' },
       });
       return;
+    } finally {
+      this.#inputs.release(render.id);
     }
     this.#finished(completed);
   }

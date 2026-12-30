@@ -33,6 +33,7 @@ const STATUS: Record<string, number> = {
   NOT_FOUND: 404,
   NOT_CANCELLABLE: 409,
   NOT_FINISHED: 409,
+  RENDER_INPUT_IN_USE: 409,
 };
 
 /** The caller a bearer token names, compared in constant time; null when it names none. */
@@ -242,7 +243,7 @@ export function publicApiRoutes(
     '/tasks/:id',
     handle(async (req, res) => {
       const task = own(res, String(req.params.id));
-      await removeTask(task);
+      await renders.removeTask(res.locals.caller, task.id, () => removeTask(task));
       res.status(204).end();
     }),
   );

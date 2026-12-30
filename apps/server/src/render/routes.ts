@@ -10,6 +10,7 @@ import { readSpec } from './spec.ts';
 const STATUS: Record<string, number> = {
   NOT_FOUND: 404,
   NOT_FINISHED: 409,
+  RENDER_INPUT_IN_USE: 409,
   INVALID_TASK: 400,
   RENDER_DELETE_FAILED: 503,
 };
