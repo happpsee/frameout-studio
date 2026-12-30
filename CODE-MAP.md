@@ -137,6 +137,8 @@ flowchart LR
 
 在仓库根目录安装依赖后，选一条与改动相关的路径。账号测试还需要 uv。
 
+改动文件路径或标题后，运行 `pnpm check:map`。它会核对本页的本地链接、标题锚点和下方 Vitest、pytest 示例中的测试文件路径，报告问题所在行。`pnpm check` 已包含这项检查。校验过程只读本地文件，不执行示例或访问 DeepWiki。
+
 ```bash
 pnpm --filter @frameout/web exec vitest run src/shell/lobby/Lobby.test.tsx
 pnpm --filter @frameout/web exec vitest run src/core/storyboard/shot-grid.test.tsx src/core/generation/grid-queue.test.tsx
