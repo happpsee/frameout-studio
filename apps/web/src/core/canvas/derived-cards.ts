@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import type { Card, ProjectState, UpdateProject } from '../../types';
 import { freeSpot, STEP_X } from './canvas-layout';
 import { MIN_TRIM } from './trim-range';
@@ -17,7 +18,8 @@ type Deps = {
  * Resolves to the new card's id.
  */
 export async function extractAudioCard(video: Card, { project, importFiles, update }: Deps) {
-  if (video.kind !== 'video' || video.missingMedia) throw new Error('只能从视频卡片提取音频');
+  if (video.kind !== 'video' || video.missingMedia)
+    throw new Error(msg('只能从视频卡片提取音频', 'Select a video to extract its audio.'));
   // Loaded on demand: the media library is large and most sessions never need it.
   const { extractAudio } = await import('./clip-media');
   const file = await extractAudio(video);
@@ -56,7 +58,7 @@ async function placeDerived(
 ) {
   const spot = freeSpot(project.cards, { x: source.x + STEP_X, y: source.y });
   const [id] = await importFiles([file], spot);
-  if (!id) throw new Error(`${label}没有做出来`);
+  if (!id) throw new Error(msg(`${label}没有做出来`, 'Could not add the new media card.'));
   // Part of the import, so undoing once takes the whole card away.
   update(draft => {
     const card = draft.cards.find(item => item.id === id);

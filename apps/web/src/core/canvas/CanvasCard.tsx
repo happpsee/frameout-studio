@@ -13,7 +13,7 @@ import { CardMedia } from './CardMedia';
 import Icon from '../../ui/Icon';
 import './CanvasCard.css';
 
-const stockLabels = ['示例素材', '本地素材', '待生成'] as const;
+const stockLabels = ['示例素材', '本地素材', '待生成', '剪辑片段', '提取的音频'] as const;
 function displayCardLabel(label?: string) {
   if (!label) return label;
   const stock = stockLabels.find(item => item === label);
