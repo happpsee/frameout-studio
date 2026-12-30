@@ -3,7 +3,6 @@
 // its provider keys (FRAMEOUT_PLATFORM_<PROVIDER>_KEY). A caller sees only its own tasks.
 // With accounts, a person's own token (fo_pat_…) works too, and also reaches their projects.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import fs from 'node:fs/promises';
 import express, { type Request, type RequestHandler, type Response } from 'express';
 import { PROVIDER_CAPABILITIES, type OfficialProvider } from '@frameout/shared';
 import { callerOfTask, generationUsage, type ApiTaskContext } from './api-usage.ts';
@@ -21,6 +20,7 @@ import { sendResult, type ObjectStore } from './object-store.ts';
 import { Renders } from './render/renders.ts';
 import { renderRoutes, shownRender } from './render/routes.ts';
 import { failure, RelayError, send, type FetchImpl } from './relay.ts';
+import { taskResults } from './task-results.ts';
 
 export const PUBLIC_API_PATH = '/api/v1';
 
@@ -137,15 +137,8 @@ export function publicApiRoutes(
   const reply = (res: Response, status: number, value: unknown) =>
     send(res, { status, body: JSON.stringify(value) });
 
-  // Finished results are copied to the object store; a failed copy leaves the local file in use.
-  engine.subscribe(event => {
-    if (!store || event.type !== 'task' || event.task.status !== 'succeeded') return;
-    if (!callerOfTask(event.task)) return;
-    const { id, result } = event.task;
-    void store
-      .put(`tasks/${id}`, resultPath(directory, id), (result as ImageFile).mime)
-      .catch(() => {});
-  });
+  const usage = generationUsage(engine, directory, settings.apiLimits);
+  const removeTask = taskResults(engine, directory, store, usage.recordRemoval);
   // A caller that gave a callback address hears once when its task or render is done.
   const { callbackSecret } = settings;
   const post = callbackSecret ? callbacks(callbackSecret, fetchImpl) : null;
@@ -182,7 +175,6 @@ export function publicApiRoutes(
     return task;
   };
 
-  const usage = generationUsage(engine, directory, settings.apiLimits);
   router.get(
     '/usage',
     handle(async (_req, res) => reply(res, 200, await usage.get(res.locals.caller))),
@@ -250,10 +242,7 @@ export function publicApiRoutes(
     '/tasks/:id',
     handle(async (req, res) => {
       const task = own(res, String(req.params.id));
-      const { id } = task;
-      await usage.remove(task);
-      await fs.rm(resultPath(directory, id), { force: true });
-      await store?.remove(`tasks/${id}`).catch(() => {});
+      await removeTask(task);
       res.status(204).end();
     }),
   );

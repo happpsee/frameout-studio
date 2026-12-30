@@ -41,7 +41,7 @@ async function deletedToday(file: string) {
 }
 
 export function generationUsage(engine: Engine, directory: string, rules: Settings['apiLimits']) {
-  // The engine owns its task directory. Serialize each caller's check AND the durable add/remove,
+  // The engine owns its task directory. Serialize each caller's check AND the durable add/receipt,
   // so simultaneous requests cannot all claim the last slot while the task file is being written.
   const fileOf = (caller: string) =>
     path.join(directory, 'usage', createHash('sha256').update(caller).digest('hex') + '.json');
@@ -76,7 +76,7 @@ export function generationUsage(engine: Engine, directory: string, rules: Settin
         return engine.add(input);
       });
     },
-    remove(task: TaskView) {
+    recordRemoval(task: TaskView) {
       if (!isFinished(task.status)) throw new EngineError('NOT_FINISHED', '任务还没有结束');
       return queue(fileOf(callerOfTask(task)!), async file => {
         const { date, ids } = await deletedToday(file);
@@ -88,7 +88,6 @@ export function generationUsage(engine: Engine, directory: string, rules: Settin
             throw unavailable();
           });
         }
-        await engine.acknowledge(task.id);
       });
     },
   };

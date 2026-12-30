@@ -52,7 +52,7 @@ function setup(initial: Task[] = []) {
       }),
   });
   const started = () => calls.map(call => call.id);
-  return { engine, saved, calls, started };
+  return { engine, store, saved, calls, started };
 }
 
 test('runs two at a time, oldest first, and starts the next when one finishes', async () => {
@@ -321,4 +321,28 @@ test('a desktop sign-in cannot start or replace platform-key jobs', async () => 
     calls.map(c => c.key),
     [KEY, KEY],
   );
+});
+
+test('a failed acknowledgement keeps the task, suppresses removal and prevents resubmission', async () => {
+  const { engine, store, saved, started } = setup([
+    { ...task('done'), status: 'succeeded', createdAt: 1 },
+  ]);
+  await engine.start();
+  const removed: string[] = [];
+  engine.subscribe(event => {
+    if (event.type === 'removed') removed.push(event.id);
+  });
+  const remove = store.remove;
+  store.remove = async () => {
+    throw new Error('disk unavailable');
+  };
+  await assert.rejects(engine.acknowledge('done'), /disk unavailable/);
+  assert.deepEqual(removed, []);
+  assert.equal((await engine.add(task('done'), KEY)).status, 'succeeded');
+  assert.deepEqual(started(), []);
+  store.remove = remove;
+  await engine.acknowledge('done');
+  assert.deepEqual(removed, ['done']);
+  assert.equal(saved.size, 0);
+  assert.deepEqual(engine.list(), []);
 });

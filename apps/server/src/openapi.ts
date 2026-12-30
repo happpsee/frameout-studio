@@ -66,7 +66,11 @@ export const OPENAPI = {
           204: { description: '已删除' },
           404: error,
           409: error,
-          503: unavailable,
+          503: {
+            ...unavailable,
+            description:
+              'USAGE_UNAVAILABLE 表示无法核对用量，尚未清理。TASK_DELETE_FAILED 表示记录仍保留，结果可能已部分清理。请用同一任务 ID 重试删除。',
+          },
         },
       },
     },
