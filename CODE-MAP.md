@@ -30,6 +30,8 @@ flowchart TB
 | 搜索并打开项目 | [ProjectSearch](apps/web/src/shell/lobby/ProjectSearch.tsx) | [大厅的筛选范围](apps/web/src/shell/lobby/Lobby.tsx) → [项目路由与预读](apps/web/src/shell/useProjectRoute.ts) |
 | 改动、保存、重开项目 | [useWorkspace](apps/web/src/core/project/useWorkspace.ts) | [序列化与恢复](apps/web/src/core/project/project.ts) → [项目写入](apps/web/src/core/project/desktop-storage.ts) 和 [素材存储](apps/web/src/core/project/media-store.ts) |
 | 调整参考图和提示词 | [画布](apps/web/src/core/canvas/useCanvas.ts) | [卡片连线](apps/web/src/core/canvas/card-links.ts) → [组装生成请求](apps/web/src/core/generation/useGeneration.ts) → [供应商客户端](packages/shared/src/ai-client.ts) |
+| 撤销分镜描述 | [生成输入框](apps/web/src/core/generation/CardPrompt.tsx) | 输入框默认跟随已保存的镜头描述。用户输入草稿后，撤销其他编辑不会覆盖草稿。保存描述后再次跟随项目历史。 |
+| 在弹窗里按删除键 | [画布快捷键](apps/web/src/core/canvas/useStudioShortcuts.ts) | [参考线删除](apps/web/src/core/canvas/FlowStage.tsx)和[时间线按键](apps/web/src/core/film/FilmTimeline.tsx)各自处理键盘事件。复现时检查当前焦点、弹窗和工作台是否可见。 |
 | 一张宫格图填回多张分镜 | [宫格预览](apps/web/src/core/storyboard/ShotGrid.tsx) | [布局及输入版本](apps/web/src/core/storyboard/pending-grid.ts) → [桌面任务结果](apps/web/src/core/generation/place-engine-result.ts) → [切分与写回](apps/web/src/core/storyboard/shot-grid.ts) |
 | 调整剪辑并导出 | [useFilm](apps/web/src/core/film/useFilm.ts) | [时间线计划](apps/web/src/core/film/film-plan.ts) → [浏览器导出](apps/web/src/core/film/export-video.ts) 或 [服务端项目渲染](apps/server/src/render/project.ts) |
 | 分享和撤回成片 | [导出完成后的表单](apps/web/src/core/film/ShareFilm.tsx) · [我的成片分享](apps/web/src/shell/settings/FilmShares.tsx) | [读取分享限制](apps/web/src/core/film/sharing-policy.ts) → [账号转发](apps/server/src/account.ts) → [创建、查看和撤回](apps/api/src/frameout_api/share_routes.py) |
@@ -42,7 +44,9 @@ flowchart TB
 
 ## 从时间线追到本机导出
 
-- **缩略图一直空白**。从[镜头轨道](apps/web/src/core/film/TimelineLanes.tsx)和[裁剪窗口](apps/web/src/core/canvas/TrimDialog.tsx)追到[素材缓存](apps/web/src/core/film/timeline-media.ts)。同一卡片的相同地址共享读取。最后一个使用者卸载后释放缩略图，跳过排队中的旧请求。单次[加载和定位](apps/web/src/core/video-event.ts)最多等 15 秒，失败后重新打开可以重试。
+- **缩略图一直空白**。从[镜头轨道](apps/web/src/core/film/TimelineLanes.tsx)和[裁剪窗口](apps/web/src/core/canvas/TrimDialog.tsx)追到[素材缓存](apps/web/src/core/film/timeline-media.ts)。同一卡片、地址和采样区间共享读取。最后一个使用者卸载后释放缩略图，跳过排队中的旧请求。单次[加载和定位](apps/web/src/core/video-event.ts)最多等 15 秒，失败后重新打开可以重试。
+- **缩略图与镜头不符**。超过 30 秒的素材按镜头附近的区间取帧。用源视频秒数减去 `strip.offset` 再定位到缩略图。短于半秒的镜头单独取帧。[定格分析](apps/web/src/core/agent/video-check.ts)返回源视频时间，[镜头设置](apps/web/src/core/film/TimelineInspector.tsx)按当前镜头可剪时长给出建议。
+- **画布上剪一段**。从[选区拖动和键盘微调](apps/web/src/core/canvas/TrimSelection.tsx)追到[播放控制](apps/web/src/core/canvas/useTrimPreview.ts)和[创建片段](apps/web/src/core/canvas/derived-cards.ts)。剪辑失败后窗口保留选区，可直接重试。整片预览最多取 320 张缩略图，定格分析仍扫描整片。
 - **跳过镜头后声音错位**。先看[播放计划](apps/web/src/core/film/film-plan.ts)中的 `skipped`，再查每段声音和字幕的 `follow.shotId`。预览和本机导出都按可播放的镜头重新定位。跟随缺失镜头的内容会一起跳过，独立轨道的绝对时间不变。找回素材后，原剪辑仍在。
 - **取消导出后仍在等视频**。从[导出操作](apps/web/src/core/film/useFilmExport.ts)跟踪 `AbortSignal` 到[编码与后备解码](apps/web/src/core/film/export-video.ts)。浏览器用视频元素取帧时，取消会中止事件等待，并释放临时地址。
 
@@ -76,6 +80,7 @@ flowchart TB
 | --- | --- | --- |
 | 进不了项目大厅 | [列表读取与重试](apps/web/src/core/project/IndexGuard.tsx) → [索引校验](packages/shared/src/project-index.ts) | 空文件、损坏或高版本列表会阻止写入。可下载列表原件，修复后重试。原件只含目录信息，画布和素材须另外备份。 |
 | 列表正常，单个项目打不开 | [路由预读](apps/web/src/shell/useProjectRoute.ts) → [检查画布和版本记录](apps/web/src/core/project/read-project.ts) → [返回或重试](apps/web/src/shell/ProjectLoadFailure.tsx) | 在编辑器开始自动保存前停止加载，避免空画布覆盖原文件。 |
+| 自托管项目保存时断网 | [画布和历史写入](apps/web/src/core/project/server-storage.ts) → [回读测试](apps/web/src/core/project/server-confirm.test.ts) | 已带版本的写入遇到响应丢失、5xx 或缺少版本号时，客户端回读一次。只有文件完整、版本更新且字节一致才认定成功。收到 409 时停止这对文件的后续写入。 |
 | 另一窗口已保存 | [浏览器保存](apps/web/src/core/project/useWorkspace.ts) · [自托管文件版本](apps/server/src/project-revisions.ts) | 同一项目发生冲突时先保留本页草稿。[列表合并](apps/web/src/core/project/merge-index.ts)处理互不冲突的目录变更。 |
 | 世界观打不开或剧集列表不对 | [世界观恢复](apps/web/src/core/world/WorldRecovery.tsx) · [当前世界观的剧集](apps/web/src/core/world/WorldsPage.tsx) → [逐项读取项目](apps/web/src/core/world/world-projects.ts) | 世界观损坏时可下载原文件。剧集全部读取失败时，修复后再次选择当前世界观。部分项目不可读时，集数和演员表只取自可读项目。 |
 | 远程工具找不到项目 | [远程项目接口](apps/server/src/projects-api.ts) → [按账号分隔的存储](apps/server/src/storage.ts) | 先核对个人令牌所属账号和回收站。远程工具只能读取服务器里的项目。 |
@@ -135,8 +140,9 @@ flowchart LR
 
 | 入口 | 身份与数据范围 | 实现 |
 | --- | --- | --- |
+| 邮箱密码注册 | [关闭注册](deploy/README.md#关闭邮箱密码注册可选)可独立于企业登录。已有账号仍能登录，企业首次登录仍可创建账号 | [登录表单](apps/web/src/shell/settings/AccountSection.tsx) → [站点策略](apps/api/src/frameout_api/oidc.py) → [注册校验](apps/api/src/frameout_api/main.py) |
 | Web 企业登录 | 登录回调由站点接收，账号服务完成身份绑定 | [Express 回调](apps/server/src/oidc.ts) → [FastAPI OIDC](apps/api/src/frameout_api/oidc.py) |
-| 个人令牌 | 自助和代发共用数量与有效期限制，支持按请求编号核对和撤销企业代发 | [个人令牌](apps/api/src/frameout_api/api_tokens.py) · [代发与撤销](apps/api/src/frameout_api/enterprise_tokens.py) |
+| 个人令牌 | 自助和代发共用数量与有效期限制。通过 `issue-once` 代发的令牌可[按请求编号核对和撤销](deploy/README.md#按请求编号代发与核对)。SQLite 升级前请先读[编号迁移说明](deploy/README.md#企业后台代发个人令牌) | [个人令牌](apps/api/src/frameout_api/api_tokens.py) · [代发与撤销](apps/api/src/frameout_api/enterprise_tokens.py) |
 | 桌面 Agent | 操作桌面应用当前打开的工程 | [本机插件](apps/mcp/src/index.ts) → [Agent 通道](apps/server/src/agent/bridge.ts) → [接收命令](apps/web/src/core/agent/agent-bridge.ts) → [当前项目](apps/web/src/core/agent/useAgentCommands.ts) → [按需加载的命令](apps/web/src/core/agent/project-commands.ts) |
 | 远程 MCP | 个人令牌所属账号在服务器上的项目和任务 | [请求鉴权](apps/server/src/mcp.ts) → [HTTP 工具](apps/mcp/src/http.ts) → [引擎 API](apps/server/src/public-api.ts) |
 
@@ -152,7 +158,7 @@ flowchart LR
 pnpm --filter @frameout/web exec vitest run src/shell/lobby/Lobby.test.tsx
 pnpm --filter @frameout/web exec vitest run src/core/storyboard/shot-grid.test.tsx src/core/generation/grid-queue.test.tsx
 pnpm --filter @frameout/server exec vitest run src/mcp.test.ts src/cloud-plan.test.ts
-(cd apps/api && uv run pytest -q tests/test_oidc.py tests/test_token_expiry.py)
+(cd apps/api && uv run pytest -q tests/test_oidc.py tests/test_oidc_policy.py tests/test_token_expiry.py)
 ```
 
 排查分享或项目文件时，可以联跑同一条路径的前后端测试。以下命令使用本地测试数据。
@@ -193,20 +199,27 @@ pnpm --filter @frameout/server exec vitest run --maxWorkers=2 src/account-pricin
 本机迁移、备份还原、脚本录入、分镜替换及企业签发的回归测试可分别运行。测试使用临时文件、模拟生成结果和本地数据库。
 
 ```bash
-pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/shell/settings/UploadBrowserProjects.test.tsx src/core/project/upload-local.test.ts src/core/project/server-create.test.ts src/core/project/index-saves.test.ts
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/shell/settings/UploadBrowserProjects.test.tsx src/core/project/upload-local.test.ts src/core/project/server-create.test.ts src/core/project/server-confirm.test.ts src/core/project/index-saves.test.ts
 pnpm --filter @frameout/server exec vitest run src/storage-create.test.ts
 pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/project/project-backup.test.ts src/core/project/backup-export.test.ts src/core/project/backup-restore.test.ts src/core/assistant/AssistantPanel.test.tsx src/core/canvas/useNotes.test.ts src/core/canvas/notes.test.ts src/core/agent/edit-project.test.ts
 pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/storyboard/draft-cuts.test.tsx src/core/storyboard/model-comparison.test.tsx src/core/generation/useGeneration.flow.test.tsx src/core/generation/useWorkflow.failed.test.tsx
 (cd apps/api && uv run pytest -q tests/test_enterprise_issues.py)
 ```
 
-排查版本恢复、临时素材、浏览器取帧和桌面命令时，可以直接运行对应的测试。最后一组检查引擎令牌归属和 SMTP 配置，不访问邮件服务器。
+排查版本恢复、临时素材、浏览器取帧和桌面命令时，可以直接运行对应的测试。最后一组检查引擎令牌归属、注册开关和 SMTP 配置，不访问邮件服务器。
 
 ```bash
 pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/project/useWorkspace.test.tsx src/core/project/backup-critique.test.tsx src/core/project/upload-temporary.test.ts
 pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/film/film-plan.test.ts src/core/film/timeline-media.test.ts src/core/film/timeline-lifetime.test.tsx src/core/film/export-fallback.test.ts
 pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/agent/useAgentCommands.test.ts src/core/agent/media-view.test.ts src/core/agent/video-check.test.ts
-pnpm --filter @frameout/server exec vitest run src/engine-config.test.ts src/smtp-host.test.ts
+pnpm --filter @frameout/server exec vitest run src/engine-config.test.ts src/smtp-host.test.ts src/registration.test.ts
+```
+
+排查快捷键冲突、分镜草稿、裁剪选区和邀请页登录入口时，可单独运行以下测试。
+
+```sh
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/canvas/useCanvas.test.tsx src/core/film/FilmTimeline.test.tsx src/core/storyboard/shot-directions.test.tsx
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/canvas/TrimDialog.test.tsx src/shell/settings/SignIn.test.tsx
 ```
 
 提交前按[贡献指南](CONTRIBUTING.md)运行 `pnpm check`。
