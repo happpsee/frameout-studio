@@ -1,9 +1,12 @@
 """Team membership, series grants and active assignments share one revocation lifecycle."""
 
+import hashlib
+import secrets
+
 from sqlalchemy import Boolean, ForeignKey, String, delete, select, true, update
 from sqlalchemy.orm import Mapped, Session, declared_attr, mapped_column
 
-from .store import Base
+from .store import Base, StoreError
 
 
 class Member(Base):
@@ -12,6 +15,19 @@ class Member(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True, index=True)
     role: Mapped[str] = mapped_column(String(10), default="member")  # owner | member
     can_publish: Mapped[bool] = mapped_column(Boolean, default=False)
+    nonce: Mapped[str | None] = mapped_column(String(32), default=lambda: secrets.token_hex(16))
+
+    @property
+    def membership_id(self) -> str:
+        # Pre-upgrade rows have no nonce. Keep a stable ID for this membership only.
+        return (
+            self.nonce or hashlib.sha256(f"{self.team_id}:{self.user_id}".encode()).hexdigest()[:32]
+        )
+
+    def check_membership(self, expected: str | None) -> None:
+        # Called under the team lock; older clients omit the membership ID.
+        if expected is not None and expected != self.membership_id:
+            raise StoreError(409, "MEMBERSHIP_CHANGED", "成员已变更，请刷新后重新核对")
 
 
 class Series(Base):

@@ -13,19 +13,28 @@ import {
   allowPublishing,
   createTeam,
   loadTeams,
+  membershipChanged,
   refreshMembers,
   removeFromTeam,
   subscribeTeams,
   teamDetail,
   teamListSnapshot,
   type TeamDetail,
+  type TeamMember,
 } from './teams';
 import '../world/worlds.css';
 import './teams.css';
 import TeamWallet from './TeamWallet';
 
 const failed = (error: unknown) =>
-  error instanceof Error ? error.message : msg('没有成功，请再试一次', 'That did not work');
+  membershipChanged(error)
+    ? msg(
+        '成员已变更，操作未生效。请刷新后重新核对。',
+        'Membership changed. Refresh and review the member before trying again.',
+      )
+    : error instanceof Error
+      ? error.message
+      : msg('没有成功，请再试一次', 'That did not work');
 
 function NewTeam({ onCreated }: { onCreated: (id: string) => void }) {
   const [name, setName] = useState('');
@@ -121,9 +130,7 @@ function Members({ team, onChange }: { team: TeamDetail; onChange: (team: TeamDe
                 type="checkbox"
                 checked={member.canPublish}
                 disabled={!team.owner || member.owner}
-                onChange={event =>
-                  run(allowPublishing(team.id, member.userId, event.target.checked))
-                }
+                onChange={event => run(allowPublishing(team.id, member, event.target.checked))}
               />
               {msg('能发布', 'Can publish')}
             </label>
@@ -131,7 +138,7 @@ function Members({ team, onChange }: { team: TeamDetail; onChange: (team: TeamDe
               <button
                 type="button"
                 aria-label={msg(`移除 ${member.email}`, `Remove ${member.email}`)}
-                onClick={() => run(removeFromTeam(team.id, member.userId, false))}
+                onClick={() => run(removeFromTeam(team.id, member, false))}
               >
                 {msg('移除', 'Remove')}
               </button>
@@ -141,15 +148,23 @@ function Members({ team, onChange }: { team: TeamDetail; onChange: (team: TeamDe
           </li>
         ))}
       </ul>
-      {team.owner && <TeamInvitations team={team} onChange={onChange} />}
-      <TeamWallet key={team.id} team={team} />
       {error && <small role="alert">{error}</small>}
+      {team.owner && (
+        <TeamInvitations
+          team={team}
+          onChange={next => {
+            setError('');
+            onChange(next);
+          }}
+        />
+      )}
+      <TeamWallet key={team.id} team={team} />
     </>
   );
 }
 
 function Leave({ team, onLeft }: { team: TeamDetail; onLeft: () => void }) {
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<TeamMember>();
   const [error, setError] = useState('');
   const me = team.members.find(member => member.email === accountSnapshot().view?.email);
   if (team.owner || !me) return null;
@@ -166,17 +181,17 @@ function Leave({ team, onLeft }: { team: TeamDetail; onLeft: () => void }) {
           <button
             type="button"
             onClick={() =>
-              removeFromTeam(team.id, me.userId, true).then(onLeft, e => setError(failed(e)))
+              removeFromTeam(team.id, asking, true).then(onLeft, e => setError(failed(e)))
             }
           >
             {msg('确定退出', 'Leave')}
           </button>
-          <button type="button" onClick={() => setAsking(false)}>
+          <button type="button" onClick={() => setAsking(undefined)}>
             {msg('取消', 'Cancel')}
           </button>
         </>
       ) : (
-        <button type="button" onClick={() => setAsking(true)}>
+        <button type="button" onClick={() => setAsking(me)}>
           {msg('退出团队', 'Leave team')}
         </button>
       )}

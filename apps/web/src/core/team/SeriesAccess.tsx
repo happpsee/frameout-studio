@@ -133,7 +133,10 @@ function Review({ model, members }: { model: Drafts; members: TeamMember[] }) {
       {!!missing.length && (
         <>
           <strong>
-            {msg('这些成员已不在当前授权名单中', 'These members can no longer be granted access')}
+            {msg(
+              '成员已离队或重新加入，请移除失效授权后重新选择',
+              'These members left or rejoined. Remove the stale grants, then select members again.',
+            )}
           </strong>
           <p>
             {missing

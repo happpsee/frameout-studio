@@ -18,6 +18,7 @@ class TeamBilling(BaseModel):
 
 
 class Spending(BaseModel):
+    membership_id: str
     user_id: int
     email: str
     limit_fen: int | None
@@ -90,11 +91,15 @@ class Wallet:
                 TeamEntry(team_id=team, user_id=owner, amount_fen=amount, transfer_id=request_id)
             )
 
-    def allow(self, team: str, owner: int, user: int, limit: int) -> None:
+    def allow(
+        self, team: str, owner: int, user: int, limit: int, expected: str | None = None
+    ) -> None:
         with self.store.session.begin() as db:
             lock_team(db, team)
             member(db, team, owner, owner=True)
-            if member(db, team, user).role == "owner":
+            person = member(db, team, user)
+            person.check_membership(expected)
+            if person.role == "owner":
                 raise StoreError(409, "OWNER_NO_LIMIT", "创建者只受团队可用余额限制")
             db.merge(Allowance(team_id=team, user_id=user, limit_fen=limit))
 
@@ -149,6 +154,7 @@ class Wallet:
             totals = {
                 person.user_id: Spending(
                     user_id=person.user_id,
+                    membership_id=person.membership_id,
                     email=email,
                     spent_fen=0,
                     held_fen=0,

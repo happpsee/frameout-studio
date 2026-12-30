@@ -14,6 +14,7 @@ export interface MyTeam extends Team {
   canPublish: boolean;
 }
 export interface TeamMember {
+  membershipId?: string;
   userId: number;
   email: string;
   owner: boolean;
@@ -43,7 +44,13 @@ type RawDetail = RawTeam & {
   invite_days?: number;
   member_limit?: number;
   reserved?: number | null;
-  members: { user_id: number; email: string; role: string; can_publish: boolean }[];
+  members: {
+    membership_id?: string;
+    user_id: number;
+    email: string;
+    role: string;
+    can_publish: boolean;
+  }[];
   invites: {
     id: number;
     email: string;
@@ -53,6 +60,12 @@ type RawDetail = RawTeam & {
     expired?: boolean;
   }[];
 };
+/** Absent on servers which predate per-membership checks. */
+export const validMembership = (id: unknown) =>
+  id === undefined || (typeof id === 'string' && /^[a-f0-9]{32}$/.test(id));
+export const membershipChanged = (error: unknown) =>
+  (error as { code?: string } | null)?.code === 'MEMBERSHIP_CHANGED';
+
 function myTeam(raw: RawTeam): MyTeam {
   const team = cleanTeam(raw);
   if (!team || typeof raw.name !== 'string') throw new Error('Invalid team');
@@ -64,7 +77,9 @@ function detail(raw: RawDetail, expected?: string): TeamDetail {
     (expected && raw.id !== expected) ||
     !Array.isArray(raw.members) ||
     !Array.isArray(raw.invites) ||
-    raw.members.some(member => typeof member?.email !== 'string') ||
+    raw.members.some(
+      member => typeof member?.email !== 'string' || !validMembership(member.membership_id),
+    ) ||
     (raw.role === 'owner' &&
       raw.invites.some(
         invite =>
@@ -78,6 +93,7 @@ function detail(raw: RawDetail, expected?: string): TeamDetail {
     ...myTeam(raw),
     members: raw.members.map(member => ({
       userId: member.user_id,
+      membershipId: member.membership_id,
       email: member.email,
       owner: member.role === 'owner',
       canPublish: member.can_publish,
@@ -222,15 +238,20 @@ export const cancelInvite = (id: string, invite: TeamInvite) =>
     `/invites/${invite.id}` + (invite.revision ? '/' + invite.revision : ''),
     send('DELETE'),
   );
-export const allowPublishing = (id: string, member: number, allowed: boolean) =>
-  edit(id, `/members/${member}`, send('PATCH', { can_publish: allowed }));
+export const allowPublishing = (id: string, member: TeamMember, allowed: boolean) =>
+  edit(
+    id,
+    `/members/${member.userId}`,
+    send('PATCH', { can_publish: allowed, membership_id: member.membershipId }),
+  );
 
 /** The creator removes someone, or a member leaves (member = themselves). */
-export function removeFromTeam(id: string, member: number, leaving: false): Promise<TeamDetail>;
-export function removeFromTeam(id: string, member: number, leaving: true): Promise<void>;
-export function removeFromTeam(id: string, member: number, leaving: boolean) {
+export function removeFromTeam(id: string, member: TeamMember, leaving: false): Promise<TeamDetail>;
+export function removeFromTeam(id: string, member: TeamMember, leaving: true): Promise<void>;
+export function removeFromTeam(id: string, member: TeamMember, leaving: boolean) {
   return change(id, async session => {
-    await accountCall(`/teams/${id}/members/${member}`, send('DELETE'));
+    const suffix = member.membershipId ? '/' + member.membershipId : '';
+    await accountCall(`/teams/${id}/members/${member.userId}` + suffix, send('DELETE'));
     requireSession(session);
     if (leaving) return loadTeams();
     return readDetail(id);

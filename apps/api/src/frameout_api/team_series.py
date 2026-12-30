@@ -19,6 +19,8 @@ class SeriesEpisode(Base):
 
 
 class Grant(BaseModel):
+    # Input only. The grant itself is still removed when the member departs.
+    membership_id: str | None = Field(default=None, exclude=True)
     user_id: int
     edit: bool = False
     deliver: bool = False
@@ -143,14 +145,17 @@ class SeriesLibrary:
                 raise OWNER_ONLY
             if not body.title.strip():
                 raise StoreError(422, "EMPTY_SERIES", "请填写剧名")
-            members = set(
-                db.scalars(
-                    select(Member.user_id).where(Member.team_id == team, Member.role != "owner")
+            members = {
+                person.user_id: person
+                for person in db.scalars(
+                    select(Member).where(Member.team_id == team, Member.role != "owner")
                 )
-            )
+            }
             ids = {g.user_id for g in body.grants}
             if len(ids) != len(body.grants) or not ids.issubset(members):
                 raise StoreError(422, "INVALID_GRANT", "请重新选择当前团队成员")
+            for grant in body.grants:
+                members[grant.user_id].check_membership(grant.membership_id)
             if sid is None:
                 sid = secrets.token_hex(8)
                 db.add(Series(id=sid, team_id=team, title=body.title.strip()))

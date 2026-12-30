@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { msg } from '../../i18n';
 import { accountCall, refreshAccount } from '../../shell/settings/account';
 import { randomId } from '../project/random-id';
-import type { TeamDetail } from './teams';
+import { membershipChanged, validMembership, type TeamDetail } from './teams';
 import './TeamWallet.css';
 
 interface Spending {
@@ -11,7 +11,7 @@ interface Spending {
   spent_fen: number;
   held_fen: number;
 }
-type Member = Spending & { limit_fen: number | null };
+type Member = Spending & { membership_id?: string; limit_fen: number | null };
 interface Statement {
   balance_fen: number;
   members: Member[];
@@ -107,7 +107,11 @@ function Limit({ person, submit }: { person: Member; submit: Submit }) {
       </button>
     );
   const save = async () => {
-    const ok = await submit('/members/' + person.user_id, { limit_fen: amount }, 'PATCH');
+    const ok = await submit(
+      '/members/' + person.user_id,
+      { limit_fen: amount, membership_id: person.membership_id },
+      'PATCH',
+    );
     if (ok) setDraft(null);
   };
   return (
@@ -149,7 +153,7 @@ function Totals({ data, owner, submit }: { data: Statement; owner: boolean; subm
           </thead>
           <tbody>
             {data.members.map(person => (
-              <tr key={person.user_id}>
+              <tr key={person.user_id + ':' + (person.membership_id ?? '')}>
                 <td>{person.email}</td>
                 <td>{yuan(person.spent_fen)}</td>
                 <td>{yuan(person.held_fen)}</td>
@@ -245,6 +249,7 @@ async function walletStatement(path: string, init: RequestInit) {
     !result ||
     !Number.isInteger(result.balance_fen) ||
     !Array.isArray(result.members) ||
+    result.members.some(person => !person || !validMembership(person.membership_id)) ||
     !Array.isArray(result.projects) ||
     !Array.isArray(result.entries)
   )
@@ -261,8 +266,8 @@ export default function TeamWallet({ team }: { team: TeamDetail }) {
   const writing = useRef<{ members: string; changed: boolean } | null>(null);
   const unconfirmed = useRef<number | null>(null);
   const members = team.members
-    .map(member => member.userId)
-    .sort((a, b) => a - b)
+    .map(member => member.userId + ':' + (member.membershipId ?? ''))
+    .sort()
     .join(',');
   const path = '/teams/' + team.id + '/wallet';
   useEffect(() => {
@@ -305,7 +310,16 @@ export default function TeamWallet({ team }: { team: TeamDetail }) {
     } catch (reason) {
       const status = (reason as { status?: number } | null)?.status;
       if (!status || status >= 500) unconfirmed.current = version;
-      setError(status && reason instanceof Error ? reason.message : checkLedger());
+      setError(
+        membershipChanged(reason)
+          ? msg(
+              '成员已变更，额度未修改。请刷新账单后重新核对。',
+              'Membership changed. The limit was not updated. Refresh the statement and review the member.',
+            )
+          : status && reason instanceof Error
+            ? reason.message
+            : checkLedger(),
+      );
       return false;
     } finally {
       writing.current = null;
