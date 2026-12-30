@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import express, { type Request, type RequestHandler, type Response } from 'express';
 import { isTeamBilling, type Catalog } from '@frameout/shared';
 import { apiKeyOf, endpointOf, failure, RelayError, send } from '../relay.ts';
-import type { Engine, EngineEvent } from './engine.ts';
+import { platformTask, type Engine } from './engine.ts';
 import { resultPath, type ImageFile, type ImageRequest } from './execute-image.ts';
 import type { VideoRequest } from './execute-video.ts';
 import { EngineError, validQuote, type TaskView } from './task.ts';
@@ -83,6 +83,40 @@ const handle =
     }
   };
 
+// The token API can share this engine. Only a local task may be shown or acted upon here.
+function desktop(task: TaskView | undefined) {
+  if (!task || platformTask(task)) throw new EngineError('NOT_FOUND', '找不到这个任务');
+  return task;
+}
+
+const snapshot = (engine: Engine) =>
+  engine
+    .list()
+    .filter(task => !platformTask(task))
+    .map(view);
+
+function watchDesktop(engine: Engine, res: Response) {
+  res.writeHead(200, {
+    'content-type': 'text/event-stream',
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  });
+  const write = (event: unknown) => res.write(`data: ${JSON.stringify(event)}\n\n`);
+  const tasks = snapshot(engine);
+  // A removal event only has an id. Forget ids this connection has actually seen.
+  const visible = new Set(tasks.map(task => task.id));
+  write({ type: 'snapshot', tasks });
+  const stop = engine.subscribe(event => {
+    if (event.type === 'removed') {
+      if (visible.delete(event.id)) write(event);
+    } else if (!platformTask(event.task)) {
+      visible.add(event.task.id);
+      write({ type: 'task', task: view(event.task) });
+    }
+  });
+  res.on('close', stop);
+}
+
 /** Mounted at /api/tasks after a JSON body parser. `ready` is the engine's start(). */
 export function taskRoutes(
   engine: Engine,
@@ -93,6 +127,7 @@ export function taskRoutes(
   // Requests wait for it and report its failure; this only stops it crashing the process first.
   ready.catch(() => {});
   const router = express.Router();
+  const own = (id: string) => desktop(engine.list().find(task => task.id === id));
   router.use(async (_req, _res, next) => {
     await ready;
     next();
@@ -106,6 +141,8 @@ export function taskRoutes(
       const { provider, base, scheme } = endpointOf(body, catalog);
       const apiKey = apiKeyOf(body, scheme);
       const { id, model, context, teamBilling, quotedMarkup } = body;
+      if (isObject(context) && ('caller' in context || 'callback' in context))
+        throw invalid('本机任务不能设置 API 调用方或回调');
       if (!validQuote(quotedMarkup)) throw invalid('账号报价无效');
       if ((req.path !== '/' || teamBilling !== undefined) && !isTeamBilling(teamBilling))
         throw invalid('项目付款信息无效');
@@ -126,7 +163,8 @@ export function taskRoutes(
         },
         apiKey,
       );
-      ok(res, { task: view(task) });
+      // An idempotent retry can return a pre-existing task with the same id.
+      ok(res, { task: view(desktop(task)) });
     }),
   );
 
@@ -137,37 +175,26 @@ export function taskRoutes(
       if (!isObject(body)) throw invalid('请求格式不正确');
       const { provider, base, scheme } = endpointOf(body, catalog);
       const apiKey = body.apiKey === null ? null : apiKeyOf(body, scheme);
-      engine.setKey(provider, base, apiKey);
+      engine.setDesktopKey(provider, base, apiKey);
       ok(res, { ok: true });
     }),
   );
 
-  router.get('/', (_req, res) => ok(res, { tasks: engine.list().map(view) }));
-
-  router.get('/events', (_req, res) => {
-    res.writeHead(200, {
-      'content-type': 'text/event-stream',
-      'cache-control': 'no-store',
-      'x-content-type-options': 'nosniff',
-    });
-    const write = (event: unknown) => res.write(`data: ${JSON.stringify(event)}\n\n`);
-    write({ type: 'snapshot', tasks: engine.list().map(view) });
-    const stop = engine.subscribe((event: EngineEvent) =>
-      write(event.type === 'task' ? { type: 'task', task: view(event.task) } : event),
-    );
-    res.on('close', stop);
-  });
+  router.get('/', (_req, res) => ok(res, { tasks: snapshot(engine) }));
+  router.get('/events', (_req, res) => watchDesktop(engine, res));
 
   router.post(
     '/:id/cancel',
-    handle(async (req, res) => ok(res, { task: view(await engine.cancel(String(req.params.id))) })),
+    handle(async (req, res) => {
+      const { id } = own(String(req.params.id));
+      ok(res, { task: view(await engine.cancel(id)) });
+    }),
   );
 
   router.get(
     '/:id/result',
     handle((req, res) => {
-      const task = engine.list().find(item => item.id === req.params.id);
-      if (!task) throw new EngineError('NOT_FOUND', '找不到这个任务');
+      const task = own(String(req.params.id));
       if (task.status !== 'succeeded') throw new EngineError('NOT_FINISHED', '任务还没有结果');
       const { mime } = task.result as ImageFile;
       // dotfiles: the user-data folder is under ~/.config on Linux.
@@ -184,7 +211,7 @@ export function taskRoutes(
   router.post(
     '/:id/ack',
     handle(async (req, res) => {
-      const id = String(req.params.id);
+      const { id } = own(String(req.params.id));
       await engine.acknowledge(id);
       await fs.rm(resultPath(directory, id), { force: true });
       ok(res, { ok: true });

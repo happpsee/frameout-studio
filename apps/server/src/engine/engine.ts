@@ -46,7 +46,7 @@ const keyTag = (task: NewTask, key: string) =>
   createHmac('sha256', key)
     .update(task.id + '\n' + keyId(task.provider, task.baseUrl))
     .digest('hex');
-const platformTask = (task: Task) =>
+export const platformTask = (task: Task) =>
   typeof (task.context as { caller?: unknown } | undefined)?.caller === 'string';
 
 export class Engine {
@@ -115,16 +115,30 @@ export class Engine {
     const endpoint = keyId(provider, baseUrl);
     if (!key) this.#keys.delete(endpoint);
     else if (!isAccountKey(key)) this.#keys.set(endpoint, key);
-    this.#supplyDesktopKey(endpoint, key);
+    this.setDesktopKey(provider, baseUrl, key);
+  }
+
+  /** The desktop can restore its own payments without replacing or clearing the operator's key. */
+  setDesktopKey(provider: ProviderId, baseUrl: string, key: string | null): void {
+    this.#supplyDesktopKey(keyId(provider, baseUrl), key, true);
     this.#pump();
   }
 
-  #supplyDesktopKey(endpoint: string, key: string | null) {
+  #supplyDesktopKey(endpoint: string, key: string | null, resumeLegacy = false) {
     for (const task of this.#tasks.values()) {
-      if (!task.paymentSource || keyId(task.provider, task.baseUrl) !== endpoint) continue;
+      // An old desktop video with a job id may be polled with a supplied provider key only.
+      const source =
+        task.paymentSource ?? (resumeLegacy && this.#resumable.has(task.id) ? 'own' : undefined);
+      if (
+        !source ||
+        task.teamBilling ||
+        platformTask(task) ||
+        keyId(task.provider, task.baseUrl) !== endpoint
+      )
+        continue;
       if (!key) this.#desktopKeys.delete(task.id);
       else if (
-        task.paymentSource === sourceOf(key) &&
+        source === sourceOf(key) &&
         (this.#resumable.has(task.id) ||
           (task.status === 'queued' && task.keyTag === keyTag(task, key)))
       )
@@ -134,7 +148,8 @@ export class Engine {
 
   #keyFor(task: Task) {
     if (task.teamBilling) return this.#keys.get(teamKey(task.teamBilling));
-    if (task.paymentSource) return this.#desktopKeys.get(task.id);
+    if (task.paymentSource || (this.#resumable.has(task.id) && !platformTask(task)))
+      return this.#desktopKeys.get(task.id);
     return this.#keys.get(keyId(task.provider, task.baseUrl));
   }
 
