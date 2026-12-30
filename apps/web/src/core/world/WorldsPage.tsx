@@ -106,10 +106,12 @@ function useEpisodes(id?: string) {
 function Episodes({
   world,
   projects,
+  refresh,
   onOpenProject,
 }: {
   world: World;
   projects: WorldProject[] | null | undefined;
+  refresh: () => void;
   onOpenProject: (id: string) => void;
 }) {
   const [planning, setPlanning] = useState(false);
@@ -157,7 +159,10 @@ function Episodes({
           existing={projects.length}
           world={{ id: world.id, cast: latestCast(projects) }}
           onDone={onOpenProject}
-          onClose={() => setPlanning(false)}
+          onClose={changed => {
+            setPlanning(false);
+            if (changed) refresh();
+          }}
         />
       )}
     </div>
@@ -288,6 +293,7 @@ export default function WorldsPage({ onOpenProject }: { onOpenProject: (id: stri
               key={`episodes-${world.id}`}
               world={world}
               projects={projects}
+              refresh={retry}
               onOpenProject={onOpenProject}
             />
           </header>
