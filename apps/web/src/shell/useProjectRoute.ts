@@ -139,9 +139,10 @@ export function useProjectRoute(blocked: boolean) {
   // Decided once: a first-time visitor sees the introduction at the bare address all visit long.
   const [startsWithIntro] = useState(() => !introSeen());
   const view = viewAt(studioId, pathname, startsWithIntro);
-  // Read localStorage only once the editor code is ready. Another tab may edit during download.
-  const waitingForEditor = !useStudioReady() && !storageBridge();
   const [kept, setKept] = useState<{ id: string; project: ProjectState } | null>(null);
+  // Local reads wait for the editor. A file bridge can read in parallel, but the
+  // prepared project is not open until the editor is ready to mount.
+  const waitingForEditor = !useStudioReady() && (!storageBridge() || kept?.id === studioId);
   const [failure, setFailure] = useState<LoadFailure>();
   const [notice, setNotice] = useNotice();
   const here = useRef({ pathname, view, studioId });
@@ -176,8 +177,11 @@ export function useProjectRoute(blocked: boolean) {
       if (to === here.current.pathname && target.current === null) return;
       if (to === '/projects') void preloadLobby();
       // An unfinished open can be cancelled immediately, even if the read never returns.
-      if (opening.current && !opening.current.signal.aborted) {
-        opening.current.abort();
+      const leavingDownload =
+        here.current.view === 'studio' && waitingForEditor && to === '/projects';
+      if (leavingDownload || (opening.current && !opening.current.signal.aborted)) {
+        cancelCover();
+        opening.current?.abort();
         return void navigate(to, { replace: true });
       }
       if (!curtainAllowed()) {
@@ -198,7 +202,7 @@ export function useProjectRoute(blocked: boolean) {
         timer.current = window.setTimeout(() => setPhase('idle'), UNCOVER_MS);
       }, COVER_MS);
     },
-    [navigate, cancelCover],
+    [navigate, cancelCover, waitingForEditor],
   );
 
   const openProject = useCallback(
@@ -237,6 +241,7 @@ export function useProjectRoute(blocked: boolean) {
     };
     const entry = findProject(studioId);
     if (kept?.id === studioId) {
+      if (waitingForEditor) return void preloadStudio();
       if (entry && entry.deletedAt === undefined) markProjectOpened(studioId);
       return;
     }
@@ -289,7 +294,7 @@ export function useProjectRoute(blocked: boolean) {
     /** The studio to draw, and whether it is the page on screen. */
     kept,
     beforeLeave,
-    studioActive: view === 'studio' && kept?.id === studioId,
+    studioActive: view === 'studio' && kept?.id === studioId && !waitingForEditor,
     waitingForEditor,
     failure,
     dismissFailure: () => setFailure(undefined),

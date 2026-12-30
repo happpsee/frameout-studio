@@ -156,3 +156,35 @@ it('repairs a shared stylesheet even when the next request is for the other page
   expect(await screen.findByText('项目大厅')).toBeTruthy();
   retry.remove();
 });
+
+it('can open the lobby during an editor-only stylesheet retry', async () => {
+  const style = document.createElement('link');
+  style.rel = 'stylesheet';
+  style.href = '/custom-base/assets/Studio-late.css';
+  const editor = deferredPage(
+    vi
+      .fn(async () => ({ default: () => <h1>画布</h1> }))
+      .mockImplementationOnce(async () => {
+        document.head.append(style);
+        style.dispatchEvent(new Event('error'));
+        throw new Error('stylesheet unavailable');
+      }),
+    'Studio',
+  );
+  await editor.preload();
+  const retry = editor.preload();
+  const link = document.querySelector<HTMLLinkElement>(
+    'link[href="/custom-base/assets/Studio-late.css"]',
+  )!;
+  const lobby = deferredPage(async () => ({ default: () => <h1>项目大厅</h1> }), 'Lobby');
+  try {
+    render(<lobby.Page />);
+    expect(await screen.findByText('项目大厅')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '返回项目列表' })).toBeNull();
+    expect(link).not.toBe(style);
+  } finally {
+    fireEvent.load(link);
+    await retry;
+    link.remove();
+  }
+});

@@ -126,7 +126,7 @@ function Pages({ blocked }: { blocked: boolean }) {
       {view === 'studio' &&
         !studioActive &&
         (waitingForEditor ? (
-          <StudioStatus />
+          <StudioStatus onBack={showLobby} />
         ) : (
           <div className="fo-page-status" role="status">
             {msg('正在读取项目…', 'Opening project…')}

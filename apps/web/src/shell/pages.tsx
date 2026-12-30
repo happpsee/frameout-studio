@@ -15,29 +15,33 @@ function retryStyle(link: HTMLLinkElement) {
   });
 }
 
-// Both routes can depend on the same stylesheet. A later navigation must also wait
-// for a retry that was started on another page.
-const failedStyles = new Set<HTMLLinkElement>();
-let restoring: Promise<void> | undefined;
+// Vite names the two route-specific stylesheets after their chunks. All other
+// styles can be shared. Wait for each shared retry, even across navigation.
+type RouteChunk = 'Studio' | 'Lobby';
+const failedStyles = new Map<HTMLLinkElement, Promise<void> | undefined>();
 
-async function restoreStyles() {
-  const previous = [...failedStyles];
-  failedStyles.clear();
-  const styles = await Promise.allSettled(previous.map(retryStyle));
-  if (styles.some(style => style.status === 'rejected')) throw new Error('Stylesheet unavailable');
-}
-
-async function withStyles<T>(load: () => Promise<T>) {
+async function withStyles<T>(load: () => Promise<T>, route?: RouteChunk) {
   const remember = ({ target }: Event) => {
-    if (target instanceof HTMLLinkElement && target.rel === 'stylesheet') failedStyles.add(target);
+    if (
+      target instanceof HTMLLinkElement &&
+      target.rel === 'stylesheet' &&
+      !failedStyles.has(target)
+    )
+      failedStyles.set(target, undefined);
   };
   window.addEventListener('error', remember, true);
   try {
-    if (!restoring && failedStyles.size)
-      restoring = restoreStyles().finally(() => {
-        restoring = undefined;
-      });
-    if (restoring) await restoring;
+    const repairs = [];
+    for (const [link, pending] of failedStyles) {
+      const owner = /\/(Studio|Lobby)-[\w-]+\.css(?:[?#]|$)/.exec(link.href)?.[1];
+      if (owner && route && owner !== route) continue;
+      const repair =
+        pending ?? Promise.resolve(retryStyle(link)).finally(() => failedStyles.delete(link));
+      failedStyles.set(link, repair);
+      repairs.push(repair);
+    }
+    if (repairs.length && (await Promise.allSettled(repairs)).some(r => r.status === 'rejected'))
+      throw new Error('Stylesheet unavailable');
     return await load();
   } finally {
     window.removeEventListener('error', remember, true);
@@ -45,7 +49,10 @@ async function withStyles<T>(load: () => Promise<T>) {
 }
 
 /** Prefetch and first render share one download. Keep successes across route changes, not errors. */
-export function deferredPage<P extends object>(load: () => Promise<PageModule<P>>) {
+export function deferredPage<P extends object>(
+  load: () => Promise<PageModule<P>>,
+  route?: RouteChunk,
+) {
   let failures = 0;
   const listeners = new Set<() => void>();
   let state: PageModule<P> | 'loading' | 'failed' | 'reload' = 'loading';
@@ -64,7 +71,7 @@ export function deferredPage<P extends object>(load: () => Promise<PageModule<P>
   // Notify the mounted page even when the retry came from an agent or the lobby.
   function preload() {
     if (pending) return pending;
-    pending = withStyles(load).then(
+    pending = withStyles(load, route).then(
       page => {
         publish(page);
         return page;
@@ -101,9 +108,14 @@ export function deferredPage<P extends object>(load: () => Promise<PageModule<P>
     return <Status />;
   }
 
-  function Status() {
+  function Status({ onBack }: { onBack?: () => void }) {
     const page = useSyncExternalStore(subscribe, snapshot);
     if (typeof page === 'object') return null;
+    const back = onBack && (
+      <button type="button" onClick={onBack}>
+        {msg('返回项目列表', 'Back to projects')}
+      </button>
+    );
     return page !== 'loading' ? (
       <div className="fo-page-status" role="alert">
         <span>
@@ -115,6 +127,7 @@ export function deferredPage<P extends object>(load: () => Promise<PageModule<P>
         <button type="button" onClick={() => void preload()}>
           {msg('重试', 'Retry')}
         </button>
+        {back}
         {page === 'reload' && (
           <>
             <span>
@@ -131,7 +144,8 @@ export function deferredPage<P extends object>(load: () => Promise<PageModule<P>
       </div>
     ) : (
       <div className="fo-page-status" role="status">
-        {msg('正在加载…', 'Loading…')}
+        {onBack ? msg('正在加载编辑器…', 'Loading editor…') : msg('正在加载…', 'Loading…')}
+        {back}
       </div>
     );
   }
@@ -144,5 +158,8 @@ export const {
   preload: preloadStudio,
   useReady: useStudioReady,
   Status: StudioStatus,
-} = deferredPage(() => import('../core/Studio'));
-export const { Page: Lobby, preload: preloadLobby } = deferredPage(() => import('./lobby/Lobby'));
+} = deferredPage(() => import('../core/Studio'), 'Studio');
+export const { Page: Lobby, preload: preloadLobby } = deferredPage(
+  () => import('./lobby/Lobby'),
+  'Lobby',
+);

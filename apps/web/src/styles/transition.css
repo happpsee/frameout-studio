@@ -70,6 +70,12 @@
   cursor: pointer;
 }
 
+.fo-page-status[role='alert'] button:not(:first-of-type) {
+  background: transparent;
+  color: var(--fo-text-1);
+  border: 1px solid var(--fo-text-2);
+}
+
 .fo-studio dialog.fo-project-load {
   width: 420px;
   padding: 24px;
