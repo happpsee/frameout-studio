@@ -19,6 +19,9 @@ export const clamp = (n: number, low: number, high: number) => Math.min(high, Ma
 export const MIN_ZOOM = 0.01;
 export const MAX_ZOOM = 4;
 
+/** Keep the film at the origin below the canvas summary and to the right of the tools. */
+export const emptyCanvasCamera = (): Camera => ({ x: 70, y: 68, zoom: 0.8 });
+
 /** Background grid spacing at this zoom: 26 canvas px, made 5× wider whenever it gets too dense to see. */
 export function gridSpacing(zoom: number) {
   let spacing = 26 * zoom;
