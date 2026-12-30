@@ -43,7 +43,18 @@ export default function SaveToWorld(props: Props) {
           <Icon name="x" />
         </button>
       </header>
-      {library ? <DestinationForm {...props} library={library} /> : <LoadingWorlds />}
+      {library?.damaged ? (
+        <span role="alert">
+          {msg(
+            '世界观文件损坏。请先在项目大厅的「世界观」页下载原文件并恢复备份。',
+            'World library damaged. Open Worlds in the project lobby to download the original file and restore a backup.',
+          )}
+        </span>
+      ) : library ? (
+        <DestinationForm {...props} library={library} />
+      ) : (
+        <LoadingWorlds />
+      )}
     </div>
   );
 }

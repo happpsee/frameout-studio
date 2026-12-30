@@ -4,7 +4,12 @@ import { editWithLookHistory, isVersion } from '../storyboard/input-versions';
 // only records which world it belongs to and who is in its cast (see cast.ts).
 import { msg } from '../../i18n';
 import { readWorldFile } from './world-file';
-import { loadDesktopKeys, UnconfirmedLibrarySave, WORLDS_KEY } from '../project/desktop-storage';
+import {
+  forgetWorldFile,
+  loadDesktopKeys,
+  UnconfirmedLibrarySave,
+  WORLDS_KEY,
+} from '../project/desktop-storage';
 import { discardUnusedPictures, savePicture } from './world-media';
 import { randomId } from '../project/random-id';
 
@@ -75,6 +80,8 @@ export interface World {
   teamId?: string;
 }
 export interface WorldLibrary {
+  /** Only set on a partial read. Never written to the library file. */
+  damaged?: true;
   worlds: World[];
   assets: WorldAsset[];
 }
@@ -97,7 +104,9 @@ function cleanLook(raw: unknown): AssetLook | null {
   const images = Array.isArray(look.images)
     ? look.images.filter(
         (image): image is AssetImage =>
-          Boolean(image) && /^media-[\w-]+$/.test(image.mediaId) && typeof image.view === 'string',
+          typeof image?.mediaId === 'string' &&
+          /^media-[\w-]+$/.test(image.mediaId) &&
+          typeof image.view === 'string',
       )
     : [];
   return {
@@ -251,6 +260,15 @@ export function editLibrary(
     () => {},
   );
   return write;
+}
+
+/** Only a damaged, read-only library can be discarded without losing edits. */
+export function retryWorldFile() {
+  if (!library?.damaged) return;
+  forgetWorldFile();
+  library = null;
+  loading = null;
+  listeners.forEach(listener => listener());
 }
 
 /** Tests only: forget what is in memory, as if the app had just started. */
