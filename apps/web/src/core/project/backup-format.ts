@@ -35,18 +35,82 @@ export interface RestoreOptions {
   onProgress?: (progress: RestoreProgress) => void;
 }
 
-function checkedProject(raw: unknown, legacy = false): ProjectState {
+const decode = (data: ArrayBuffer | Uint8Array) =>
+  new TextDecoder('utf-8', { fatal: true }).decode(data);
+
+function retained(source: { id: string }[], restored: { id: string }[]) {
+  if (!Array.isArray(source) || source.length !== restored.length) return false;
+  const ids = new Set<string>();
+  for (const [index, item] of source.entries()) {
+    if (
+      !item?.id ||
+      typeof item.id !== 'string' ||
+      ids.has(item.id) ||
+      item.id !== restored[index].id
+    )
+      return false;
+    ids.add(item.id);
+  }
+  return true;
+}
+
+function assertRetained(source: ProjectState, restored: ProjectState) {
+  if (
+    !retained(
+      source.checkpoints === undefined ? [] : source.checkpoints,
+      restored.checkpoints ?? [],
+    )
+  )
+    throw damaged();
+  const saved = workspaces(source);
+  for (const [index, state] of workspaces(restored).entries()) {
+    const before = saved[index];
+    if (
+      before?.version !== 1 ||
+      !retained(before.cards, state.cards) ||
+      !retained(before.sequence, state.sequence) ||
+      !retained(before.notes ?? [], state.notes ?? []) ||
+      before.notes?.some(
+        (note, i) => note.text !== state.notes?.[i].text || note.title !== state.notes?.[i].title,
+      )
+    )
+      throw damaged();
+  }
+}
+
+/** The normal editor loader can recover a partial canvas. A portable copy must keep every
+ * card, note, cut and version, including those that do not refer to any binary data. */
+export function portableProject({ project, media }: Manifest, source?: ProjectState): ProjectState {
+  if (!project || !Array.isArray(media)) throw damaged();
+  const restored = restoreProject(project);
+  assertRetained(project, restored);
+  if (source) assertRetained(source, restored);
+  const refs = new Map(media.map((item, index) => ['asset-' + index, item.type.toLowerCase()]));
+  const used = new Set<string>();
+  for (const state of workspaces(restored)) {
+    for (const card of state.cards) {
+      if (card.sessionOnly || !['image', 'audio', 'video'].includes(card.kind)) throw damaged();
+      if (card.mediaId) {
+        if (!refs.get(card.mediaId)?.startsWith(card.kind + '/')) throw damaged();
+        used.add(card.mediaId);
+      } else if ((!card.job || card.job.status === 'succeeded') && card.label !== DRAFT_LABEL)
+        throw damaged();
+    }
+  }
+  if (used.size !== media.length) throw damaged();
+  return restored;
+}
+
+function legacyProject(raw: unknown): ProjectState {
   const value = raw as Partial<ProjectState> | null;
   if (value?.version !== 1 || !Array.isArray(value.cards) || !Array.isArray(value.sequence))
     throw damaged();
-  if (legacy) {
-    // A blob URL from a different browser session cannot be opened. Keep the original card
-    // and edits instead of letting the normal loader drop them with the expired URL.
-    for (const state of workspaces(value as ProjectState)) {
-      for (const card of state.cards) {
-        if (card && !card.mediaId && (!card.src || card.src.startsWith('blob:')))
-          card.mediaId = 'unavailable-' + card.id;
-      }
+  // A blob URL from a different browser session cannot be opened. Keep the original card
+  // and edits instead of letting the normal loader drop them with the expired URL.
+  for (const state of workspaces(value as ProjectState)) {
+    for (const card of state.cards) {
+      if (card && !card.mediaId && (!card.src || card.src.startsWith('blob:')))
+        card.mediaId = 'unavailable-' + card.id;
     }
   }
   return restoreProject(value);
@@ -81,9 +145,8 @@ async function unpack(
   const bytes = new Uint8Array(await file.slice(HEADER_LENGTH, start).arrayBuffer());
   signal?.throwIfAborted();
   if (~updateCrc(-1, bytes) >>> 0 !== headerView.getUint32(MAGIC.length + 4, true)) throw damaged();
-  const manifest = JSON.parse(new TextDecoder().decode(bytes)) as Manifest;
-  if (!Array.isArray(manifest?.media)) throw damaged();
-  const project = checkedProject(manifest.project);
+  const manifest = JSON.parse(decode(bytes)) as Manifest;
+  const project = portableProject(manifest);
   let at = start;
   const blobs = new Map<string, Blob>();
   const total = file.size - start;
@@ -110,14 +173,6 @@ async function unpack(
     at += item.bytes;
   }
   if (at !== file.size) throw damaged();
-  for (const state of workspaces(project)) {
-    for (const card of state.cards) {
-      if (card.mediaId) {
-        if (!blobs.get(card.mediaId)?.type.startsWith(card.kind + '/')) throw damaged();
-      } else if ((!card.job || card.job.status === 'succeeded') && card.label !== DRAFT_LABEL)
-        throw damaged();
-    }
-  }
   return { project, blobs };
 }
 
@@ -140,14 +195,14 @@ export async function readBackup(file: Blob, options: RestoreOptions) {
       blobs = unpacked.blobs;
     } else {
       if (file.size > MAX_MEDIA_BYTES) throw damaged();
-      const text = await file.text();
+      const text = decode(await file.arrayBuffer());
       signal?.throwIfAborted();
       const raw = JSON.parse(text);
       const canvas = parseForeignCanvas(
         raw,
         'name' in file && typeof file.name === 'string' ? file.name : undefined,
       );
-      state = canvas?.state ?? checkedProject(raw, true);
+      state = canvas?.state ?? legacyProject(raw);
       canvasImport = canvas?.summary;
     }
   } catch {

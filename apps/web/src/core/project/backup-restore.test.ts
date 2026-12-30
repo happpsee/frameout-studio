@@ -4,6 +4,8 @@ import type { Card } from '../../types';
 import { loadDesktopStorage, PROJECTS_INDEX_KEY } from './desktop-storage';
 import { createProjectBackup, importProjectBackup, type RestoreProgress } from './project-backup';
 import { initialState } from './project';
+import { HEADER_LENGTH, MAGIC, type Manifest } from './backup-format';
+import { updateCrc } from './checksum';
 import { putMedia } from './media-store';
 import { listProjects } from './projects';
 
@@ -57,6 +59,98 @@ async function portable(size = 16) {
   write.mockClear();
   return backup;
 }
+
+// A well-formed checksum does not ensure that the workspace can actually be opened.
+async function repack(edit: (manifest: Manifest) => void, badUtf8 = false) {
+  const source = await portable();
+  const header = new DataView(await source.slice(0, HEADER_LENGTH).arrayBuffer());
+  const end = HEADER_LENGTH + header.getUint32(MAGIC.length, true);
+  const data: Manifest = JSON.parse(await source.slice(HEADER_LENGTH, end).text());
+  edit(data);
+  const metadata = new TextEncoder().encode(JSON.stringify(data));
+  if (badUtf8) metadata[metadata.indexOf(new TextEncoder().encode('灯')[0])] = 255;
+  header.setUint32(MAGIC.length, metadata.byteLength, true);
+  header.setUint32(MAGIC.length + 4, ~updateCrc(-1, metadata) >>> 0, true);
+  return new Blob([header.buffer, metadata, source.slice(end)]);
+}
+
+const invalid: [string, (manifest: Manifest) => void][] = [
+  [
+    'duplicate card',
+    ({ project }) => {
+      project.cards[1].id = project.cards[0].id;
+    },
+  ],
+  [
+    'missing reference',
+    ({ project }) => {
+      delete project.cards[0].mediaId;
+    },
+  ],
+  [
+    'lost shot',
+    ({ project }) => {
+      project.sequence = [{ id: 's', cardId: 'lost', duration: 1 }];
+    },
+  ],
+  [
+    'invalid checkpoint',
+    ({ project }) => {
+      Reflect.deleteProperty(project.checkpoints![0], 'name');
+    },
+  ],
+  [
+    'empty fallback',
+    ({ project }) => {
+      Reflect.deleteProperty(project.checkpoints![0].state, 'sequence');
+    },
+  ],
+  [
+    'invalid position',
+    ({ project }) => {
+      Reflect.deleteProperty(project.checkpoints![0].state.cards[1], 'x');
+    },
+  ],
+  [
+    'orphan media',
+    ({ project }) => {
+      project.checkpoints![0].state.cards.pop();
+    },
+  ],
+  [
+    'temporary card',
+    ({ project }) => {
+      project.cards[0].sessionOnly = true;
+      project.sequence = [{ id: 's', cardId: project.cards[0].id, duration: 2 }];
+    },
+  ],
+  [
+    'truncated script',
+    ({ project }) => {
+      project.checkpoints![0].state.notes = [
+        { id: 'n', x: 0, y: 0, title: '开场', kind: 'script', text: '字'.repeat(8001) },
+      ];
+    },
+  ],
+  ['invalid UTF-8', () => {}],
+];
+it.each(invalid)('rejects a checksummed file with %s before any writes', async (problem, edit) => {
+  const backup = await repack(edit, problem === 'invalid UTF-8');
+  await expect(importProjectBackup(backup)).rejects.toThrow('不完整');
+  expect(write).not.toHaveBeenCalled();
+  expect(listProjects().map(p => p.id)).toEqual(['original']);
+});
+
+it('rejects invalid UTF-8 inside a JSON title without changing the project list', async () => {
+  const file = new Blob([
+    '{"version":1,"cards":[],"sequence":[],"title":"',
+    new Uint8Array([255]),
+    '"}',
+  ]);
+  write.mockClear();
+  await expect(importProjectBackup(file)).rejects.toThrow('不完整');
+  expect(write).not.toHaveBeenCalled();
+});
 
 it('reports verified bytes within a large file, then distinct media across checkpoints', async () => {
   const chunk = 2 * 1024 * 1024;

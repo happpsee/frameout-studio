@@ -5,6 +5,7 @@ import {
   damaged,
   workspaces,
   readBackup,
+  portableProject,
   type Resource,
   type Manifest,
   type RestoreOptions,
@@ -200,6 +201,17 @@ export async function createProjectBackup(
   signal?.throwIfAborted();
   report('packing');
   const manifest: Manifest = { project: serializeProject(packed), media };
+  try {
+    portableProject(manifest, project);
+  } catch (cause) {
+    throw new Error(
+      msg(
+        '无法备份完整工程，请检查当前画布和历史版本中的素材、文本与镜头',
+        'Could not back up the entire project. Check the media, notes and shots in the canvas and saved versions.',
+      ),
+      { cause },
+    );
+  }
   const metadata = new TextEncoder().encode(
     JSON.stringify(manifest, (key, value) =>
       /^(?:key|apiKey|authorization)$/i.test(key) ? undefined : value,
