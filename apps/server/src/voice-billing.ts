@@ -1,4 +1,4 @@
-import { billedCharacters, voiceFen, isTeamBilling } from '@frameout/shared';
+import { billedCharacters, voiceFen, validVoiceMarkup, isTeamBilling } from '@frameout/shared';
 import { backend } from './account.ts';
 import type { Settings } from './config.ts';
 import { failure, type FetchImpl, type Reply } from './relay.ts';
@@ -12,7 +12,7 @@ const uncertain = () =>
 
 export function voiceBilling(settings: Settings, fetchImpl: FetchImpl) {
   const { voicePlatformKey: key, accountApi, markup, cloudUrl } = settings;
-  const enabled = !!key && !!accountApi && Number.isFinite(markup) && markup >= 1;
+  const enabled = !!key && !!accountApi && validVoiceMarkup(markup);
 
   async function price() {
     if (accountApi || !cloudUrl) return { markup: enabled ? markup : null };
@@ -24,8 +24,7 @@ export function voiceBilling(settings: Settings, fetchImpl: FetchImpl) {
       });
       if (reply.ok) {
         const data = (await reply.json()) as { markup?: unknown };
-        if (typeof data.markup === 'number' && Number.isFinite(data.markup) && data.markup >= 1)
-          return { markup: data.markup };
+        if (validVoiceMarkup(data.markup)) return { markup: data.markup };
       }
     } catch {
       /* No paid preview until the account service quotes a price. */

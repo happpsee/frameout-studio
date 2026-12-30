@@ -1,7 +1,7 @@
 // Voice synthesis with a personal key or a server-side account hold.
 import type { Settings } from './config.ts';
 import { voiceBilling, type Line } from './voice-billing.ts';
-import { isVoice3 } from '@frameout/shared';
+import { isVoice3, MAX_VOICE_TEXT } from '@frameout/shared';
 import { synthesizeV3 } from './voice-v3.ts';
 import express, { type Router } from 'express';
 import { failure, send, type FetchImpl } from './relay.ts';
@@ -12,7 +12,6 @@ export const VOICE_KEY_HEADER = 'x-frameout-voice-key';
 const UPSTREAM = 'https://openspeech.bytedance.com/api/v3/tts/unidirectional';
 /** 豆包语音合成模型 2.0: its voices end in `_uranus_bigtts`. */
 const RESOURCE = 'seed-tts-2.0';
-const MAX_TEXT = 600;
 
 const validKey = (value: unknown): value is string =>
   typeof value === 'string' &&
@@ -144,8 +143,8 @@ export function voiceRoutes(settings: Settings, fetchImpl: FetchImpl): Router {
     if (!paid && !validKey(key))
       return send(res, failure(401, 'VOICE_KEY_MISSING', '先在 API 设置里填豆包语音的 API Key'));
     const { text, voice, speed } = (req.body ?? {}) as Record<string, unknown>;
-    if (typeof text !== 'string' || !text.trim() || text.length > MAX_TEXT)
-      return send(res, failure(400, 'VOICE_TEXT', `每句台词 1 到 ${MAX_TEXT} 个字`));
+    if (typeof text !== 'string' || !text.trim() || text.length > MAX_VOICE_TEXT)
+      return send(res, failure(400, 'VOICE_TEXT', `每句台词 1 到 ${MAX_VOICE_TEXT} 个字`));
     if (typeof voice !== 'string' || !/^[a-z0-9_]{3,80}$/i.test(voice))
       return send(res, failure(400, 'VOICE_UNKNOWN', '没有这个音色'));
     const rate = Number.isFinite(speed)

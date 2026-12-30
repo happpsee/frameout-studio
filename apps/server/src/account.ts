@@ -8,6 +8,7 @@
 import { episodeMedia } from './episode-media.ts';
 import express, { type Router } from 'express';
 import {
+  accountPriceFen,
   imagePrice,
   isTeamBilling,
   OFFICIAL_BASE_URLS,
@@ -283,7 +284,7 @@ export function priceFen(target: Target, provider: OfficialProvider, markup: num
     });
   } else if (target.path === '/chat/completions') yuan = 0.01;
   else yuan = null;
-  return yuan === null ? null : Math.ceil(yuan * 100 * markup);
+  return yuan === null ? null : accountPriceFen(yuan, markup);
 }
 
 /** A 帧外账号 call, paid from the signed-in user's balance. */
