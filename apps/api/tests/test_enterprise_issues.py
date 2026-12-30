@@ -29,6 +29,68 @@ def auth(value: str) -> dict[str, str]:
 ADMIN = auth(KEY)
 
 
+def test_delayed_numeric_revocation_keeps_rotated_tokens_on_another_instance(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FRAMEOUT_TOKEN_OPERATOR", KEY)
+    url = f"sqlite:///{tmp_path / 'rotation.db'}"
+    app = create_app(url, "local", oidc=OIDC)
+    _, session, _ = app.state.store.sign_in_identity(
+        ISSUER, TARGET["subject"], "one@example.test", True
+    )
+    me = auth(session)
+    first = TestClient(app)
+    second = TestClient(create_app(url, "local", oidc=OIDC))
+    order = {"subject": TARGET["subject"], "name": "studio"}
+    old = first.post(ROOT, headers=ADMIN, json=order).json()
+    revoke = {"subject": TARGET["subject"], "token_id": old["id"]}
+    assert first.post(ROOT + "/revoke", headers=ADMIN, json=revoke).status_code == 204
+
+    replacement = second.post(ISSUE, headers=ADMIN, json=ORDER).json()
+    # The first revocation succeeded, but its response was lost. Retry the original ID.
+    assert first.post(ROOT + "/revoke", headers=ADMIN, json=revoke).status_code == 404
+    assert second.post(CHECK, headers=ADMIN, json=TARGET).json()["state"] == "active"
+    assert first.get("/me", headers=auth(replacement["token"])).status_code == 200
+
+    # A settings page still shows the token that the operator just rotated out.
+    listed = first.get("/me/tokens", headers=me).json()["tokens"][0]
+    assert second.post(DROP, headers=ADMIN, json=TARGET).status_code == 204
+    personal = second.post("/me/tokens", headers=me, json={"name": "studio"}).json()
+    assert first.delete(f"/me/tokens/{listed['id']}", headers=me).status_code == 404
+    assert second.post(CHECK, headers=ADMIN, json=TARGET).json()["state"] == "revoked"
+    assert first.get("/me", headers=auth(personal["token"])).status_code == 200
+    assert old["id"] < replacement["id"] < personal["id"]
+
+
+def test_existing_token_ids_survive_upgrade_and_are_not_reissued_after_revoke_all(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FRAMEOUT_TOKEN_OPERATOR", KEY)
+    url = f"sqlite:///{tmp_path / 'upgrade.db'}"
+    old = create_app(url, "local", oidc=OIDC)
+    _, session, _ = old.state.store.sign_in_identity(
+        ISSUER, TARGET["subject"], "one@example.test", True
+    )
+    token = TestClient(old).post("/me/tokens", headers=auth(session), json={"name": "old"}).json()
+    with old.state.store.engine.begin() as db:
+        db.exec_driver_sql("DROP TABLE IF EXISTS api_token_sequence")
+        db.exec_driver_sql("UPDATE api_tokens SET id=41")
+    old.state.store.engine.dispose()
+
+    upgraded = create_app(url, "local", oidc=OIDC)
+    api = TestClient(upgraded)
+    assert api.get("/me/tokens", headers=auth(session)).json()["tokens"][0]["id"] == 41
+    assert api.get("/me", headers=auth(token["token"])).status_code == 200
+    confirm = {"subject": TARGET["subject"], "scope": "sessions_and_tokens"}
+    assert api.post(ROOT + "/revoke-all", headers=ADMIN, json=confirm).status_code == 204
+    upgraded.state.store.engine.dispose()
+
+    restarted = TestClient(create_app(url, "local", oidc=OIDC))
+    issued = restarted.post(ISSUE, headers=ADMIN, json=ORDER).json()
+    assert issued["id"] > 41
+    assert restarted.get("/me", headers=auth(issued["token"])).status_code == 200
+
+
 def test_issue_once_survives_restart_and_revocation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -53,7 +115,8 @@ def test_issue_once_survives_restart_and_revocation(
     assert result.status_code == 201 and result.headers["cache-control"] == "no-store"
     made = result.json()
     app.state.store.engine.dispose()
-    api = TestClient(create_app(url, "local", oidc=OIDC))
+    app = create_app(url, "local", oidc=OIDC)
+    api = TestClient(app)
     state = api.post(CHECK, headers=ADMIN, json=TARGET)
     assert state.headers["cache-control"] == "no-store"
     assert state.json() == {"state": "active", "expires_at": made["expires_at"]}
@@ -66,9 +129,15 @@ def test_issue_once_survives_restart_and_revocation(
         assert api.post(DROP, headers=ADMIN, json=TARGET).status_code == 204
     assert api.get("/me", headers=auth(made["token"])).status_code == 401
     assert api.get("/me", headers=auth(mine["token"])).status_code == 200
-    # SQLite can reuse a deleted numeric token ID. A stale request must not touch that token.
+    # Simulate a legacy database that already reused the numeric ID before the upgrade.
     another = api.post(ROOT, headers=ADMIN, json={"subject": TARGET["subject"], "name": "x"}).json()
-    assert another["id"] == made["id"]
+    assert another["id"] > made["id"]
+    with app.state.store.engine.begin() as db:
+        db.exec_driver_sql("UPDATE api_tokens SET id=? WHERE id=?", (made["id"], another["id"]))
+    assert [t["id"] for t in api.get("/me/tokens", headers=me).json()["tokens"]] == [
+        mine["id"],
+        made["id"],
+    ]
     assert api.post(CHECK, headers=ADMIN, json=TARGET).json()["state"] == "revoked"
     assert api.post(ISSUE, headers=ADMIN, json=ORDER).status_code == 409
     assert api.post(DROP, headers=ADMIN, json=TARGET).status_code == 204
