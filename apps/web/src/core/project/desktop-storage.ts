@@ -211,6 +211,8 @@ export async function saveWorldLibrary(value: string, unconfirmed: string): Prom
     try {
       await storage.write(WORLDS_KEY, new TextEncoder().encode(value).buffer);
     } catch (error) {
+      // A rejected revision was never committed. Keep the visible draft's base until reload.
+      if (error instanceof ProjectConflict) throw error;
       // A lost reply can hide a successful save. Never send a second write to find out.
       const previous = readStoredValue(WORLDS_KEY);
       desktopValues.delete(WORLDS_KEY);

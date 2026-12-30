@@ -2,13 +2,14 @@
 // person's projects, settings and media are stored on the server, not in this browser. The
 // sign-in is kept in this browser so a reload stays signed in; signing in or out reloads the
 // page, because what it shows changes with it.
-import { setServerStorage } from '../../platform';
-import { isDesktop } from '../../platform';
+import { msg } from '../../i18n';
+import { isDesktop, setServerStorage } from '../../platform';
 import { queue, STORAGE_REVISION, RELATED_REVISION, relatedProjectFile } from '@frameout/shared';
 import {
   hasFailedProjectWrites,
   hasPendingWrites,
   PROJECTS_INDEX_KEY,
+  WORLDS_KEY,
   ProjectConflict,
 } from './desktop-storage';
 import { serverIndex } from './server-index';
@@ -45,21 +46,33 @@ function storageFor(token: string) {
     return answer;
   }
   async function put(key: string, data: ArrayBuffer, peer?: string) {
-    if (conflicts.has(key)) throw new ProjectConflict('storage 409');
+    const world = key === WORLDS_KEY;
+    const conflict = () =>
+      new ProjectConflict(
+        world
+          ? msg(
+              '世界观已在其他窗口或设备更新。请先复制未保存的内容，再刷新页面查看最新版本。',
+              'Worlds changed in another window or on another device. Copy unsaved changes, then reload the page.',
+            )
+          : 'storage 409',
+      );
+    if (conflicts.has(key)) throw conflict();
     const request: Record<string, string> = {};
+    if (world) request[STORAGE_REVISION] = revisions.get(key) ?? 'missing';
     if (peer && (data.byteLength || revisions.has(key))) {
       request[STORAGE_REVISION] = revisions.get(key) ?? 'missing';
       request[RELATED_REVISION] = revisions.get(peer) ?? 'missing';
     }
     const answer = await send(key, data, request);
-    if (peer && answer.status === 409) {
+    if ((world || peer) && answer.status === 409) {
+      // An edit already queued in this tab belongs to the same stale view.
       conflicts.add(key);
-      conflicts.add(peer);
-      throw new ProjectConflict('storage 409');
+      if (peer) conflicts.add(peer);
+      throw conflict();
     }
     if (!answer.ok) throw new Error(`storage ${answer.status}`);
     const revision = answer.headers.get(STORAGE_REVISION);
-    if (peer && revision) revisions.set(key, revision);
+    if ((world || peer) && revision) revisions.set(key, revision);
   }
   async function readForCache(key: string, signal?: AbortSignal) {
     const answer = await fetch(`${STORAGE_PATH}/${encodeURIComponent(key)}`, {
@@ -82,7 +95,8 @@ function storageFor(token: string) {
       bytes,
       snapshot,
       accept() {
-        if (revision && relatedProjectFile(key)) revisions.set(key, revision);
+        if (revision && (key === WORLDS_KEY || relatedProjectFile(key)))
+          revisions.set(key, revision);
         if (key === PROJECTS_INDEX_KEY && revision)
           saveIndex = serverIndex(
             snapshot(),
