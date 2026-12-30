@@ -49,7 +49,7 @@ const sourceLabel = (source: Source) =>
   // An operator's service the server no longer has.
   msg('已移除的服务', 'Removed service');
 
-export function SignIn() {
+export function SignIn({ hint }: { hint?: (policy: OidcConfig) => string }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [remember, setRemember] = useState(true);
@@ -93,6 +93,7 @@ export function SignIn() {
         }
       }}
     >
+      {oidc && hint && <p>{hint(oidc)}</p>}
       {oidc === undefined && (
         <small role="status">{msg('正在获取登录方式…', 'Checking sign-in options…')}</small>
       )}

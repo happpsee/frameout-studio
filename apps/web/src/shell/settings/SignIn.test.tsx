@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
+import { JoinInvitation } from '../../core/team/JoinInvitation';
 import { SignIn } from './AccountSection';
 
 const auth = vi.hoisted(() => ({ startOidc: vi.fn(), oidcConfig: vi.fn(), login: vi.fn() }));
@@ -43,6 +44,40 @@ it('preserves password sign-in on servers that only turn off registration', asyn
   await userEvent.keyboard('{Enter}');
   expect(auth.startOidc).toHaveBeenCalledOnce();
 });
+
+it('allows existing members to sign in on a closed site without an identity provider', async () => {
+  auth.oidcConfig.mockResolvedValue({
+    enabled: false,
+    only: true,
+    password_disabled: false,
+    name: '',
+  });
+  auth.login.mockResolvedValue(undefined);
+  render(<SignIn />);
+  const button = await screen.findByRole('button', { name: '登录' });
+  expect(screen.getAllByRole('button')).toHaveLength(1);
+  await userEvent.type(screen.getByLabelText('邮箱'), 'member@example.test');
+  await userEvent.type(screen.getByLabelText(/密码/), 'test-pass');
+  await userEvent.click(button);
+  expect(auth.login).toHaveBeenCalledWith('member@example.test', 'test-pass', true);
+});
+
+it.each([
+  { only: false, enabled: false, message: /请先注册/ },
+  { only: true, enabled: false, message: /还没有账号且注册入口未开放时，请联系管理员。/ },
+  { only: true, enabled: true, message: /企业账号登录/ },
+])(
+  'shows the applicable invitation instructions using the same policy for $message',
+  async ({ only, enabled, message }) => {
+    auth.oidcConfig.mockResolvedValue({ enabled, only, name: '' });
+    render(<JoinInvitation token={'x'.repeat(43)} />);
+    await screen.findByLabelText('邮箱');
+    expect(screen.getByText(message, { selector: 'p' })).toBeTruthy();
+    expect(auth.oidcConfig).toHaveBeenCalledOnce();
+    expect(Boolean(screen.queryByText('注册新账号'))).toBe(!only);
+    if (only) expect(screen.queryByText(/请先注册/)).toBeNull();
+  },
+);
 
 it('retries unavailable policy discovery without first inviting password entry', async () => {
   auth.oidcConfig.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({

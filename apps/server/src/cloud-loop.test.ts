@@ -58,7 +58,11 @@ const serve = `
 import os, socket, threading, uvicorn
 from frameout_api.main import create_app
 
-server = uvicorn.Server(uvicorn.Config(create_app(), log_level="error"))
+app = create_app()
+os.environ["FRAMEOUT_DISABLE_REGISTRATION"] = "1"
+app.mount("/closed", create_app("sqlite://"))
+del os.environ["FRAMEOUT_DISABLE_REGISTRATION"]
+server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
 
 def stop_on_eof():
     os.read(0, 1)
@@ -205,6 +209,29 @@ it('rejects unexpected outbound destinations before sending a request', async ()
   await expect(only('http://127.0.0.1:1')('http://127.0.0.1:10/path', {})).rejects.toThrow(
     'Unexpected destination',
   );
+});
+
+it.skipIf(!hasUv)('keeps sign-up closed on web and desktop', async () => {
+  const accountApi = { url: api + '/closed', token: internal };
+  const cloud = await listen(
+    createApp(createSettings({ accountApi }), { fetch: only(api), objectStore: null }),
+  );
+  const local = await listen(
+    createApp(createSettings({ cloudUrl: cloud }), { fetch: only(cloud), objectStore: null }),
+  );
+  const closed = { enabled: false, name: '', only: true, password_disabled: false };
+  for (const origin of [cloud, local]) {
+    const route = origin + '/api/account/';
+    const config = await only(origin)(route + 'oidc/config', {});
+    expect(await config.json()).toEqual(closed);
+    const denied = await only(origin)(route + 'register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'artist@example.test', password: 'test-only' }),
+    });
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({ error: { code: 'REGISTRATION_DISABLED' } });
+  }
 });
 
 it.skipIf(!hasUv)(

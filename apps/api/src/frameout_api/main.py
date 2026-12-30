@@ -20,7 +20,7 @@ from .api_tokens import ApiTokens, api_token_routes, is_api_token
 from .enterprise_tokens import enterprise_routes
 from .episode_routes import episode_routes
 from .library_routes import library_routes
-from .oidc import Oidc, oidc_from_env, oidc_routes
+from .oidc import Oidc, oidc_from_env, oidc_routes, registration_disabled_from_env
 from .orders import Orders
 from .payment_routes import payment_routes
 from .payments import Channel, channels_from_env
@@ -109,6 +109,7 @@ def create_app(
     channels: dict[str, Channel] | None = None,
     oidc: Oidc | None = None,
 ) -> FastAPI:
+    registration_disabled = registration_disabled_from_env()
     store = Store(
         database_url or os.environ.get("FRAMEOUT_DATABASE_URL", "sqlite:///./frameout.db")
     )
@@ -187,6 +188,7 @@ def create_app(
             oidc,
             lambda user, token: Signed(account=account(user), token=token).model_dump(),
             teams.join_invited,
+            registration_disabled=registration_disabled,
         ),
         dependencies=[Internal],
     )
@@ -208,6 +210,10 @@ def create_app(
     def register(body: Credentials) -> Signed:
         if oidc and oidc.settings.registration_disabled:
             raise StoreError(403, "OIDC_ONLY", "这台帧外只能用企业账号登录")
+        if registration_disabled:
+            raise StoreError(
+                403, "REGISTRATION_DISABLED", "本站已关闭邮箱密码注册，已有账号仍可登录"
+            )
         user, token = store.register(body.email, body.password)
         teams.join_invited(user)
         return Signed(account=account(user), token=token)

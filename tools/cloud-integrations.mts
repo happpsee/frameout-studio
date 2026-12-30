@@ -150,6 +150,8 @@ export function checkIntegrations(app: Env = {}, api: Env = {}) {
   const minutes = api.FRAMEOUT_SESSION_MINUTES?.trim();
   if (minutes && (!/^\d+$/.test(minutes) || Number(minutes) < 1 || Number(minutes) > 43_200))
     throw new Error('FRAMEOUT_SESSION_MINUTES 必须是 1 到 43200 的整数或留空');
+  if (!['', '0', '1'].includes(api.FRAMEOUT_DISABLE_REGISTRATION ?? ''))
+    throw new Error('FRAMEOUT_DISABLE_REGISTRATION 只能留空或填 0、1');
   if (!['', '0', '1'].includes(api.FRAMEOUT_DISABLE_SELF_SERVICE_TOKENS ?? ''))
     throw new Error('FRAMEOUT_DISABLE_SELF_SERVICE_TOKENS 只能留空或填 0、1');
   if (!['', '0', '1'].includes(api.FRAMEOUT_DISABLE_FILM_SHARING ?? ''))

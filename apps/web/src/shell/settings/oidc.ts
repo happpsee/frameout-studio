@@ -3,14 +3,14 @@ export const ACCOUNT_PATH = '/api/account';
 export interface OidcConfig {
   enabled: boolean;
   name: string;
-  /** Sign-up with email and password is off: only the company account. */
+  /** Email/password registration is closed, even on sites without company sign-in. */
   only: boolean;
   /** Existing accounts also need the company provider for new sign-ins. */
   password_disabled?: boolean;
   web_sign_in_url?: string;
 }
 let oidcConfigLoad: Promise<OidcConfig> | null = null;
-/** Whether this server signs in with a company account; asked once. */
+/** The site's sign-in and registration options, fetched once per page. */
 export function oidcConfig(): Promise<OidcConfig> {
   const off: OidcConfig = { enabled: false, name: '', only: false };
   oidcConfigLoad ??= fetch(ACCOUNT_PATH + '/oidc/config', {
