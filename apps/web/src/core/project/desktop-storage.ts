@@ -36,6 +36,7 @@ const desktopValues = new Map<string, string>();
 let originalIndex: ArrayBuffer | null = null;
 export const originalIndexBytes = () => (storageBridge() ? originalIndex : null);
 const loadedKeys = new Set<string>();
+let worldSaveBlocked = false;
 const pendingWrites = new Map<string, Promise<void>>();
 export class ProjectConflict extends Error {}
 export class UnconfirmedIndexSave extends Error {}
@@ -86,6 +87,7 @@ function remember({ key, value, accept }: Awaited<ReturnType<typeof readDesktopV
 export async function loadDesktopStorage(): Promise<void> {
   if (!storageBridge()) return;
   originalIndex = null;
+  worldSaveBlocked = false;
   desktopValues.clear();
   failedProjectWrites.clear();
   loadedKeys.clear();
@@ -207,23 +209,29 @@ export class UnconfirmedLibrarySave extends Error {
 export async function saveWorldLibrary(value: string, unconfirmed: string): Promise<void> {
   const storage = storageBridge();
   if (!storage) return localStorage.setItem(WORLDS_KEY, value);
+  if (worldSaveBlocked) throw new ProjectConflict(unconfirmed);
   const commit = async () => {
     try {
       await storage.write(WORLDS_KEY, new TextEncoder().encode(value).buffer);
     } catch (error) {
+      // A rejected revision was never committed. Keep the visible draft's base until reload.
+      if (error instanceof ProjectConflict) throw error;
       // A lost reply can hide a successful save. Never send a second write to find out.
       const previous = readStoredValue(WORLDS_KEY);
-      desktopValues.delete(WORLDS_KEY);
-      loadedKeys.delete(WORLDS_KEY);
       const saved = await readDesktopValue(WORLDS_KEY).catch(() => null);
-      if (!saved) throw new UnconfirmedLibrarySave(unconfirmed, { cause: error });
-      if (saved.value === value) {
+      if (saved?.value === value) {
         remember(saved);
         return;
       }
-      // Server writes can still complete after the connection was interrupted. A different
-      // file may already reference the new media as well. In either case retain both sets.
-      if (storage.readForCache || saved.value !== previous)
+      // A disconnected server write could still finish, or its lost reply could be a 409.
+      // A queued edit must never adopt a newer remote revision the user hasn't seen.
+      if (storage.readForCache) {
+        worldSaveBlocked = true;
+        throw new UnconfirmedLibrarySave(unconfirmed, { cause: error });
+      }
+      desktopValues.delete(WORLDS_KEY);
+      loadedKeys.delete(WORLDS_KEY);
+      if (!saved || saved.value !== previous)
         throw new UnconfirmedLibrarySave(unconfirmed, { cause: error });
       remember(saved);
       throw error;

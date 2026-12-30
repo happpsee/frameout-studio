@@ -147,7 +147,7 @@ it('retains a different readable copy when another writer saved during a failed 
   expect(saved.assets[0].fromTeam).toEqual(link);
 });
 
-it('reads again when a server save completes after the first check returned stale bytes', async () => {
+it('keeps a delayed server save safe until reopening after the first check returned stale bytes', async () => {
   const readForCache = async (key: string) => ({ bytes: await read(key), accept: () => {} });
   vi.stubGlobal('frameoutDesktop', { storage: { read, readForCache, write } });
   let delayed!: ArrayBuffer;
@@ -157,6 +157,9 @@ it('reads again when a server save completes after the first check returned stal
   });
   await expect(keepAsOwn(asset)).rejects.toMatchObject({ name: 'UnconfirmedLibrarySave' });
   files.set(WORLDS_KEY, delayed);
+  await expect(updateWorld(world, { name: '旧窗口' })).rejects.toThrow();
+  expect(write).toHaveBeenCalledOnce();
+  expect((await reopen()).assets[0].fromTeam).toBeUndefined();
   await updateWorld(world, { name: '新城' });
   expect((await reopen()).assets[0].fromTeam).toBeUndefined();
 });
