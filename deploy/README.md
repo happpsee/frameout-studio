@@ -398,7 +398,9 @@ docker compose --env-file deploy/.env down
 
 ## 发送团队邀请邮件
 
-账号服务读取 `FRAMEOUT_SMTP_HOST`、`FRAMEOUT_SMTP_FROM` 和 `FRAMEOUT_PUBLIC_URL`。Compose 使用站点的 HTTPS 域名生成链接。发件服务需要认证时配置 `FRAMEOUT_SMTP_USER` 和 `FRAMEOUT_SMTP_PASSWORD`。默认使用 STARTTLS 和 587 端口，也可设 `FRAMEOUT_SMTP_TLS=ssl` 使用隐式 TLS 和 465 端口。可用 `FRAMEOUT_SMTP_PORT` 指定端口。`local` 仅供本机回环、不带认证的测试收件服务。
+账号服务读取 `FRAMEOUT_SMTP_HOST`、`FRAMEOUT_SMTP_FROM` 和 `FRAMEOUT_PUBLIC_URL`。Compose 使用站点的 HTTPS 域名生成链接。发件服务需要认证时配置 `FRAMEOUT_SMTP_USER` 和 `FRAMEOUT_SMTP_PASSWORD`。默认使用 STARTTLS 和 587 端口，也可设 `FRAMEOUT_SMTP_TLS=ssl` 使用隐式 TLS 和 465 端口。`local` 仅供本机回环、不带认证的测试收件服务。
+
+`FRAMEOUT_SMTP_HOST` 只填主机名或 IP，例如 `smtp`、`mail.example.com` 或 `2001:db8::1`。自定义端口单独填入 `FRAMEOUT_SMTP_PORT`，取值为 1 到 65535 的整数。把主机写成 `mail.example.com:587`、带协议的地址或带方括号的 IPv6 会导致 `pnpm cloud:check` 和账号服务启动报错。预检只检查格式，不连接邮件服务器。
 
 开启后，收件人需要用对应邮箱登录或注册，点击确认才加入。邮件链接只能使用一次，数据库只保存链接凭证的摘要。团队详情中只有创建者能看到待邀请的邮箱、到期时间、是否过期和最早重发时间。创建者可以取消邀请，也可以在发出一分钟后重发。重发会立即替换旧链接。发送失败时系统提示创建者，并保留记录以便重发或取消。
 

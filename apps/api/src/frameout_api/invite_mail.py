@@ -6,12 +6,30 @@ import smtplib
 import ssl
 from dataclasses import dataclass
 from email.message import EmailMessage
+from ipaddress import IPv6Address
 from urllib.parse import urlsplit
 
+from .limits import optional_limit
 from .store import StoreError
 
 MAX_INVITE_DAYS = 7
 EMAIL = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z0-9-]+")
+
+
+def _smtp_host(host: str) -> bool:
+    """Match the host and optional IPv6 interface accepted in tools/cloud-integrations.mts."""
+    if re.search(r"[\s/@\\?#\[\]]", host):
+        return False
+    if ":" not in host:
+        return "%" not in host
+    address, separator, zone = host.partition("%")
+    if separator and not re.fullmatch(r"[A-Za-z0-9_.-]+", zone):
+        return False
+    try:
+        IPv6Address(address)
+    except ValueError:
+        return False
+    return True
 
 
 @dataclass(frozen=True)
@@ -30,9 +48,13 @@ class InviteMail:
         host = os.getenv("FRAMEOUT_SMTP_HOST", "")
         if not host:
             return None
+        if not _smtp_host(host):
+            raise ValueError(
+                "FRAMEOUT_SMTP_HOST 只填主机名或不带方括号的 IP，端口请填入 FRAMEOUT_SMTP_PORT"
+            )
         sender = os.getenv("FRAMEOUT_SMTP_FROM", "")
         mode = os.getenv("FRAMEOUT_SMTP_TLS", "starttls")
-        port = int(os.getenv("FRAMEOUT_SMTP_PORT") or ("465" if mode == "ssl" else "587"))
+        port = optional_limit("FRAMEOUT_SMTP_PORT", 65535) or (465 if mode == "ssl" else 587)
         username = os.getenv("FRAMEOUT_SMTP_USER", "")
         password = os.getenv("FRAMEOUT_SMTP_PASSWORD", "")
         public = os.getenv("FRAMEOUT_PUBLIC_URL", "").rstrip("/")
@@ -50,7 +72,6 @@ class InviteMail:
             )
             or not EMAIL.fullmatch(sender)
             or bool(username) != bool(password)
-            or not 1 <= port <= 65535
             or (
                 mode not in {"ssl", "starttls"}
                 and not (mode == "local" and host in {"localhost", "127.0.0.1"} and not username)
