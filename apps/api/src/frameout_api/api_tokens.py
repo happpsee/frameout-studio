@@ -63,6 +63,19 @@ class ApiTokens:
         self.session = session
         self.max_days = optional_limit("FRAMEOUT_PAT_MAX_DAYS", MAX_DAYS)
         self.max_tokens = optional_limit("FRAMEOUT_PAT_MAX_PER_USER", MAX_TOKENS) or MAX_TOKENS
+        # SQLite reuses deleted row IDs. A delayed revocation could then remove a replacement
+        # token. Seed a single counter from existing rows without rebuilding the token table.
+        with self.session.begin() as db:
+            if db.get_bind().dialect.name == "sqlite":
+                db.connection().exec_driver_sql(
+                    "CREATE TABLE IF NOT EXISTS api_token_sequence ("
+                    "slot INTEGER PRIMARY KEY CHECK (slot = 1), last_id INTEGER NOT NULL)"
+                )
+                db.connection().exec_driver_sql(
+                    "INSERT INTO api_token_sequence (slot, last_id) "
+                    "VALUES (1, (SELECT COALESCE(MAX(id), 0) FROM api_tokens)) "
+                    "ON CONFLICT(slot) DO UPDATE SET last_id = MAX(last_id, excluded.last_id)"
+                )
 
     def create(
         self,
@@ -81,7 +94,8 @@ class ApiTokens:
         with self.session.begin() as db:
             # Lock before counting, even when there are no token rows yet. SQLite ignores
             # FOR UPDATE, so reserve the writer before the first read in this transaction.
-            if db.get_bind().dialect.name == "sqlite":
+            sqlite = db.get_bind().dialect.name == "sqlite"
+            if sqlite:
                 db.connection().exec_driver_sql("BEGIN IMMEDIATE")
             else:
                 db.execute(select(User.id).where(User.id == user_id).with_for_update())
@@ -119,6 +133,16 @@ class ApiTokens:
                 created_at=now,
                 expires_at=now + timedelta(days=days) if days is not None else None,
             )
+            if sqlite:
+                # The allocation and the token commit together under the same writer lock.
+                row.id = (
+                    db.connection()
+                    .exec_driver_sql(
+                        "UPDATE api_token_sequence SET last_id = last_id + 1 WHERE slot = 1 "
+                        "RETURNING last_id"
+                    )
+                    .scalar_one()
+                )
             db.add(row)
             db.flush()
             db.expunge(row)
