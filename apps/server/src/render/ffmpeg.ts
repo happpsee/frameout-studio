@@ -3,6 +3,7 @@
 // music looped under it; subtitles as a track, or drawn into the picture when asked.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { cutFrames } from '@frameout/shared';
 import type { RenderSpec } from './spec.ts';
 
 const run = promisify(execFile);
@@ -96,12 +97,19 @@ export function renderArgs(
 ) {
   const { width: w, height: h, fps } = spec;
   const lengths = clipLengths(spec, media);
-  const total = lengths.reduce((sum, length) => sum + length, 0);
+  const cuts = cutFrames(
+    lengths.map(duration => ({ duration })),
+    fps,
+  );
+  const total = cuts[cuts.length - 1].end / fps;
   const args = ['-y', '-v', 'error'];
   const filters: string[] = [];
   spec.clips.forEach((clip, i) => {
     const file = media[i];
     const length = lengths[i];
+    const { start, end } = cuts[i];
+    const frames = end - start;
+    const samples = Math.round((end / fps) * 48000) - Math.round((start / fps) * 48000);
     if (file.still) args.push('-loop', '1', '-t', s(length), '-i', file.path);
     else args.push('-ss', s(clip.start), '-t', s(length), '-i', file.path);
     const fades = [
@@ -110,11 +118,11 @@ export function renderArgs(
         ? `,fade=t=out:st=${s(Math.max(0, length - clip.fadeOut))}:d=${s(clip.fadeOut)}`
         : '',
     ].join('');
-    const hold =
-      spec.stagedFiles && !file.still ? `,tpad=stop_mode=clone:stop_duration=${s(length)}` : '';
+    // A short source (or a cut rounded up by one frame) holds its last picture.
     filters.push(
       `[${i}:v]scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,` +
-        `setsar=1,fps=${fps},format=yuv420p${hold},trim=duration=${s(length)},setpts=PTS-STARTPTS${fades}[v${i}]`,
+        `setsar=1,fps=${fps}:start_time=0:eof_action=pass,format=yuv420p,` +
+        `tpad=stop_mode=clone:stop=${frames},trim=end_frame=${frames},setpts=PTS-STARTPTS${fades}[v${i}]`,
     );
     const afades = [
       clip.fadeIn ? `,afade=t=in:st=0:d=${s(clip.fadeIn)}` : '',
@@ -125,13 +133,16 @@ export function renderArgs(
     filters.push(
       file.hasAudio
         ? `[${i}:a]aresample=48000,aformat=channel_layouts=stereo,volume=${clip.volume},` +
-            `apad,atrim=duration=${s(length)},asetpts=PTS-STARTPTS${afades}[a${i}]`
-        : `anullsrc=r=48000:cl=stereo,atrim=duration=${s(length)}[a${i}]`,
+            `apad,atrim=end_sample=${samples},asetpts=PTS-STARTPTS${afades}[a${i}]`
+        : `anullsrc=r=48000:cl=stereo,atrim=end_sample=${samples}[a${i}]`,
     );
   });
   const n = spec.clips.length;
+  // A combined concat pads each pair to the longer stream. Join separately and
+  // rebuild timestamps from frame/sample numbers so those tiny gaps cannot add up.
   filters.push(
-    `${spec.clips.map((_, i) => `[v${i}][a${i}]`).join('')}concat=n=${n}:v=1:a=1[vcat][acat]`,
+    `${cuts.map((_, i) => `[v${i}]`).join('')}concat=n=${n}:v=1:a=0,settb=1/${fps},setpts=N[vcat]`,
+    `${cuts.map((_, i) => `[a${i}]`).join('')}concat=n=${n}:v=0:a=1,asettb=1/48000,asetpts=N[acat]`,
   );
   let audio = '[acat]';
   let next = n;
@@ -144,7 +155,7 @@ export function renderArgs(
     ].join('');
     filters.push(
       `[${next}:a]aresample=48000,aformat=channel_layouts=stereo,volume=${m.volume},` +
-        `atrim=duration=${s(total)}${fades}[music]`,
+        `atrim=end_sample=${Math.round(total * 48000)}${fades}[music]`,
       `[acat][music]amix=inputs=2:duration=first:normalize=0[amix]`,
     );
     audio = '[amix]';
@@ -178,7 +189,7 @@ export function renderArgs(
     '-movflags',
     '+faststart',
     '-t',
-    s(total),
+    total.toFixed(6),
     o.output,
   );
   return args;

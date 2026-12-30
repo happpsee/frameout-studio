@@ -11,6 +11,7 @@ export { UNKNOWN_MESSAGE } from './ai-error.ts';
 export { AIError, createClient, PROVIDERS, validateBaseUrl } from './ai-client.ts';
 export type { ImageResult, VideoResult, VideoStatus } from './ai-client.ts';
 export type { AIConfig } from './ai-config.ts';
+export { cutFrames } from './cut-frames.ts';
 export { queue } from './queue.ts';
 export {
   DESKTOP_CHANNELS,
