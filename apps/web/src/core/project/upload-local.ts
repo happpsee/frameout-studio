@@ -1,14 +1,17 @@
 // Projects made in this browser before signing in, copied to the server in one go: each project,
 // its saved versions and its media. They stay in this browser too. A project already on the
 // server (by id) is skipped, so running it again only copies what is new.
+import type { ProjectIndexEntry } from '@frameout/shared';
 import { storageBridge } from '../../platform';
 import { msg } from '../../i18n';
 import { parseProjectIndex } from './merge-index';
 import { browserMedia, encodeMedia } from './media-store';
+import { readProject } from './read-project';
 import {
   CHECKPOINTS_STORAGE_KEY,
   PROJECT_STORAGE_KEY,
   PROJECTS_INDEX_KEY,
+  UnconfirmedIndexSave,
   readStoredValue,
   writeStoredValue,
 } from './desktop-storage';
@@ -30,6 +33,73 @@ function parse(raw: string | ArrayBuffer | null) {
   }
 }
 const bytes = (text: string) => new TextEncoder().encode(text).buffer as ArrayBuffer;
+
+// Copy the exact files the normal loader validated, including unknown fields. When versions
+// are inline, the separate key may contain an obsolete snapshot and must not be copied.
+function readSource(id: string, legacy: boolean, title: string) {
+  const keys = {
+    project: legacy ? PROJECT_STORAGE_KEY : `frameout-project-${id}`,
+    checkpoints: legacy ? CHECKPOINTS_STORAGE_KEY : `frameout-checkpoints-${id}`,
+  };
+  const files = new Map<string, string>();
+  try {
+    const state = readProject(keys, key => {
+      const raw = localStorage.getItem(key);
+      if (raw !== null) files.set(key, raw);
+      return raw;
+    });
+    return { state, project: files.get(keys.project)!, checkpoints: files.get(keys.checkpoints) };
+  } catch (cause) {
+    throw new Error(
+      msg(
+        `无法上传「${title}」，请检查浏览器里的项目文件和历史版本。`,
+        `Could not upload “${title}”. Check the project and its saved versions in this browser.`,
+      ),
+      { cause },
+    );
+  }
+}
+
+// Check the whole project's references before its first write. Keep Blob handles here and
+// encode just one file at a time. The batch only retains the type of each completed upload.
+async function readMedia(
+  state: ReturnType<typeof readProject>,
+  entry: ProjectIndexEntry,
+  uploaded: Map<string, string>,
+  title: string,
+) {
+  const files = new Map<string, Blob>();
+  async function include(id: unknown, kind: unknown) {
+    if (id === undefined || id === '') return;
+    if (typeof id !== 'string' || !/^media-[a-z0-9_-]{1,115}$/i.test(id))
+      throw new Error('Invalid media ID');
+    let type = uploaded.get(id) ?? files.get(id)?.type;
+    if (!type) {
+      const blob = await browserMedia(id);
+      if (!blob?.size || !/^(image|video|audio)\/.+/.test(blob.type))
+        throw new Error('Missing or damaged media');
+      type = blob.type;
+      files.set(id, blob);
+    }
+    if (kind !== undefined && (typeof kind !== 'string' || !type.startsWith(kind + '/')))
+      throw new Error('Unexpected media type');
+  }
+  try {
+    for (const workspace of [state, ...(state.checkpoints ?? []).map(item => item.state)]) {
+      for (const card of workspace.cards) await include(card.mediaId, card.kind);
+    }
+    await include(entry.coverMediaId, entry.coverKind);
+    return files;
+  } catch (cause) {
+    throw new Error(
+      msg(
+        `无法上传「${title}」，有素材缺失或无法读取。请检查浏览器里的原文件后重试。`,
+        `Could not upload “${title}”. Check for missing or unreadable media in this browser and retry.`,
+      ),
+      { cause },
+    );
+  }
+}
 
 /** The projects in this browser's own storage (not deleted). */
 const browserProjects = () =>
@@ -55,36 +125,45 @@ export async function uploadBrowserProjects(progress?: (done: number, total: num
   const server = parse(stored);
   const have = new Set(server.projects.map(entry => entry.id));
   const todo = browserProjects().filter(entry => !have.has(entry.id));
+  const uploaded = new Map<string, string>();
   for (const [done, { storage: where, ...entry }] of todo.entries()) {
     progress?.(done, todo.length);
-    const legacy = where === 'legacy';
-    const project = localStorage.getItem(
-      legacy ? PROJECT_STORAGE_KEY : `frameout-project-${entry.id}`,
-    );
-    if (!project) continue;
-    const checkpoints = localStorage.getItem(
-      legacy ? CHECKPOINTS_STORAGE_KEY : `frameout-checkpoints-${entry.id}`,
-    );
-    // Every media file the project, its versions or its cover names.
-    const text = project + (checkpoints ?? '') + JSON.stringify(entry);
-    for (const id of new Set(text.match(/media-[0-9a-f]{32}/g))) {
-      const blob = await browserMedia(id).catch(() => null);
-      if (blob) await storage.write(id, await encodeMedia(blob));
+    const title = typeof entry.title === 'string' && entry.title.trim() ? entry.title : entry.id;
+    const { state, project, checkpoints } = readSource(entry.id, where === 'legacy', title);
+    const media = await readMedia(state, entry, uploaded, title);
+    try {
+      for (const [id, blob] of media) {
+        await storage.write(id, await encodeMedia(blob));
+        uploaded.set(id, blob.type);
+      }
+      await storage.write(`frameout-project-${entry.id}`, bytes(project));
+      if (checkpoints) await storage.write(`frameout-checkpoints-${entry.id}`, bytes(checkpoints));
+      // After each project, so stopping halfway keeps the ones already copied.
+      if (!storage.versionedIndex) {
+        // Older hosts cannot reconcile writes. Preserve the fresh list loaded for this upload.
+        server.projects.push(entry);
+        await storage.write(PROJECTS_INDEX_KEY, bytes(JSON.stringify(server)));
+        continue;
+      }
+      // Append to the same local base the lobby edits. The server writer reconciles any
+      // other projects from the fresh read above without treating them as local creations.
+      const index = parse(readStoredValue(PROJECTS_INDEX_KEY));
+      if (!index.projects.some(project => project.id === entry.id)) index.projects.push(entry);
+      await writeStoredValue(PROJECTS_INDEX_KEY, JSON.stringify(index));
+    } catch (cause) {
+      if (cause instanceof UnconfirmedIndexSave)
+        throw new UnconfirmedIndexSave(
+          msg(`「${title}」${cause.message}`, `“${title}” ${cause.message}`),
+          { cause },
+        );
+      throw new Error(
+        msg(
+          `「${title}」上传未完成，请检查服务器连接和存储后重试。`,
+          `Upload of “${title}” did not finish. Check the server connection and storage, then retry.`,
+        ),
+        { cause },
+      );
     }
-    await storage.write(`frameout-project-${entry.id}`, bytes(project));
-    if (checkpoints) await storage.write(`frameout-checkpoints-${entry.id}`, bytes(checkpoints));
-    // After each project, so stopping halfway keeps the ones already copied.
-    if (!storage.versionedIndex) {
-      // Older hosts cannot reconcile writes. Preserve the fresh list loaded for this upload.
-      server.projects.push(entry);
-      await storage.write(PROJECTS_INDEX_KEY, bytes(JSON.stringify(server)));
-      continue;
-    }
-    // Append to the same local base the lobby edits. The server writer reconciles any
-    // other projects from the fresh read above without treating them as local creations.
-    const index = parse(readStoredValue(PROJECTS_INDEX_KEY));
-    if (!index.projects.some(project => project.id === entry.id)) index.projects.push(entry);
-    await writeStoredValue(PROJECTS_INDEX_KEY, JSON.stringify(index));
   }
   progress?.(todo.length, todo.length);
   return todo.length;
