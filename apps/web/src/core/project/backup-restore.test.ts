@@ -7,7 +7,7 @@ import { initialState } from './project';
 import { HEADER_LENGTH, MAGIC, type Manifest } from './backup-format';
 import { updateCrc } from './checksum';
 import { putMedia } from './media-store';
-import { listProjects } from './projects';
+import { listProjects, prepareProject } from './projects';
 
 const content = (size = 16) => new Blob([new Uint8Array(size)], { type: 'image/png' });
 const bytes = (text: string) => new TextEncoder().encode(text).buffer;
@@ -73,6 +73,44 @@ async function repack(edit: (manifest: Manifest) => void, badUtf8 = false) {
   header.setUint32(MAGIC.length + 4, ~updateCrc(-1, metadata) >>> 0, true);
   return new Blob([header.buffer, metadata, source.slice(end)]);
 }
+
+it('retains a legacy critique without guessing that its original image is still on the card', async () => {
+  const oldId = 'media-' + 'c'.repeat(32);
+  const backup = await repack(({ project }) => {
+    // Earlier backups used asset-N on the card but left the original storage ID on the region.
+    project.director = {
+      provider: 'ark',
+      model: 'vision',
+      turns: [
+        {
+          id: 'turn',
+          provider: 'ark',
+          model: 'vision',
+          question: '点评',
+          answer: '构图不错',
+          context: '',
+          regions: [
+            {
+              cardId: project.cards[0].id,
+              mediaId: oldId,
+              x: 10,
+              y: 5,
+              width: 30,
+              height: 40,
+              issue: '太亮',
+              prompt: '降低曝光',
+            },
+          ],
+        },
+      ],
+    };
+  });
+  const { project } = await importProjectBackup(backup);
+  const saved = await prepareProject(project.id);
+  const region = saved.director!.turns[0].regions![0];
+  expect(region).toMatchObject({ cardId: saved.cards[0].id, mediaId: oldId, prompt: '降低曝光' });
+  expect(saved.cards[0].mediaId).not.toBe(region.mediaId);
+});
 
 const invalid: [string, (manifest: Manifest) => void][] = [
   [
