@@ -18,6 +18,8 @@ import { failure, send, type FetchImpl, RelayError } from './relay.ts';
 
 export const STORAGE_PATH = '/api/storage';
 const INDEX = 'frameout-projects-v1';
+const WORLDS = 'frameout-worlds-v1';
+const libraryKey = (key: string) => key === INDEX || key === WORLDS;
 const KEY = /^[\w.:-]{1,160}$/;
 // A little over the page's largest media file (100 MB).
 const LIMIT = '110mb';
@@ -79,6 +81,57 @@ export async function readStoredIndex(file: string) {
   return data === null ? parseProjectIndex(null) : decodeIndex(data);
 }
 
+// Match readWorldFile's edit guard. Older libraries can omit optional fields, and the
+// studio keeps assets whose world lives on another device without interpreting those rows.
+function validWorldLibrary(data: Buffer) {
+  type Image = { mediaId?: unknown; view?: unknown };
+  type Look = { id?: unknown; images?: Image[] };
+  type Row = { id?: unknown; name?: unknown; worldId?: unknown; kind?: unknown; looks?: Look[] };
+  let library: { worlds?: Row[]; assets?: Row[] } | null;
+  try {
+    library = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data));
+  } catch {
+    return false;
+  }
+  if (!Array.isArray(library?.worlds) || !Array.isArray(library.assets)) return false;
+  const id = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
+  const named = (row: Row) =>
+    id(row?.id) && typeof row.name === 'string' && row.name.trim().length > 0;
+  const image = (entry: Image) =>
+    typeof entry?.mediaId === 'string' &&
+    /^media-[\w-]+$/.test(entry.mediaId) &&
+    typeof entry.view === 'string';
+  const look = (entry: Look) =>
+    id(entry?.id) &&
+    (entry.images === undefined || (Array.isArray(entry.images) && entry.images.every(image)));
+  if (!library.worlds.every(named)) return false;
+  const worlds = new Set(library.worlds.map(world => world.id));
+  return library.assets.every(asset => {
+    if (!id(asset?.worldId)) return false;
+    if (!worlds.has(asset.worldId)) return true;
+    return (
+      named(asset) &&
+      typeof asset.kind === 'string' &&
+      ['character', 'prop', 'scene', 'style'].includes(asset.kind) &&
+      (asset.looks === undefined || (Array.isArray(asset.looks) && asset.looks.every(look)))
+    );
+  });
+}
+
+async function checkLibraryWrite(file: string, key: string, bytes: Buffer) {
+  // Even a legacy unconditional PUT or a removal must leave unreadable data intact.
+  if (key === INDEX) {
+    await readStoredIndex(file);
+    if (bytes.length) decodeIndex(bytes, true);
+    return;
+  }
+  const current = await readStored(file);
+  if (current !== null && !validWorldLibrary(current))
+    throw new RelayError(500, 'WORLD_DATA_INVALID', '世界观文件格式异常，请检查存储或备份');
+  if (bytes.length && !validWorldLibrary(bytes))
+    throw new RelayError(400, 'INVALID_REQUEST', '世界观文件格式无效');
+}
+
 // A stale tab may have an unchanged canvas even though another tab moved its entry
 // to the trash. Never acknowledge an edit to a project scheduled for automatic removal.
 async function inTrash(file: string, key: string): Promise<boolean> {
@@ -109,7 +162,7 @@ export function storageRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
     next();
   });
   router.get('/:key', async (req, res) => {
-    if (req.params.key === INDEX || relatedProjectFile(req.params.key)) {
+    if (libraryKey(req.params.key) || relatedProjectFile(req.params.key)) {
       // A replacement after this stat may cause a conservative conflict, never approval of stale data.
       const revision = await revisionOf(res.locals.file as string).catch(() => null);
       if (!revision) return send(res, failure(503, 'STORAGE_UNAVAILABLE', '项目存储暂时不可用'));
@@ -139,15 +192,21 @@ export function storageRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
     const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
     const user = res.locals.user as number;
     const peer = relatedProjectFile(req.params.key);
-    const index = req.params.key === INDEX;
+    const library = libraryKey(req.params.key);
+    const versioned = Boolean(peer || library);
     const commit = async () => {
       const expected = req.get(STORAGE_REVISION);
-      if (index) {
-        if (expected !== undefined && expected !== (await revisionOf(file)))
-          return send(res, failure(409, 'VERSION_CONFLICT', '项目列表已更新'));
-        // Even a legacy unconditional PUT or a removal must leave unreadable data intact.
-        await readStoredIndex(file);
-        if (bytes.length) decodeIndex(bytes, true);
+      if (library) {
+        if (expected !== undefined) {
+          const current = await revisionOf(file).catch(() => null);
+          if (!current) throw unavailable();
+          if (expected !== current) {
+            const message =
+              req.params.key === INDEX ? '项目列表已更新' : '世界观已在别处修改，请刷新后重试';
+            return send(res, failure(409, 'VERSION_CONFLICT', message));
+          }
+        }
+        await checkLibraryWrite(file, req.params.key, bytes);
       }
       if (peer) {
         const other = req.get(RELATED_REVISION);
@@ -180,10 +239,10 @@ export function storageRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
       }
       if (bytes.length) await writeStored(file, bytes);
       else await fs.rm(file, { force: true });
-      if (peer || index) res.set(STORAGE_REVISION, await revisionOf(file));
+      if (versioned) res.set(STORAGE_REVISION, await revisionOf(file));
       res.status(204).end();
     };
-    if (!peer && !index) return commit();
+    if (!versioned) return commit();
     try {
       await inProjectTurn(root!, user, commit);
     } catch (error) {
