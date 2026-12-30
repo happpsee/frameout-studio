@@ -4,15 +4,13 @@ import { downloadFile } from '../../ui/download-file';
 import { desktopBridge } from '../../platform';
 import type { ProjectState, UpdateProject } from '../../types';
 import ArchiveDialog from '../project/ArchiveDialog';
-import { uid } from '../project/project';
+import SubtitleExchange from './SubtitleExchange';
 import Narration from './Narration';
 import { editPackage } from './edit-delivery';
 import { jianyingFiles } from './jianying-draft';
 import { exportFileName } from './export-preferences';
-import { filmLength } from './sound-clips';
 import { addTranscript, speechTargets, speechWav } from './speech-media';
-import { toSrt, fromSrt } from './srt';
-import { placedSubtitles } from './subtitles';
+import { fromSrt } from './srt';
 import './postproduction.css';
 
 type Props = {
@@ -23,59 +21,6 @@ type Props = {
   shotId: string;
 };
 type Capabilities = { voices: { name: string; locale: string }[]; whisper: boolean; model: string };
-
-function SubtitleExchange({ project, update }: Pick<Props, 'project' | 'update'>) {
-  const file = useRef<HTMLInputElement>(null);
-  const [status, setStatus] = useState('');
-  async function ingest(selected: File) {
-    try {
-      const cues = fromSrt(await selected.text()).map(c => ({ ...c, id: uid() }));
-      update(d => {
-        (d.subtitles ??= []).push(...cues);
-      });
-      setStatus('已追加 ' + cues.length + ' 条字幕，可在时间线上调整。');
-    } catch (e) {
-      setStatus(e instanceof Error ? e.message : '字幕导入失败');
-    }
-  }
-  return (
-    <div className="fo-post-srt">
-      <input
-        hidden
-        ref={file}
-        type="file"
-        accept=".srt"
-        aria-label="选择 SRT 字幕"
-        onChange={e => {
-          const selected = e.target.files?.[0];
-          e.target.value = '';
-          if (selected) void ingest(selected);
-        }}
-      />
-      <button type="button" onClick={() => file.current?.click()}>
-        {msg('导入 SRT', 'Import SRT')}
-      </button>
-      <button
-        type="button"
-        disabled={!project.subtitles?.length}
-        onClick={() => {
-          const srt = toSrt(placedSubtitles(project), filmLength(project.sequence));
-          if (!srt) {
-            setStatus('成片范围内没有字幕');
-            return;
-          }
-          downloadFile(
-            new Blob([srt], { type: 'application/x-subrip;charset=utf-8' }),
-            exportFileName(project.title).replace(/\.mp4$/, '.srt'),
-          );
-        }}
-      >
-        {msg('导出 SRT', 'Export SRT')}
-      </button>
-      {status && <p role="status">{status}</p>}
-    </div>
-  );
-}
 
 function Transcription({
   project,
