@@ -104,6 +104,7 @@ function rendersOf(
 
 export function publicApiRoutes(
   engine: Engine,
+  engineReady: Promise<void>,
   directory: string,
   settings: Settings,
   store: ObjectStore | null = null,
@@ -151,7 +152,8 @@ export function publicApiRoutes(
   if (post) postFinishedTasks(engine, post);
   const renders = rendersOf(engine, directory, store, post);
   const callbackOf = (value: unknown) => readCallback(value, callbackSecret);
-  const ready = renders.start();
+  // A restored render may use a completed generation before the first HTTP request arrives.
+  const ready = engineReady.then(() => renders.start());
   ready.catch(() => {});
 
   router.get('/openapi.json', (_req, res) => void res.json(OPENAPI));

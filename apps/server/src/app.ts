@@ -166,7 +166,7 @@ export function createApp(
           await started;
           next();
         },
-        publicApiRoutes(engine, directory, settings, objectStore, fetchImpl),
+        publicApiRoutes(engine, started, directory, settings, objectStore, fetchImpl),
       );
     if (!settings.allowedHosts && settings.accountApi && settings.storageDirectory)
       app.use('/api/mcp', mcpRoutes(settings, fetchImpl));
