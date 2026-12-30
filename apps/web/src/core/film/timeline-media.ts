@@ -39,15 +39,20 @@ export function soundPeaks(card: Card) {
 }
 
 export function stillSpans(card: Card) {
-  let pending = stillCache.get(key(card));
+  const id = key(card);
+  let pending = stillCache.get(id);
   if (!pending) {
     // Loaded on demand: the measuring code is only needed once the timeline shows a video.
-    const run = stillQueue.then(async () =>
-      (await import('../agent/video-check')).stillParts(card).catch(() => []),
-    );
+    const run = stillQueue
+      .then(async () => (await import('../agent/video-check')).stillParts(card))
+      .catch(() => {
+        // A failed dynamic import or a read error must not poison the queue or block a retry.
+        stillCache.delete(id);
+        return [];
+      });
     stillQueue = run;
     pending = run;
-    stillCache.set(key(card), pending);
+    stillCache.set(id, pending);
   }
   return pending;
 }
@@ -61,9 +66,9 @@ const stripCache = new Map<string, Promise<Filmstrip | null>>();
 async function readFrames(card: Card): Promise<Filmstrip | null> {
   const { loadVideo, seek } = await import('../agent/media-view');
   const video = await loadVideo(card.src);
+  const frames: ImageBitmap[] = [];
   try {
     const width = Math.round((FRAME_HEIGHT * video.videoWidth) / Math.max(1, video.videoHeight));
-    const frames: ImageBitmap[] = [];
     for (let time = 0; time < video.duration; time += FRAME_STEP) {
       await seek(video, Math.min(time, video.duration - 0.05));
       frames.push(
@@ -71,6 +76,9 @@ async function readFrames(card: Card): Promise<Filmstrip | null> {
       );
     }
     return { step: FRAME_STEP, frames };
+  } catch (error) {
+    for (const frame of frames) frame.close();
+    throw error;
   } finally {
     video.removeAttribute('src');
     video.load();
@@ -78,13 +86,19 @@ async function readFrames(card: Card): Promise<Filmstrip | null> {
 }
 
 export function filmstrip(card: Card) {
-  let pending = stripCache.get(key(card));
+  const id = key(card);
+  let pending = stripCache.get(id);
   if (!pending) {
     // Shares the one-at-a-time queue with still detection: both seek through the video.
-    const run = stillQueue.then(() => readFrames(card).catch(() => null));
+    const run = stillQueue
+      .then(() => readFrames(card))
+      .catch(() => {
+        stripCache.delete(id);
+        return null;
+      });
     stillQueue = run;
     pending = run;
-    stripCache.set(key(card), pending);
+    stripCache.set(id, pending);
   }
   return pending;
 }
