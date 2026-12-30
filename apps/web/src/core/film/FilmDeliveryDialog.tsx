@@ -94,17 +94,8 @@ function Transcription({
     choices.find(c => c.id === id) || choices.find(c => c.shotId === shotId) || choices[0];
   function cancel() {
     work.current?.abort();
-    void speech?.cancel().catch(() => {});
   }
-  useEffect(
-    () => () => {
-      if (work.current) {
-        work.current.abort();
-        void speech?.cancel().catch(() => {});
-      }
-    },
-    [speech],
-  );
+  useEffect(() => cancel, []);
   async function run() {
     if (!speech || !selected || work.current) return;
     const controller = new AbortController();
@@ -112,9 +103,13 @@ function Transcription({
     setBusy(true);
     setStatus('正在提取片段声音…');
     try {
-      const wav = await speechWav(selected);
+      const wav = await speechWav(selected, controller.signal);
       controller.signal.throwIfAborted();
       setStatus('Whisper 正在本机转写…');
+      // The desktop bridge has one global job. Only cancel it after handing off our audio.
+      controller.signal.addEventListener('abort', () => void speech.cancel().catch(() => {}), {
+        once: true,
+      });
       const output = await speech.transcribe(wav);
       controller.signal.throwIfAborted();
       if (!output.trim()) {
