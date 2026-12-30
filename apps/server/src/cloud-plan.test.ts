@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { settingsFromEnv } from './config.ts';
 import { checkPlan } from '../../../tools/check-cloud.mts';
 import { catalogFromEnv } from './manifests.ts';
 
@@ -240,6 +241,28 @@ it('checks the team size independently of mail delivery', () => {
     const check = configure({ ...mail, FRAMEOUT_TEAM_MEMBER_LIMIT: value });
     expect(check).toThrow('FRAMEOUT_TEAM_MEMBER_LIMIT');
     expect(check).not.toThrow(/private-value/);
+  }
+});
+
+it('validates the account markup before deployment and at startup without disclosing values', () => {
+  for (const [value, expected] of [
+    [undefined, 1],
+    ['', 1],
+    ['  ', 1],
+    ['1', 1],
+    [' 1.5 ', 1.5],
+    ['15e-1', 1.5],
+  ] as const) {
+    const env = { FRAMEOUT_MARKUP: value };
+    expect(configure({}, env)).not.toThrow();
+    expect(settingsFromEnv(env).markup).toBe(expected);
+  }
+  for (const value of ['0', '-1', '0.99', 'NaN', 'Infinity', '1e400', '0x10', 'private-value']) {
+    const env = { FRAMEOUT_MARKUP: value };
+    for (const check of [configure({}, env), () => settingsFromEnv(env)]) {
+      expect(check).toThrow('FRAMEOUT_MARKUP');
+      expect(check).not.toThrow('private-value');
+    }
   }
 });
 
