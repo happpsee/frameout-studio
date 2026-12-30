@@ -1,5 +1,6 @@
 import { msg } from '../../i18n';
 import type { Card } from '../../types';
+import { waitForVideo, type VideoFailure } from '../video-event';
 
 /** Longest side of an image an agent looks at; enough to judge it, small enough to send. */
 const VIEW_EDGE = 1024;
@@ -18,48 +19,18 @@ export function canvasOf(width: number, height: number) {
 export const jpeg = (canvas: HTMLCanvasElement) =>
   canvas.toDataURL('image/jpeg', 0.85).slice('data:image/jpeg;base64,'.length);
 
-// A stalled request or a decoder failure must not hold up every video behind it.
-const VIDEO_WAIT_MS = 15_000;
 const unreadable = () => new Error(msg('视频无法读取', 'Could not read the video.'));
-
-function waitForVideo(video: HTMLVideoElement, event: 'loadeddata' | 'seeked', start: () => void) {
-  return new Promise<void>((resolve, reject) => {
-    const ready = () => finish();
-    const failed = () => finish(unreadable());
-    function finish(error?: Error) {
-      clearTimeout(timer);
-      video.removeEventListener(event, ready);
-      video.removeEventListener('error', failed);
-      video.removeEventListener('abort', failed);
-      if (error) reject(error);
-      else resolve();
-    }
-    const timer = setTimeout(
-      () =>
-        finish(
-          new Error(msg('读取视频超时，请重试', 'Reading the video timed out. Please retry.')),
-        ),
-      VIDEO_WAIT_MS,
-    );
-    video.addEventListener(event, ready);
-    video.addEventListener('error', failed);
-    video.addEventListener('abort', failed);
-    try {
-      start();
-    } catch {
-      failed();
-    }
-  });
-}
+const readFailure = (reason: VideoFailure) =>
+  reason === 'timeout'
+    ? new Error(msg('读取视频超时，请重试', 'Reading the video timed out. Please retry.'))
+    : unreadable();
 
 export async function loadVideo(src: string) {
   const video = document.createElement('video');
   video.muted = true;
   video.preload = 'auto';
   try {
-    await waitForVideo(video, 'loadeddata', () => {
-      video.src = src;
-    });
+    await waitForVideo(video, { src }, readFailure);
     if (
       !Number.isFinite(video.duration) ||
       video.duration <= 0 ||
@@ -84,9 +55,7 @@ export async function seek(video: HTMLVideoElement, seconds: number) {
     video.currentTime === target
   )
     return;
-  await waitForVideo(video, 'seeked', () => {
-    video.currentTime = target;
-  });
+  await waitForVideo(video, { currentTime: target }, readFailure);
 }
 
 /** Which part of a video to look at, and how closely. */
