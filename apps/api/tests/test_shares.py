@@ -223,7 +223,8 @@ def test_film_lifetime(
     pat = api.post("/me/tokens", headers=owner, json={"name": "script"}).json()["token"]
     script = {**INTERNAL, "Authorization": "Bearer " + pat}
     assert api.get("/shares/policy", headers=script).status_code == 403
-    assert api.get("/shares/policy", headers=owner).json() == {"enabled": True, "max_days": 7}
+    policy = {"enabled": True, "max_days": 7, "max_film_bytes": 250 * 1024 * 1024}
+    assert api.get("/shares/policy", headers=owner).json() == policy
     for bad in ["", "-1", "0", "8", "1.5", "+2", "１", "1" * 100, ["1", "2"]]:
         response = api.post(
             "/shares", headers=owner, files=FILES, data={"title": "old", "expires_in_days": bad}
@@ -245,13 +246,13 @@ def test_film_lifetime(
     # Pausing and clearing the limit must not extend existing links.
     monkeypatch.setenv("FRAMEOUT_DISABLE_FILM_SHARING", "1")
     paused = TestClient(create_app(url, "internal", tmp_path))
-    assert paused.get("/shares/policy", headers=owner).json() == {"enabled": False, "max_days": 7}
+    assert paused.get("/shares/policy", headers=owner).json() == {**policy, "enabled": False}
     assert paused.get(path, headers=INTERNAL).status_code == 404
     monkeypatch.setattr("frameout_api.shares._now", lambda: start + timedelta(days=1))
     monkeypatch.delenv("FRAMEOUT_DISABLE_FILM_SHARING")
     monkeypatch.delenv("FRAMEOUT_FILM_SHARE_MAX_DAYS")
     api = TestClient(create_app(url, "internal", tmp_path))
-    assert api.get("/shares/policy", headers=owner).json() == {"enabled": True, "max_days": None}
+    assert api.get("/shares/policy", headers=owner).json() == {**policy, "max_days": None}
     assert api.get("/s/" + full["id"], headers=INTERNAL).status_code == 200
     for suffix in ["", "/0", "/1", "/2"]:
         assert api.get(path + suffix, headers=INTERNAL).status_code == 404

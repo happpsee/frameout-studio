@@ -106,9 +106,19 @@ docker compose --env-file deploy/.env logs --tail=100 caddy app api
 
 在 `deploy/.env` 设置 `FRAMEOUT_FILM_SHARE_MAX_DAYS=7` 并更新所有 `api` 实例，可让新链接最长有效 7 天。可填 1 到 36500 的整数，留空时默认长期有效。修改配置不会追溯更改旧链接。升级时账号服务会给 `film_shares` 添加可空的 `expires_at` 列，旧数据保留。请先完成全部实例升级再启用限时链接，旧版服务不会检查到期时间。
 
-登录后 `GET /api/account/shares/policy` 仅返回 `enabled` 和 `max_days`。上传表单可用 `expires_in_days` 指定更短的整天数，省略时采用服务上限，超限返回 422。有效期从成片和图片存好时算起，每天 24 小时，链接返回的 `expires_at` 为 UTC 时间或空值。
+登录后 `GET /api/account/shares/policy` 返回 `enabled`、`max_days` 和 `max_film_bytes`。上传表单可用 `expires_in_days` 指定更短的整天数，省略时采用服务上限，超限返回 422。有效期从成片和图片存好时算起，每天 24 小时，链接返回的 `expires_at` 为 UTC 时间或空值。
 
 到期后播放页和媒体新请求均返回 404，已有缓冲或下载不受影响。作者仍能在分享列表看到过期记录，撤回可触发私有文件清理。仅到期不会自动删除文件。
+
+### 限制新分享的 MP4 大小
+
+在 `deploy/.env` 设置 `FRAMEOUT_FILM_SHARE_MAX_MIB=50` 可将单个 MP4 上限降至 50 MiB。可填 1 到 250 的整数，留空默认 250 MiB。即使暂停分享，非法值也会使 `pnpm cloud:check` 和账号服务启动检查失败。
+
+预检通过后，首次升级执行 `docker compose --env-file deploy/.env up -d --build api app`。后续调整上限或清空变量恢复默认值时，重新创建所有 `api` 实例即可。旧版账号服务仍按 250 MiB 处理。新版客户端连接旧服务时也按此值提示。
+
+账号服务按 MP4 实际字节数检查（1 MiB 等于 1,048,576 字节），刚好达到上限可以分享。超限返回 413（`SHARE_TOO_LARGE`），不会写入对象存储。已有链接不受影响。每张附图上限仍为 2 MiB，含附图的整个请求上限仍为 300 MiB。
+
+导出后展开「分享成片」，客户端先检查是否允许分享，再按 `max_film_bytes` 显示上限和超出量。设置变更导致上传被拒绝时，客户端会重新读取设置，不会自动重传。查看[中文示例](images/film-share-size-zh.png)和[英文示例](images/film-share-size-en.png)。
 
 ## 在其他机器构建后传入
 

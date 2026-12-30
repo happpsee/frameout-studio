@@ -17,9 +17,10 @@ from .limits import optional_limit
 from .store import Base, StoreError
 from .video_store import VideoStore
 
-MAX_UPLOAD = 300 * 1024 * 1024
-MAX_FILM = 250 * 1024 * 1024
-MAX_STILL = 2 * 1024 * 1024
+MIB = 1024 * 1024
+MAX_UPLOAD = 300 * MIB
+MAX_FILM_MIB = 250
+MAX_STILL = 2 * MIB
 MAX_BOARDS = 12
 MAX_CHARACTERS = 8
 MAX_DAYS = 36_500
@@ -75,7 +76,7 @@ class Submission:
     boards: int
 
 
-def submission(form: FormData) -> Submission:
+def submission(form: FormData, max_film_bytes: int) -> Submission:
     title, description = form.get("title"), form.get("description", "")
     if not isinstance(title, str) or not title.strip() or len(title) > 100:
         raise StoreError(400, "BAD_TITLE", "请输入 1 到 100 字的标题")
@@ -91,8 +92,10 @@ def submission(form: FormData) -> Submission:
     for i, item in enumerate(films + boards + characters):
         if not isinstance(item, UploadFile) or not item.size:
             raise StoreError(400, "BAD_FILE", "分享文件为空")
-        if item.size > (MAX_STILL if i else MAX_FILM):
-            raise StoreError(413, "SHARE_TOO_LARGE", "成片最多 250 MiB，每张图最多 2 MiB")
+        if i == 0 and item.size > max_film_bytes:
+            raise StoreError(413, "SHARE_TOO_LARGE", f"成片最多 {max_film_bytes // MIB} MiB")
+        if i and item.size > MAX_STILL:
+            raise StoreError(413, "SHARE_TOO_LARGE", "每张图最多 2 MiB")
         signature = item.file.read(12)
         item.file.seek(0)
         if i == 0 and (item.content_type != "video/mp4" or signature[4:8] != b"ftyp"):
@@ -113,6 +116,8 @@ class Shares:
         self.session = session
         self.storage = storage
         self.max_days = optional_limit("FRAMEOUT_FILM_SHARE_MAX_DAYS", MAX_DAYS)
+        size = optional_limit("FRAMEOUT_FILM_SHARE_MAX_MIB", MAX_FILM_MIB)
+        self.max_film_bytes = (size or MAX_FILM_MIB) * MIB
 
     def _clean(self, folder: str, count: int) -> None:
         for index in range(count):
@@ -124,7 +129,7 @@ class Shares:
 
     def create(self, owner: int, form: FormData) -> FilmShare:
         days = lifetime(form, self.max_days)
-        data = submission(form)
+        data = submission(form, self.max_film_bytes)
         folder = secrets.token_hex(16)
         share = FilmShare(
             token=secrets.token_urlsafe(24),

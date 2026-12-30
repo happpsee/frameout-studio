@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { accountCall } from '../../shell/settings/account';
 
 export const MAX_DAYS = 36_500;
-type Policy = { enabled: boolean; max_days?: number | null };
+export const MIB = 1024 * 1024;
+const ORIGINAL_LIMIT = 250 * MIB;
+type Policy = { enabled: boolean; max_days?: number | null; max_film_bytes: number };
 
 async function sharingPolicy(signal: AbortSignal): Promise<Policy> {
   let data: Policy;
@@ -14,16 +16,22 @@ async function sharingPolicy(signal: AbortSignal): Promise<Policy> {
     if (status !== 404 && status !== 405) throw error;
     const list = await accountCall<Policy>('/shares', { signal });
     if (typeof list?.enabled !== 'boolean') throw new Error('Invalid share list', { cause: error });
-    return { enabled: list.enabled };
+    return { enabled: list.enabled, max_film_bytes: ORIGINAL_LIMIT };
   }
   const max = data?.max_days;
+  // A missing field denotes a server predating the size policy. Explicit null is invalid.
+  const bytes = data?.max_film_bytes === undefined ? ORIGINAL_LIMIT : data.max_film_bytes;
   if (
     typeof data?.enabled !== 'boolean' ||
+    !Number.isSafeInteger(bytes) ||
+    bytes < MIB ||
+    bytes > ORIGINAL_LIMIT ||
+    bytes % MIB !== 0 ||
     (max !== null &&
       (typeof max !== 'number' || !Number.isInteger(max) || max < 1 || max > MAX_DAYS))
   )
     throw new Error('Invalid sharing policy');
-  return data;
+  return { ...data, max_film_bytes: bytes };
 }
 
 export function useSharingPolicy() {
