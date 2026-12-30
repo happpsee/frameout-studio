@@ -1,4 +1,4 @@
-import type { Card, ProjectState, SoundClip } from '../../types';
+import type { Card, ProjectState, Shot, SoundClip } from '../../types';
 import { pending } from '../canvas/pending';
 import { soundAt } from './sound-clips';
 import { filmMusicClips } from './music';
@@ -39,35 +39,56 @@ const playable = (cards: Card[], id: string) => {
 export function filmPlan(
   project: Pick<ProjectState, 'cards' | 'sequence' | 'sounds' | 'music' | 'subtitles'>,
 ): FilmPlan {
-  const shots = project.sequence.flatMap(shot => {
+  const sequence: Shot[] = [];
+  const shots: PlannedShot[] = [];
+  const skipped = new Set<string>();
+  for (const shot of project.sequence) {
     const card = playable(project.cards, shot.cardId);
-    return card
-      ? [
-          {
-            shotId: shot.id,
-            card,
-            duration: shot.duration,
-            from: shot.from ?? 0,
-            volume: shot.volume ?? 1,
-            fadeIn: shot.fadeIn ?? 0,
-            fadeOut: shot.fadeOut ?? 0,
-          },
-        ]
-      : [];
-  });
-  const sounds = (project.sounds ?? []).flatMap(clip => {
+    if (!card) {
+      skipped.add(shot.id);
+      continue;
+    }
+    sequence.push(shot);
+    shots.push({
+      shotId: shot.id,
+      card,
+      duration: shot.duration,
+      from: shot.from ?? 0,
+      volume: shot.volume ?? 1,
+      fadeIn: shot.fadeIn ?? 0,
+      fadeOut: shot.fadeOut ?? 0,
+    });
+  }
+  // Only cues tied to a skipped shot leave with it. Free cues keep their absolute times.
+  const keep = ({ follow }: Pick<SoundClip, 'follow'>) => !follow || !skipped.has(follow.shotId);
+  const sounds = (project.sounds ?? []).filter(keep).flatMap(clip => {
     const card = playable(project.cards, clip.cardId);
     if (!card) return [];
     // Playback only needs where the clip falls in the film.
     const { follow: _follow, ...placed } = clip;
-    return [{ clip: { ...placed, at: soundAt(clip, project.sequence) }, card }];
+    return [{ clip: { ...placed, at: soundAt(clip, sequence) }, card }];
   });
   const music = project.music && playable(project.cards, project.music.cardId);
-  if (music) for (const clip of filmMusicClips(project)) sounds.push({ clip, card: music });
+  if (music)
+    for (const clip of filmMusicClips({ ...project, sequence })) sounds.push({ clip, card: music });
   return {
     shots,
     sounds,
-    subtitles: placedSubtitles(project),
+    subtitles: placedSubtitles({ sequence, subtitles: project.subtitles?.filter(keep) }),
     skipped: project.sequence.length - shots.length,
   };
+}
+
+/** A playhead inside a skipped shot lands at the cut to the next playable shot. */
+export function playbackTime(sequence: Shot[], shots: PlannedShot[], at: number) {
+  if (!at || shots.length === sequence.length) return at;
+  const playing = new Set(shots.map(shot => shot.shotId));
+  let elapsed = 0;
+  let played = 0;
+  for (const shot of sequence) {
+    if (elapsed >= at) break;
+    if (playing.has(shot.id)) played += Math.min(shot.duration, at - elapsed);
+    elapsed += shot.duration;
+  }
+  return played;
 }
