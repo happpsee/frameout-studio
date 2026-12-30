@@ -327,3 +327,43 @@ it('refreshes reservations that expired while the owner was reading notices', as
   fireEvent.click(button('成员管理'));
   expect(await screen.findByText('已过期')).toBeTruthy();
 });
+
+it.each([true, false])(
+  'keeps a restricted invitation cancellable without reserving or resending (mail %s)',
+  async mail => {
+    const invite = {
+      ...pending(),
+      domain_blocked: true,
+      expires_at: mail ? iso(90000) : null,
+      revision: 'a'.repeat(32),
+    };
+    const now = { ...team, mail_invites: mail, reserved: 0 };
+    const write = vi.fn(() => Response.json({ ...now, invites: [] }));
+    await show(() => Response.json({ ...now, invites: [invite] }), write);
+    expect(screen.getByText(/域名受限.*不占名额/)).toBeTruthy();
+    expect(screen.getByText(/已用 1.*3/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '重发邀请 ' + email })).toBeNull();
+    submit(email);
+    expect(button('邀请').disabled).toBe(true);
+    fireEvent.click(button('取消邀请 ' + email));
+    await waitFor(() => expect(write).toHaveBeenCalledOnce());
+    expect(write).toHaveBeenCalledWith(
+      '/api/account/teams/rain/invites/7/' + invite.revision,
+      expect.objectContaining({ method: 'DELETE' }),
+    );
+  },
+);
+
+it('explains a restricted email domain without echoing provider messages', async () => {
+  const write = vi.fn(() =>
+    Response.json(
+      { error: { code: 'INVITE_DOMAIN_BLOCKED', message: 'private fixture' } },
+      { status: 403 },
+    ),
+  );
+  await show(() => Response.json({ ...team, reserved: 0, invites: [] }), write);
+  submit(email);
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toMatch(/邮箱域名.*管理员/);
+  expect(alert.textContent).not.toContain('private');
+});

@@ -51,7 +51,27 @@ function smtpHost(host: string) {
   );
 }
 
+// Match the API's InviteDomains parser, including internal domains and surrounding spaces.
+function checkInviteDomains(value = '') {
+  const trim = (part: string) => part.replace(/^[ \t]+|[ \t]+$/g, '');
+  if (!trim(value)) return;
+  for (const item of value.split(',')) {
+    const domain = trim(item);
+    const labels = domain.split('.');
+    if (
+      domain.length > 253 ||
+      labels.length < 2 ||
+      !labels.every(label => hostLabel.test(label)) ||
+      /^\d+$/.test(labels[labels.length - 1])
+    )
+      throw new Error(
+        'FRAMEOUT_TEAM_INVITE_DOMAINS 请用英文逗号分隔完整邮箱域名，如 studio.example,partner.example，不支持通配符',
+      );
+  }
+}
+
 function checkInvites(api: Env) {
+  checkInviteDomains(api.FRAMEOUT_TEAM_INVITE_DOMAINS);
   const members = api.FRAMEOUT_TEAM_MEMBER_LIMIT?.trim();
   if (members && (!/^\d+$/.test(members) || Number(members) < 1 || Number(members) > 50))
     throw new Error('FRAMEOUT_TEAM_MEMBER_LIMIT 必须是 1 到 50 的整数或留空');

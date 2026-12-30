@@ -8,17 +8,18 @@ from __future__ import annotations
 
 import hashlib
 import secrets
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import ForeignKey, String, delete, func, select, update
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
 from . import team_assignments, team_creation
+from .invite_domains import InviteDomains
 from .invite_mail import EMAIL, MAX_INVITE_DAYS, InviteMail
 from .limits import optional_limit
 from .store import Base, StoreError, User
 from .team_assignments import add_member, clear_assignments
+from .team_views import InviteView, MemberView, TeamView
 
 # Preserve the public model imports used by the team wallet and library.
 Team = team_creation.Team
@@ -75,39 +76,6 @@ def _digest(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-@dataclass
-class MemberView:
-    user_id: int
-    membership_id: str
-    email: str
-    role: str
-    can_publish: bool
-
-
-@dataclass
-class InviteView:
-    id: int
-    revision: str
-    email: str
-    expires_at: datetime | None
-    resend_at: datetime | None
-    expired: bool
-
-
-@dataclass
-class TeamView:
-    id: str
-    name: str
-    role: str
-    can_publish: bool
-    members: list[MemberView]
-    invites: list[InviteView]
-    mail_invites: bool
-    invite_days: int
-    member_limit: int
-    reserved: int | None
-
-
 NOT_FOUND = StoreError(404, "NO_TEAM", "没有这个团队，或者你不在这个团队里")
 OWNER_ONLY = StoreError(403, "OWNER_ONLY", "只有团队创建者可以这样做")
 
@@ -161,6 +129,7 @@ class Teams:
         self.creation_limit = optional_limit(
             "FRAMEOUT_TEAM_CREATION_LIMIT", MAX_CREATION_LIMIT, allow_zero=True
         )
+        self.invite_domains = InviteDomains()
         self.mail = InviteMail.configured(self.invite_days)
 
     def _member(self, db: Session, team_id: str, user_id: int) -> Member:
@@ -208,6 +177,7 @@ class Teams:
                         expires_at=link.expires_at if link else None,
                         resend_at=link.resend_at if link else None,
                         expired=link.expired if link else False,
+                        domain_blocked=not self.invite_domains.allows(invite.email),
                     )
                     for invite, link in _pending(db, team_id).values()
                 ]
@@ -224,7 +194,11 @@ class Teams:
                 invite_days=self.invite_days,
                 invites=invites,
                 member_limit=self.member_limit,
-                reserved=(sum(not i.expired for i in invites) if me.role == "owner" else None),
+                reserved=(
+                    sum(not i.expired and not i.domain_blocked for i in invites)
+                    if me.role == "owner"
+                    else None
+                ),
             )
 
     def invite(self, team_id: str, user_id: int, email: str, expected: str | None = None) -> None:
@@ -234,11 +208,16 @@ class Teams:
         with self.session.begin() as db:
             lock_team(db, team_id)
             self._owner(db, team_id, user_id)
+            self.invite_domains.require(email)
             user = db.scalar(select(User).where(User.email == email))
             if user and db.get(Member, (team_id, user.id)):
                 raise StoreError(409, "ALREADY_MEMBER", "这个人已经在团队里了")
             pending = _pending(db, team_id)
-            active = {e for e, (_, link) in pending.items() if not link or not link.expired}
+            active = {
+                address
+                for address, (_, link) in pending.items()
+                if self.invite_domains.allows(address) and (not link or not link.expired)
+            }
             invite, current = pending.get(email, (None, None))
             _check_revision(expected, invite, current)
             if not self.mail and current:
@@ -310,6 +289,7 @@ class Teams:
             invite = db.get(Invite, link.invite_id)
             if not invite or invite.team_id != team_id or user.email != invite.email:
                 raise StoreError(403, "INVITE_EMAIL", "请用收到邀请的邮箱登录")
+            self.invite_domains.require(user.email)
             if not db.get(Member, (team_id, user.id)):
                 if _member_count(db, team_id) >= self.member_limit:
                     raise StoreError(409, "TEAM_FULL", "团队人数已达上限")
@@ -331,6 +311,7 @@ class Teams:
             link, email, name = row
             if user.email != email:
                 raise StoreError(403, "INVITE_EMAIL", "请用收到邀请的邮箱登录")
+            self.invite_domains.require(user.email)
             return name, link.expires_at
 
     def cancel_invite(
@@ -387,6 +368,8 @@ class Teams:
             self._join_local(user, team_id)
 
     def _join_local(self, user: User, team_id: str) -> None:
+        if not self.invite_domains.allows(user.email):
+            return
         with self.session.begin() as db:
             lock_team(db, team_id)
             candidate = _pending(db, team_id).get(user.email)

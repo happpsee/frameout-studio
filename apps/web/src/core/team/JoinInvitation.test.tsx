@@ -107,6 +107,7 @@ it.each([
   [403, 'NEEDS_SIGN_IN', /重新登录/],
   [403, 'SESSION_REQUIRED', /重新登录/],
   [403, 'INVITE_EMAIL', /收到邀请的邮箱/],
+  [403, 'INVITE_DOMAIN_BLOCKED', /邮箱域名.*管理员/],
   [404, 'INVALID_INVITE', /重新邀请/],
   [404, 'UNKNOWN', /重试/],
 ] as const)(
@@ -248,6 +249,21 @@ it('cancels a stalled preview and offers retry in browsers without AbortSignal.a
   expect(request.mock.calls[0][1]?.signal?.aborted).toBe(true);
   expect(confirm()).toBeNull();
   expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
+});
+
+it('explains a domain rule changed after preview without retrying the join', async () => {
+  useLocaleWithoutPage('en');
+  const request = await signIn();
+  request
+    .mockResolvedValueOnce(Response.json(team))
+    .mockResolvedValueOnce(failure(403, 'INVITE_DOMAIN_BLOCKED'));
+  render(<JoinInvitation token={token} />);
+  await screen.findByText(team.name);
+  await userEvent.click(confirm()!);
+  expect((await screen.findByRole('alert')).textContent).toMatch(/email domain.*administrator/);
+  expect(confirm()).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  expect(request.mock.calls.map(([url]) => url)).toEqual([preview, accept]);
 });
 
 it('rechecks capacity without resubmitting when the team filled up before acceptance', async () => {

@@ -10,7 +10,8 @@ from pydantic import BaseModel, Field
 
 from .api_tokens import is_api_token
 from .store import StoreError, User
-from .teams import Teams, TeamView
+from .team_views import TeamView
+from .teams import Teams
 
 
 class TeamIn(BaseModel):
@@ -59,6 +60,7 @@ class InviteOut(BaseModel):
     expires_at: datetime | None
     resend_at: datetime | None
     expired: bool
+    domain_blocked: bool
 
 
 class TeamDetail(TeamOut):

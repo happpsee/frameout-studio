@@ -54,13 +54,14 @@ function leave() {
 }
 
 type Preview = { name: string; expires_at: string };
-type Problem = 'full' | 'email' | 'invalid' | 'session' | 'retry';
+type Problem = 'full' | 'email' | 'domain' | 'invalid' | 'session' | 'retry';
 type State = Preview | Problem | 'legacy' | 'loading';
 
 function failure(error: unknown, preview = false): Problem | 'legacy' {
   const { status, code } = (error ?? {}) as { status?: number; code?: string };
   if (code === 'TEAM_FULL') return 'full';
   if (code === 'INVITE_EMAIL') return 'email';
+  if (code === 'INVITE_DOMAIN_BLOCKED') return 'domain';
   if (code === 'INVALID_INVITE') return 'invalid';
   if (code === 'NEEDS_SIGN_IN' || code === 'SESSION_REQUIRED') return 'session';
   // Old account services have the accept route only. An invalid invite is also a 404.
@@ -77,6 +78,10 @@ const hint = (problem: Problem) =>
     email: msg(
       '当前账号与邀请不符。请切换到收到邀请的邮箱。',
       'Switch to the account that received this invitation.',
+    ),
+    domain: msg(
+      '当前邮箱域名暂不允许加入团队，请联系管理员。',
+      'Your email domain is not currently allowed to join teams. Contact your administrator.',
     ),
     invalid: msg(
       '邀请已过期或失效。请联系团队创建者重新邀请。',
