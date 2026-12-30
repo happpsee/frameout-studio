@@ -7,6 +7,10 @@
   padding: 24px;
   background: var(--fo-ink);
 }
+.fo-lobby .fo-index-recovery {
+  min-height: calc(100dvh - var(--fo-lobby-header-height));
+  background: transparent;
+}
 .fo-index-recovery section {
   width: min(100%, 488px);
   padding: clamp(20px, 4vw, 36px);

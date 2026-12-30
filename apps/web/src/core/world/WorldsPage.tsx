@@ -1,6 +1,7 @@
 // 世界观: the characters, props, scenes and styles a series shares, and the episodes (projects)
 // set in each world. Opened from the project list.
 import BookPlan from './BookPlan';
+import WorldRecovery from './WorldRecovery';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { msg } from '../../i18n';
 import Icon from '../../ui/Icon';
@@ -234,9 +235,11 @@ export default function WorldsPage({ onOpenProject }: { onOpenProject: (id: stri
   const teams = useSyncExternalStore(subscribeTeams, teamsSnapshot);
   const [teamId, setTeamId] = useState<string>();
   const team = teams.find(item => item.id === teamId);
-  const world = library?.worlds.find(item => item.id === worldId) ?? library?.worlds[0];
+  const world = library?.damaged
+    ? undefined
+    : (library?.worlds.find(item => item.id === worldId) ?? library?.worlds[0]);
   const { projects, retry } = useEpisodes(team ? undefined : world?.id);
-  if (!library) return <main className="fo-worlds" aria-busy="true" />;
+  if (!library || library.damaged) return <WorldRecovery damaged={!!library?.damaged} />;
   const assets = library.assets.filter(asset => asset.worldId === world?.id);
   const shown = assets.filter(asset => asset.kind === kind);
   const asset = shown.find(item => item.id === assetId) ?? shown[0];

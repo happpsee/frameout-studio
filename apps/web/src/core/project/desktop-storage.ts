@@ -35,6 +35,9 @@ const desktopValues = new Map<string, string>();
 // Keep the bytes for a lossless download, even if the file isn't UTF-8.
 let originalIndex: ArrayBuffer | null = null;
 export const originalIndexBytes = () => (storageBridge() ? originalIndex : null);
+let originalWorld: ArrayBuffer | null = null;
+export const originalWorldFile = () =>
+  storageBridge() ? originalWorld : readStoredValue(WORLDS_KEY);
 const loadedKeys = new Set<string>();
 let worldSaveBlocked = false;
 const pendingWrites = new Map<string, Promise<void>>();
@@ -64,10 +67,10 @@ async function readDesktopValue(key: string, signal?: AbortSignal) {
   if ((key === PROJECTS_INDEX_KEY || key === WORLDS_KEY) && bytes !== null) {
     if (key === PROJECTS_INDEX_KEY) originalIndex = bytes;
     try {
-      return { key, value: new TextDecoder('utf-8', { fatal: true }).decode(bytes), accept };
+      return { key, value: new TextDecoder('utf-8', { fatal: true }).decode(bytes), accept, bytes };
     } catch {
       // An unreadable file is present. Never accept its revision or treat it as missing.
-      return { key, value: '', accept: undefined };
+      return { key, value: '', accept: undefined, bytes };
     }
   }
   const projectFile =
@@ -75,8 +78,9 @@ async function readDesktopValue(key: string, signal?: AbortSignal) {
   const value = bytes ? new TextDecoder('utf-8', { fatal: projectFile }).decode(bytes) : null;
   return { key, value, accept };
 }
-function remember({ key, value, accept }: Awaited<ReturnType<typeof readDesktopValue>>) {
+function remember({ key, value, accept, bytes }: Awaited<ReturnType<typeof readDesktopValue>>) {
   accept?.();
+  if (key === WORLDS_KEY) originalWorld = bytes ?? null;
   loadedKeys.add(key);
   // Empty files normally encode removal. Neither index is removed this way.
   if (value !== null && (value || key === PROJECTS_INDEX_KEY || key === WORLDS_KEY))
@@ -88,6 +92,7 @@ export async function loadDesktopStorage(): Promise<void> {
   if (!storageBridge()) return;
   originalIndex = null;
   worldSaveBlocked = false;
+  originalWorld = null;
   desktopValues.clear();
   failedProjectWrites.clear();
   loadedKeys.clear();
@@ -198,6 +203,13 @@ export function writeStoredValue(
   return write;
 }
 
+/** Forget just the damaged library so that a repair can be read without reloading the app. */
+export function forgetWorldFile() {
+  originalWorld = null;
+  desktopValues.delete(WORLDS_KEY);
+  loadedKeys.delete(WORLDS_KEY);
+}
+
 export class UnconfirmedLibrarySave extends Error {
   override name = 'UnconfirmedLibrarySave';
 }
@@ -229,13 +241,13 @@ export async function saveWorldLibrary(value: string, unconfirmed: string): Prom
         worldSaveBlocked = true;
         throw new UnconfirmedLibrarySave(unconfirmed, { cause: error });
       }
-      desktopValues.delete(WORLDS_KEY);
-      loadedKeys.delete(WORLDS_KEY);
+      forgetWorldFile();
       if (!saved || saved.value !== previous)
         throw new UnconfirmedLibrarySave(unconfirmed, { cause: error });
       remember(saved);
       throw error;
     }
+    originalWorld = null;
     desktopValues.set(WORLDS_KEY, value);
     loadedKeys.add(WORLDS_KEY);
   };

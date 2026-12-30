@@ -254,3 +254,14 @@ it.each([new Error('full'), new UnconfirmedLibrarySave('offline')])(
     expect(onClose).not.toHaveBeenCalled();
   },
 );
+
+it('routes a damaged library to recovery without offering a new empty destination', async () => {
+  localStorage.setItem(WORLDS_KEY, '{');
+  const { update, onClose } = open();
+  expect((await screen.findByRole('alert')).textContent).toContain('项目大厅');
+  expect(screen.queryByRole('button', { name: '存入' })).toBeNull();
+  expect(cardBlob).not.toHaveBeenCalled();
+  expect(update).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(localStorage.getItem(WORLDS_KEY)).toBe('{');
+});
