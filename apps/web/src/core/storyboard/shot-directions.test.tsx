@@ -8,6 +8,8 @@ import { blankBook, blankShot, cleanScript } from '../production/book';
 import { shotPrompt } from '../production/breakdown';
 import { compareScripts, restoreScriptField } from '../production/review';
 import { createWorkflow } from '../generation/workflow';
+import CardPrompt from '../generation/CardPrompt';
+import { cardPrompt } from '../generation/card-prompt';
 import { optimizeMessages } from '../generation/prompt-optimizer';
 import { breakDownScript } from './breakdown-ai';
 import { cleanStoryboard, placeShots } from './shot-cards';
@@ -39,6 +41,9 @@ const director = { config, model: 'fixture', world: undefined, library: null };
 const note = { id: 'script', kind: 'text' as const, x: 0, y: 0, title: '剧本', text: '雨中的车站' };
 beforeEach(() => {
   askDirector.mockReset();
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
 });
 afterEach(cleanup);
 
@@ -105,9 +110,6 @@ it('passes the shot to the director for rewriting and video, without rewriting m
 });
 
 it('previews edits locally, cancels changes, and saves blank fields and custom options', () => {
-  HTMLDialogElement.prototype.showModal = function () {
-    this.open = true;
-  };
   const onSave = vi.fn();
   render(
     <ShotEditor name="镜头 1" description="车站" shot={shot} disabled={false} onSave={onSave} />,
@@ -127,6 +129,61 @@ it('previews edits locally, cancels changes, and saves blank fields and custom o
   click('保存镜头');
   expect(onSave).toHaveBeenCalledWith({ ...shot, angle: '', lighting: '月光下的轮廓光' }, '车站');
   expect(askDirector).not.toHaveBeenCalled();
+});
+
+it('updates an open prompt on shot undo and redo without losing drafts on unrelated edits', () => {
+  const project = initialState();
+  placeShots(project, note, [{ prompt: '空站台', ...shot, who: [] }]);
+  const original = project.cards[0];
+  const edited = { ...original, prompt: '列车进站', storyboard: { ...shot, framing: '远景' } };
+  const onRun = vi.fn();
+  const onSaveShot = vi.fn();
+  const panel = (card: typeof original) => (
+    <CardPrompt
+      key={card.id}
+      card={card}
+      plan={cardPrompt(card, [card])!}
+      config={config}
+      directorModel="fixture"
+      texts={[]}
+      references={{ cards: [], global: 0, editable: true }}
+      busy={false}
+      onRun={onRun}
+      onSaveShot={onSaveShot}
+      onClose={vi.fn()}
+      onReorder={vi.fn()}
+      onUnlink={vi.fn()}
+      toast={vi.fn()}
+    />
+  );
+  const { rerender } = render(panel(original));
+  const field = () => screen.getByLabelText<HTMLTextAreaElement>('这张素材的提示词');
+  const generate = () => fireEvent.click(screen.getByRole('button', { name: /生成图片/ }));
+
+  fireEvent.change(field(), { target: { value: '列车进站' } });
+  fireEvent.click(screen.getByRole('button', { name: /镜头设置/ }));
+  fireEvent.change(screen.getByLabelText('景别'), { target: { value: '远景' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存镜头' }));
+  expect(onSaveShot).toHaveBeenCalledWith(edited.storyboard, '列车进站');
+  rerender(panel(edited));
+  expect(field().value).toBe('列车进站');
+
+  rerender(panel(original));
+  expect(field().value).toBe('空站台');
+  expect(onRun).not.toHaveBeenCalled();
+  generate();
+  expect(onRun.mock.calls[0][1]).toBe(shotText('空站台', shot, 'image'));
+
+  rerender(panel(edited));
+  expect(field().value).toBe('列车进站');
+  generate();
+  expect(onRun.mock.calls[1][1]).toBe(shotText('列车进站', edited.storyboard, 'image'));
+
+  fireEvent.change(field(), { target: { value: '准备发车' } });
+  rerender(panel({ ...edited, x: edited.x + 100 }));
+  rerender(panel(edited));
+  expect(field().value).toBe('准备发车');
+  expect(onRun).toHaveBeenCalledTimes(2);
 });
 
 it('maintains separate image and video prompts and restores a single field of a script version', () => {
