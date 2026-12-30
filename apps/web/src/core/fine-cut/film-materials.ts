@@ -47,6 +47,16 @@ export function filmSrt(project: Pick<ProjectState, 'subtitles' | 'sequence'>) {
     .join('\n');
 }
 
+// The editor deduplicates uploads by source_material_id. Fingerprint the entire
+// SRT, including timing, without copying the first lines of dialogue into that ID.
+function subtitleId(srt: string) {
+  // FNV-1a over the UTF-8 bytes of the file, used only for material matching.
+  let hash = 0xcbf29ce484222325n;
+  for (const byte of new TextEncoder().encode(srt))
+    hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
+  return `frameout:subtitles:v2:${srt.length}:${hash.toString(16)}`;
+}
+
 export function filmMaterials(project: ProjectState): FilmMaterial[] {
   const byId = new Map(project.cards.map(card => [card.id, card]));
   const seen = new Set<string>();
@@ -65,9 +75,8 @@ export function filmMaterials(project: ProjectState): FilmMaterial[] {
     add(byId.get(clip.cardId), `${msg('声音', 'Sound')} ${byId.get(clip.cardId)?.name ?? ''}`);
   const srt = filmSrt(project);
   if (srt) {
-    const id = `frameout:subtitles:${srt.length}:${srt.slice(0, 64)}`;
     items.push({
-      id,
+      id: subtitleId(srt),
       name: msg('字幕', 'Subtitles'),
       read: async () =>
         new File([srt], msg('字幕.srt', 'subtitles.srt'), { type: 'application/x-subrip' }),
