@@ -24,6 +24,8 @@ from .team_assignments import add_member, clear_assignments
 Team = team_creation.Team
 Member = team_assignments.Member
 MAX_MEMBERS = 50
+# Match Number.MAX_SAFE_INTEGER in the deployment check.
+MAX_CREATION_LIMIT = 9_007_199_254_740_991
 
 
 class Allowance(Base):
@@ -155,6 +157,9 @@ class Teams:
             optional_limit("FRAMEOUT_INVITE_DAYS", MAX_INVITE_DAYS) or MAX_INVITE_DAYS
         )
         self.member_limit = optional_limit("FRAMEOUT_TEAM_MEMBER_LIMIT", MAX_MEMBERS) or MAX_MEMBERS
+        self.creation_limit = optional_limit(
+            "FRAMEOUT_TEAM_CREATION_LIMIT", MAX_CREATION_LIMIT, allow_zero=True
+        )
         self.mail = InviteMail.configured(self.invite_days)
 
     def _member(self, db: Session, team_id: str, user_id: int) -> Member:
@@ -179,7 +184,7 @@ class Teams:
 
     def create(self, user_id: int, name: str, request_id: str | None = None) -> str:
         with self.session.begin() as db:
-            return team_creation.create_team(db, user_id, name, request_id)
+            return team_creation.create_team(db, user_id, name, request_id, self.creation_limit)
 
     def view(self, team_id: str, user_id: int) -> TeamView:
         with self.session() as db:

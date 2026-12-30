@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { setLocale } from '../../i18n';
 import { login, resetAccountForTests } from '../../shell/settings/account';
 import { loadTeams } from './teams';
 import TeamsPage from './TeamsPage';
@@ -41,6 +42,7 @@ async function setup(creation: () => Response | Promise<Response>) {
 
 afterEach(() => {
   cleanup();
+  setLocale('zh-CN');
   resetAccountForTests();
   vi.unstubAllGlobals();
 });
@@ -98,4 +100,21 @@ it('isolates changed names and new sessions from a previous unconfirmed request'
   submit();
   await screen.findByRole('alert');
   expect(new Set(writes.map(write => write.request_id)).size).toBe(3);
+});
+
+it('explains a team creation limit in English and keeps the draft available', async () => {
+  const writes = await setup(() =>
+    Response.json(
+      { error: { code: 'TEAM_CREATION_LIMIT', message: '已达团队创建上限' } },
+      { status: 409 },
+    ),
+  );
+  const field = name();
+  act(() => setLocale('en'));
+  fireEvent.submit(field.form!);
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toMatch(/team creation limit/i);
+  expect(alert.textContent).toContain('invitation');
+  expect(field.value).toBe(owner.name);
+  expect(writes).toHaveLength(1);
 });

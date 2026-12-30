@@ -168,6 +168,9 @@ export function checkIntegrations(app: Env = {}, api: Env = {}) {
   const tokens = api.FRAMEOUT_PAT_MAX_PER_USER?.trim();
   if (tokens && (!/^\d+$/.test(tokens) || Number(tokens) < 1 || Number(tokens) > 20))
     throw new Error('FRAMEOUT_PAT_MAX_PER_USER 必须是 1 到 20 的整数或留空');
+  const creations = api.FRAMEOUT_TEAM_CREATION_LIMIT?.trim();
+  if (creations && (!/^\d+$/.test(creations) || !Number.isSafeInteger(Number(creations))))
+    throw new Error('FRAMEOUT_TEAM_CREATION_LIMIT 必须是 0 到 9007199254740991 的整数或留空');
   checkIdentity(api);
   checkDelivery(api);
   checkInvites(api);
