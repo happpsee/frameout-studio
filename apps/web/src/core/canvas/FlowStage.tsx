@@ -20,6 +20,7 @@ import LinkEdge, { RenameContext, type LinkEdgeType } from './LinkEdge';
 import { NOTE_HEIGHT, NOTE_WIDTH } from './notes';
 import { noteNodeId, textLinks } from './text-links';
 import { MAX_ZOOM, MIN_ZOOM, type Canvas } from './useCanvas';
+import { canvasDialogOpen } from './useStudioShortcuts';
 import './FlowStage.css';
 
 type CardNode = Node<{ card: Card }, 'card'>;
@@ -325,7 +326,7 @@ export default function FlowStage({
       onDraft(from, { x: at.x, y: at.y - CARD_HEIGHT / 2 });
   };
   const hand = canvas.tool === 'hand';
-  const { instance, finishDrag, cameraMoved, cameraRested } = canvas.flow;
+  const { instance, finishDrag, cameraMoved, cameraRested, keysOn } = canvas.flow;
   return (
     <RenderContext.Provider value={render}>
       <RenameContext.Provider
@@ -373,7 +374,8 @@ export default function FlowStage({
           nodesDraggable={!hand}
           elementsSelectable={!hand}
           nodesConnectable={!hand}
-          deleteKeyCode={pickedEdge ? ['Backspace', 'Delete'] : null}
+          deleteKeyCode={keysOn && pickedEdge ? ['Backspace', 'Delete'] : null}
+          onBeforeDelete={async () => keysOn && !canvasDialogOpen()}
           disableKeyboardA11y
           attributionPosition="bottom-left"
         />
