@@ -39,6 +39,7 @@ class OidcSettings:
     name: str = ""
     only: bool = False
     password_disabled: bool = False
+    provisioning_disabled: bool = False
 
     @property
     def registration_disabled(self) -> bool:
@@ -66,9 +67,10 @@ def oidc_from_env(env: Mapping[str, str] | None = None) -> OidcSettings | None:
     public = env.get("FRAMEOUT_PUBLIC_URL", "").rstrip("/")
     only = _flag(env, "FRAMEOUT_OIDC_ONLY")
     password_disabled = _flag(env, "FRAMEOUT_OIDC_DISABLE_PASSWORD")
+    provisioning_disabled = _flag(env, "FRAMEOUT_OIDC_DISABLE_PROVISIONING")
     if not all(item.strip() for item in (issuer, client_id, secret, public)):
-        if only or password_disabled:
-            raise ValueError("限制密码登录或注册时需完整配置 FRAMEOUT_OIDC 和 FRAMEOUT_PUBLIC_URL")
+        if only or password_disabled or provisioning_disabled:
+            raise ValueError("启用企业登录限制时需完整配置 FRAMEOUT_OIDC 和 FRAMEOUT_PUBLIC_URL")
         return None
     return OidcSettings(
         issuer=issuer,
@@ -78,6 +80,7 @@ def oidc_from_env(env: Mapping[str, str] | None = None) -> OidcSettings | None:
         name=env.get("FRAMEOUT_OIDC_NAME", ""),
         only=only,
         password_disabled=password_disabled,
+        provisioning_disabled=provisioning_disabled,
     )
 
 
@@ -179,6 +182,8 @@ class OidcConfig(BaseModel):
     # Historical field for password registration. It can be true even with OIDC off.
     only: bool
     password_disabled: bool = False
+    # Omitted by default so existing clients retain their original response shape.
+    provisioning_disabled: bool | None = None
 
 
 def oidc_routes(
@@ -198,7 +203,7 @@ def oidc_routes(
 
     Provider = Annotated[Oidc, Depends(configured)]
 
-    @router.get("/config")
+    @router.get("/config", response_model_exclude_none=True)
     def config() -> OidcConfig:
         if oidc is None:
             return OidcConfig(enabled=False, name="", only=registration_disabled)
@@ -207,6 +212,7 @@ def oidc_routes(
             name=oidc.settings.name,
             only=registration_disabled or oidc.settings.registration_disabled,
             password_disabled=oidc.settings.password_disabled,
+            provisioning_disabled=oidc.settings.provisioning_disabled or None,
         )
 
     @router.post("/start")
@@ -242,7 +248,11 @@ def oidc_routes(
         if not isinstance(email, str) or "@" not in email:
             raise StoreError(400, "OIDC_NO_EMAIL", "企业账号没有提供邮箱，请联系管理员")
         user, token, created = store.sign_in_identity(
-            str(claims["iss"]), str(claims["sub"]), email, claims.get("email_verified") is True
+            str(claims["iss"]),
+            str(claims["sub"]),
+            email,
+            claims.get("email_verified") is True,
+            allow_create=not provider.settings.provisioning_disabled,
         )
         if created:
             on_new_user(user)

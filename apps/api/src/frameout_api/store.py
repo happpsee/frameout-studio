@@ -237,7 +237,7 @@ class Store:
             return user, self._login(db, user)
 
     def sign_in_identity(
-        self, issuer: str, subject: str, email: str, verified: bool
+        self, issuer: str, subject: str, email: str, verified: bool, *, allow_create: bool = True
     ) -> tuple[User, str, bool]:
         """企业账号登录：同一身份总是同一用户；第一次来时按邮箱认人或新建，返回是否新建。
 
@@ -257,6 +257,12 @@ class Store:
             if user is not None and not verified:
                 raise StoreError(409, "EMAIL_TAKEN", "这个邮箱已有帧外账号，请用邮箱密码登录")
             if user is None:
+                if not allow_create:
+                    raise StoreError(
+                        403,
+                        "OIDC_PROVISIONING_DISABLED",
+                        "本站已暂停通过企业登录自动创建账号，请联系管理员",
+                    )
                 user = User(email=email, password=NO_PASSWORD)
                 db.add(user)
                 db.flush()

@@ -190,7 +190,7 @@ curl -H "Authorization: Bearer $FRAMEOUT_TOKEN" "https://$FRAMEOUT_DOMAIN/api/v1
 2. 运行 `pnpm cloud:check`，通过后执行 `docker compose --env-file deploy/.env up -d --build api`，为所有账号服务实例应用同一配置。刷新网页或重新打开桌面应用后，登录表单不再显示「注册新账号」。已有账号仍能登录，已签发的会话和个人 API 令牌继续有效。
 3. 要恢复注册，清空该变量或改为 `0`，重新预检、更新全部账号服务实例并刷新客户端。默认允许邮箱密码注册。已启用的 `FRAMEOUT_OIDC_ONLY` 或 `FRAMEOUT_OIDC_DISABLE_PASSWORD` 会继续限制注册，需按下节单独调整。
 
-关闭期间，新旧团队邀请都不能用来开通邮箱密码注册。已有账号可以照常加入。没有账号的受邀人可用匹配邮箱的企业身份首次登录，或等待恢复注册。邮件邀请的有效期继续计算，过期后需请创建者重发。未启用 SMTP 时，尚未注册的本机邀请会保留到账号创建或邀请被取消。
+关闭期间，新旧团队邀请都不能用来开通邮箱密码注册。已有账号可以照常加入。若站点允许企业登录自动创建账号，没有账号的受邀人可用匹配邮箱的企业身份首次登录。两种开户方式都关闭时，请联系管理员。邮件邀请的有效期继续计算，过期后需请创建者重发。未启用 SMTP 时，尚未注册的本机邀请会保留到账号创建或邀请被取消。
 
 只启用此开关时，`GET /api/account/oidc/config` 返回 `only: true`，即使 `enabled: false` 也隐藏注册入口。直接提交 `POST /api/account/register` 返回 403 和 `REGISTRATION_DISABLED`。企业登录、首次登录自动创建账号及原有 OIDC 限制保持不变。
 
@@ -208,7 +208,25 @@ curl -H "Authorization: Bearer $FRAMEOUT_TOKEN" "https://$FRAMEOUT_DOMAIN/api/v1
 
 限制模式要求填写签发方、客户端 ID、密钥和站点地址。缺少配置或开关值错误时，账号服务会停止启动。需要恢复密码登录时将 `FRAMEOUT_OIDC_DISABLE_PASSWORD` 清空并重建账号服务。
 
-第一次登录时按邮箱建账号；身份提供方标明邮箱已验证时，会关联到同邮箱的已有账号。
+首次企业登录默认按邮箱创建账号。若该邮箱已有账号，只有身份提供方明确返回 `email_verified: true` 时才会关联。
+
+### 暂停企业登录自动创建账号
+
+需要先由管理员安排开户时，在 `deploy/.env` 中设置 `FRAMEOUT_OIDC_DISABLE_PROVISIONING=1`。已绑定的企业身份仍可按签发方和 `sub` 登录。新身份仍能通过已验证的邮箱关联已有账号。找不到对应账号时，系统会拒绝此次登录，不创建账号、身份绑定或会话，也不会消耗团队邀请。已签发的会话和令牌继续有效。
+
+此设置单独生效时仍允许邮箱密码注册。要暂停两种开户方式，请先创建所需账号，验证管理员可以登录，再同时设置 `FRAMEOUT_DISABLE_REGISTRATION=1`。已有的 `FRAMEOUT_OIDC_ONLY` 和 `FRAMEOUT_OIDC_DISABLE_PASSWORD` 仍按上节规则生效。
+
+1. 填好企业登录配置和站点地址（Compose 从 `FRAMEOUT_DOMAIN` 生成 `FRAMEOUT_PUBLIC_URL`）。开关只接受空值、`0` 和 `1`。值非法或启用时缺少必填配置会导致预检和账号服务启动失败。
+2. 运行 `pnpm cloud:check`，通过后执行 `docker compose --env-file deploy/.env up -d --build api app`。旧版 Compose 和账号服务无法执行此限制，请更新全部实例。同步升级 Web 服务并刷新网页以查看[受邀人登录提示](images/oidc-provisioning.png)。旧客户端仍可能提示首次使用企业登录，或只显示通用登录失败。
+3. 开启后，`GET /api/account/oidc/config` 包含 `provisioning_disabled: true`。若需创建账号，账号服务的 `POST /oidc/callback` 返回 `403 OIDC_PROVISIONING_DISABLED`。浏览器跳回站点后，登录表单会提示联系管理员。
+4. 恢复自动开户时清空该变量或填 `0`，重新预检并更新所有账号服务实例。刷新网页后重新发起登录。此前被拒绝的回调不能重复使用。
+
+已安装开发依赖后，可在仓库根目录离线验证暂停、恢复和身份关联。以下测试使用模拟身份提供方和本地数据库。
+
+```sh
+(cd apps/api && uv run --offline --locked pytest -q tests/test_oidc_provisioning.py)
+pnpm --filter @frameout/server exec vitest run src/oidc-provisioning.test.ts src/oidc.test.ts
+```
 
 ### 企业后台代发个人令牌
 

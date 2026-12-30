@@ -153,14 +153,21 @@ function backFromOidc() {
   const url = new URL(window.location.href);
   const back = url.searchParams.get('signin');
   if (back !== 'oidc' && back !== 'oidc-failed') return false;
+  const paused = url.searchParams.get('oidc_reason') === 'provisioning';
   url.searchParams.delete('signin');
+  url.searchParams.delete('oidc_reason');
   window.history.replaceState(window.history.state, '', url);
   const failed = msg(
     '企业账号登录没有成功，请重试或联系管理员',
     'Company sign-in did not work. Try again or ask your administrator',
   );
   if (back === 'oidc-failed') {
-    problem = failed;
+    problem = paused
+      ? msg(
+          '本站已暂停通过企业登录自动创建账号，请联系管理员。',
+          'This site has paused automatic account creation through company sign-in. Contact your administrator.',
+        )
+      : failed;
     changed();
     return true;
   }

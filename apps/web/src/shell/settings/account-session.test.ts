@@ -1,5 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { accountSnapshot, login, logout, refreshAccount, resetAccountForTests } from './account';
+import {
+  accountSnapshot,
+  loadAccount,
+  login,
+  logout,
+  refreshAccount,
+  resetAccountForTests,
+} from './account';
 
 afterEach(() => {
   resetAccountForTests();
@@ -55,3 +62,29 @@ it('an unauthenticated request cannot sign out a later login', async () => {
   await expect(first).rejects.toThrow();
   expect(accountSnapshot().view?.email).toBe('new@example.test');
 });
+
+it.each([
+  ['provisioning', /暂停.*自动创建/],
+  ['unknown', /登录没有成功/],
+])(
+  'recognizes only a fixed provisioning reason and removes the callback flags for %s',
+  (reason, message) => {
+    const request = vi.fn();
+    vi.stubGlobal('fetch', request);
+    const previous = location.href;
+    try {
+      history.replaceState(
+        null,
+        '',
+        '?signin=oidc-failed&oidc_reason=' + reason + '&keep=ok#/projects',
+      );
+      loadAccount();
+      expect(accountSnapshot().problem).toMatch(message);
+      expect(accountSnapshot().signedIn).toBe(false);
+      expect(location.search + location.hash).toBe('?keep=ok#/projects');
+      expect(request).not.toHaveBeenCalled();
+    } finally {
+      history.replaceState(null, '', previous);
+    }
+  },
+);

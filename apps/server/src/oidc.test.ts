@@ -24,6 +24,10 @@ it('finishes a sign-in only in the browser that started it, and hands the page i
     fetch(base + path, { method, redirect: 'manual', headers: { cookie } });
   const cookieOf = (answer: Response) => answer.headers.getSetCookie().at(-1)!.split(';')[0];
   try {
+    const policy = { enabled: true, name: 'Studio', only: false, provisioning_disabled: true };
+    backend.mockResolvedValueOnce(Response.json(policy));
+    expect(await (await go('/config')).json()).toEqual(policy);
+
     const started = await go('/start');
     expect(started.headers.get('location')).toBe('https://idp.test/authorize?state=s1');
     const state = cookieOf(started);
@@ -36,6 +40,20 @@ it('finishes a sign-in only in the browser that started it, and hands the page i
     expect(backend.mock.calls.map(([url]) => url)).not.toContain(
       'http://api.internal/oidc/callback',
     );
+
+    for (const [status, code, expected] of [
+      [403, 'OIDC_PROVISIONING_DISABLED', '/?signin=oidc-failed&oidc_reason=provisioning'],
+      [403, 'ANOTHER_POLICY', '/?signin=oidc-failed'],
+      [502, 'OIDC_PROVISIONING_DISABLED', '/?signin=oidc-failed'],
+    ] as const) {
+      backend.mockResolvedValueOnce(
+        Response.json({ error: { code, message: 'private fixture message' } }, { status }),
+      );
+      const denied = await go('/callback?state=s1&code=c', state);
+      expect(denied.status).toBe(303);
+      expect(denied.headers.get('location')).toBe(expected);
+      expect(denied.headers.getSetCookie().join('')).not.toContain('fo_oidc_signed');
+    }
 
     const back = await go('/callback?state=s1&code=c', state);
     expect(back.headers.get('location')).toBe('/?signin=oidc');
@@ -78,6 +96,13 @@ it('respects the configured site policy on desktop without forwarding credential
       enabled: false,
       only: true,
       password_disabled: false,
+    });
+    policy = Response.json({ enabled: true, only: false, provisioning_disabled: true });
+    expect(await (await config()).json()).toMatchObject({
+      enabled: false,
+      only: false,
+      password_disabled: false,
+      provisioning_disabled: true,
     });
     policy = new Response(null, { status: 404 });
     expect(await (await config()).json()).toMatchObject({ enabled: false, only: false });
