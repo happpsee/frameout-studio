@@ -89,6 +89,22 @@ flowchart LR
 3. [通知中心](apps/web/src/core/team/TeamInbox.tsx)传递分集、镜头、版本和时间点。通知目标缺失时需手动选择，历史版只读。待发意见只在当前审片页面按版本暂存。负责人离队后交付和审片记录保留，重新加入仍需重新分工。
 4. 团队资产库单独保存可复用的角色、场景等。发布和权限变更按团队串行写入，图片传输不占用团队写锁。遇到旧库同号记录时，服务端按版号和记录 ID 降序排列，[历史列表](apps/web/src/core/team/version-history.ts)保留每一条。项目只记版号，因此对比时只能切换到版号唯一的版本。
 
+## 团队素材如何存进个人世界观
+
+1. [存入世界观](apps/web/src/core/world/SaveToWorld.tsx)先读取本机可用目标。跨设备导入的项目可能只保留原来的世界观 ID。目标缺失时须另选或新建，另存不会改变原项目的演员表。
+2. [团队素材引入](apps/web/src/core/team/team-import.ts)先下载图片，提交前再核对团队、素材和版本。若下载期间已解除关联，会保留个人副本的图片。并发引入同一团队素材时沿用先保存成功的副本。
+3. [世界观编辑队列](apps/web/src/core/world/world-library.ts)从[最后确认的文件](apps/web/src/core/world/world-file.ts)开始修改。[存储桥](apps/web/src/core/project/desktop-storage.ts)写入报错后只回读核对一次。未确认时保留新旧图片，下次编辑重新读取。损坏文件留在原位置。
+
+## 从预估费用查到账号扣款
+
+以一张原价 0.60 元的图片为例。计价倍率为 1.5 时，使用账号余额应显示 0.90 元，使用个人 Key 仍显示 0.60 元。
+
+1. 检查[站点倍率配置](deploy/README.md#设置账号计价倍率)。[启动解析](apps/server/src/markup.ts)与[部署预检](tools/check-cloud.mts)复用同一规则。模型网关地址另由[网关解析](packages/shared/src/manifest/catalog.ts)检查。
+2. [账号服务代理](apps/server/src/account.ts)和[企业登录](apps/server/src/oidc.ts)返回实际计费站点的倍率，桌面代理透传。[账号页面](apps/web/src/shell/settings/AccountSection.tsx)可刷新余额与倍率。取不到倍率时，[工作台报价](apps/web/src/core/generation/pricing.ts)返回未知，有上限的批次会暂停。
+3. [批次预检](apps/web/src/core/generation/batch-check.ts)会把手动参考图和[自动选中的角色图](apps/web/src/core/generation/batch-cast.ts)一起计价。每次调用分别[向上取整到分](packages/shared/src/account-price.ts)后再合计。历史素材缺少当时的付款来源与倍率，仍按供应商原价估算。
+4. 提交前后检查[工作流付款确认](apps/web/src/core/generation/template-billing.ts)、[桌面任务](apps/server/src/engine/task.ts)和[模型请求](packages/shared/src/ai-client.ts)中的 `quotedMarkup`。云端按实际参数重新计算，倍率不符会在[冻结余额](apps/api/src/frameout_api/wallet.py)前拒绝。旧版没有发送倍率的任务仍按执行时定价。已提交视频的轮询不受倍率变化影响。
+5. 配音使用单独的[逐句报价](packages/shared/src/voice.ts)与[配音冻结和结算](apps/server/src/voice-billing.ts)。排查试听费用时核对音色、计费字符数和前端报出的分数。
+
 ## 企业接入与 Agent
 
 | 入口 | 身份与数据范围 | 实现 |
@@ -133,6 +149,15 @@ pnpm --filter @frameout/web exec vitest run src/core/team/TeamsPage.test.tsx src
 pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/team/SeriesRecovery.test.tsx src/core/team/UnassignedShot.test.tsx src/core/team/EpisodeDelivery.test.tsx src/core/team/EpisodeReview.test.tsx src/core/team/TeamHistory.test.tsx
 pnpm --filter @frameout/server exec vitest run src/team-media.test.ts
 (cd apps/api && uv run pytest -q tests/test_series_creation.py tests/test_series_revoke.py tests/test_delivery_policy.py tests/test_team_episodes.py tests/test_library_order.py)
+```
+
+本地核对世界观保存、模型报价和任务提交时，可以运行以下测试。计费与生成均使用测试替身。
+
+```bash
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/world/world-storage.test.ts src/core/world/SaveToWorld.test.tsx src/core/team/team-import.test.ts
+pnpm --filter @frameout/shared exec vitest run src/account-price.test.ts
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/generation/account-pricing.test.ts src/core/generation/quoted-rate.test.ts src/core/generation/useWorkflow.test.tsx src/core/world/sheet-ai.test.tsx
+pnpm --filter @frameout/server exec vitest run --maxWorkers=2 src/account-pricing.test.ts src/account-price.test.ts src/account.test.ts src/engine/routes.test.ts src/voice-billing.test.ts src/markup.test.ts
 ```
 
 提交前按[贡献指南](CONTRIBUTING.md)运行 `pnpm check`。
