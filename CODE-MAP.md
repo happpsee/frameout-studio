@@ -38,7 +38,7 @@ flowchart TB
 | 给团队成员分配权限 | [分剧访问设置](apps/web/src/core/team/SeriesAccess.tsx) · [冲突与草稿](apps/web/src/core/team/useSeriesDrafts.ts) | [剧集接口](apps/api/src/frameout_api/series_routes.py) → [剧集权限](apps/api/src/frameout_api/team_series.py) · [离队清理](apps/api/src/frameout_api/team_assignments.py) |
 | 分配、交付和审片 | [分集成片](apps/web/src/core/team/TeamEpisodes.tsx) · [交付预检](apps/web/src/core/team/EpisodeDelivery.tsx) · [审片播放器](apps/web/src/core/team/EpisodeReview.tsx) | [视频转发](apps/server/src/episode-media.ts) → [交付接口](apps/api/src/frameout_api/episode_routes.py) → [分工与修订](apps/api/src/frameout_api/team_episodes.py) |
 | 发布和比对团队资产 | [资产库](apps/web/src/core/team/TeamLibrary.tsx) · [版本对比](apps/web/src/core/team/TeamVersionDialog.tsx) | [发布与下载](apps/web/src/core/team/team-library.ts) → [资产接口](apps/api/src/frameout_api/library_routes.py) → [版本和图片权限](apps/api/src/frameout_api/team_library.py) |
-| 查调用额度和付费来源 | [项目付款设置](apps/web/src/core/team/ProjectPayment.tsx) | [账号转发](apps/server/src/account.ts) · [团队钱包](apps/api/src/frameout_api/wallet.py) · [引擎调用限额](apps/server/src/api-usage.ts) |
+| 查调用额度和付费来源 | [项目付款设置](apps/web/src/core/team/ProjectPayment.tsx) | [账单刷新与转入确认](apps/web/src/core/team/TeamWallet.tsx) · [团队钱包](apps/api/src/frameout_api/wallet.py) · [引擎调用限额](apps/server/src/api-usage.ts) |
 
 ## 同一个项目可能保存在哪里
 
@@ -53,6 +53,7 @@ flowchart TB
 | 进不了项目大厅 | [列表读取与重试](apps/web/src/core/project/IndexGuard.tsx) → [索引校验](packages/shared/src/project-index.ts) | 空文件、损坏或高版本列表会阻止写入。可下载列表原件，修复后重试。原件只含目录信息，画布和素材须另外备份。 |
 | 列表正常，单个项目打不开 | [路由预读](apps/web/src/shell/useProjectRoute.ts) → [检查画布和版本记录](apps/web/src/core/project/read-project.ts) → [返回或重试](apps/web/src/shell/ProjectLoadFailure.tsx) | 在编辑器开始自动保存前停止加载，避免空画布覆盖原文件。 |
 | 另一窗口已保存 | [浏览器保存](apps/web/src/core/project/useWorkspace.ts) · [自托管文件版本](apps/server/src/project-revisions.ts) | 同一项目发生冲突时先保留本页草稿。[列表合并](apps/web/src/core/project/merge-index.ts)处理互不冲突的目录变更。 |
+| 世界观打不开或剧集列表不对 | [世界观恢复](apps/web/src/core/world/WorldRecovery.tsx) · [当前世界观的剧集](apps/web/src/core/world/WorldsPage.tsx) → [逐项读取项目](apps/web/src/core/world/world-projects.ts) | 世界观损坏时可下载原文件。剧集全部读取失败时，修复后再次选择当前世界观。部分项目不可读时，集数和演员表只取自可读项目。 |
 | 远程工具找不到项目 | [远程项目接口](apps/server/src/projects-api.ts) → [按账号分隔的存储](apps/server/src/storage.ts) | 先核对个人令牌所属账号和回收站。远程工具只能读取服务器里的项目。 |
 
 ## 从本机导出到访客播放
@@ -93,7 +94,8 @@ flowchart LR
 
 1. [存入世界观](apps/web/src/core/world/SaveToWorld.tsx)先读取本机可用目标。跨设备导入的项目可能只保留原来的世界观 ID。目标缺失时须另选或新建，另存不会改变原项目的演员表。
 2. [团队素材引入](apps/web/src/core/team/team-import.ts)先下载图片，提交前再核对团队、素材和版本。若下载期间已解除关联，会保留个人副本的图片。并发引入同一团队素材时沿用先保存成功的副本。
-3. [世界观编辑队列](apps/web/src/core/world/world-library.ts)从[最后确认的文件](apps/web/src/core/world/world-file.ts)开始修改。[存储桥](apps/web/src/core/project/desktop-storage.ts)写入报错后只回读核对一次。未确认时保留新旧图片，下次编辑重新读取。损坏文件留在原位置。
+3. [世界观编辑队列](apps/web/src/core/world/world-library.ts)从[最后确认的文件](apps/web/src/core/world/world-file.ts)开始修改。替换或删除图片时，先保存，再由[图片回收逻辑](apps/web/src/core/world/world-media.ts)检查其他引用。[存储桥](apps/web/src/core/project/desktop-storage.ts)无法确认写入结果时保留新旧图片。
+4. 自托管 Web 由[客户端](apps/web/src/core/project/server-storage.ts)带上世界观库的版本号。[服务端](apps/server/src/storage.ts)在同一账号的写入队列里核对版本。收到冲突或无法确认写入结果时，旧窗口停止继续保存。先复制未保存的文字，再刷新核对。详见[自托管恢复步骤](deploy/README.md#恢复个人世界观)。
 
 ## 从预估费用查到账号扣款
 
@@ -151,10 +153,12 @@ pnpm --filter @frameout/server exec vitest run src/team-media.test.ts
 (cd apps/api && uv run pytest -q tests/test_series_creation.py tests/test_series_revoke.py tests/test_delivery_policy.py tests/test_team_episodes.py tests/test_library_order.py)
 ```
 
-本地核对世界观保存、模型报价和任务提交时，可以运行以下测试。计费与生成均使用测试替身。
+本地核对世界观、团队钱包、模型报价和任务提交时，可以运行以下测试。计费与生成均使用测试替身。
 
 ```bash
-pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/world/world-storage.test.ts src/core/world/SaveToWorld.test.tsx src/core/team/team-import.test.ts
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/world/world-storage.test.ts src/core/world/SaveToWorld.test.tsx src/core/team/team-import.test.ts src/core/world/world-media.test.ts
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/world/world-server.test.ts src/core/world/WorldsPage.test.tsx src/core/world/WorldEpisodes.test.tsx src/core/team/TeamWallet.test.tsx
+pnpm --filter @frameout/server exec vitest run --maxWorkers=2 src/project-revisions.test.ts src/storage.test.ts
 pnpm --filter @frameout/shared exec vitest run src/account-price.test.ts
 pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/generation/account-pricing.test.ts src/core/generation/quoted-rate.test.ts src/core/generation/useWorkflow.test.tsx src/core/world/sheet-ai.test.tsx
 pnpm --filter @frameout/server exec vitest run --maxWorkers=2 src/account-pricing.test.ts src/account-price.test.ts src/account.test.ts src/engine/routes.test.ts src/voice-billing.test.ts src/markup.test.ts
