@@ -10,7 +10,7 @@ export interface FilmMaterial {
   /** Stable across openings, so a clip already in the editor is not sent again. */
   id: string;
   name: string;
-  read: () => Promise<Blob>;
+  read: (signal?: AbortSignal) => Promise<Blob>;
 }
 
 const stable = (card: Card) => `frameout:${card.mediaId || card.id}`;
@@ -24,8 +24,8 @@ const extension = (card: Card, blob: Blob) =>
           ? 'wav'
           : 'mp3'
         : 'mp4';
-const named = (card: Card, base: string) => async () => {
-  const blob = await readCardMedia(card);
+const named = (card: Card, base: string) => async (signal?: AbortSignal) => {
+  const blob = await readCardMedia(card, signal);
   return new File([blob], `${base}.${extension(card, blob)}`, { type: blob.type });
 };
 
