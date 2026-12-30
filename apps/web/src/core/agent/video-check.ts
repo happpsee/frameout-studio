@@ -52,7 +52,7 @@ function greyGrid({ data, width, height }: ImageData, block: number) {
   return grid;
 }
 
-async function motion(card: Card) {
+async function motion(card: Card, signal?: AbortSignal) {
   const video = await loadVideo(card.src);
   try {
     const rows = Math.round((MOTION_WIDTH * video.videoHeight) / video.videoWidth);
@@ -62,7 +62,9 @@ async function motion(card: Card) {
     const changes: number[] = [];
     let previous: Float32Array | null = null;
     for (let time = 0; time < video.duration; time += step) {
+      signal?.throwIfAborted();
       await seek(video, time);
+      signal?.throwIfAborted();
       context.drawImage(video, 0, 0, canvas.width, canvas.height);
       const grid = greyGrid(context.getImageData(0, 0, canvas.width, canvas.height), BLOCK);
       if (previous) {
@@ -169,7 +171,8 @@ async function sound(card: Card) {
 }
 
 /** Stretches of a video card where the picture barely moves, in seconds of the card. */
-export const stillParts = async (card: Card) => (await motion(card)).still;
+export const stillParts = async (card: Card, signal?: AbortSignal) =>
+  (await motion(card, signal)).still;
 
 /** check_video: where the picture stands still, and how the sound runs. An audio card has no picture. */
 export async function checkVideo(card: Card) {
