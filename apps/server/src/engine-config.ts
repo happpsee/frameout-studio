@@ -4,9 +4,11 @@ export type ApiLimits = Record<string, { concurrent?: number; daily?: number }>;
 export function readApiTokens(value = ''): Record<string, string> {
   const tokens: Record<string, string> = {};
   for (const pair of value.split(',').filter(Boolean)) {
-    const [name, token] = pair.split(':').map(part => part.trim());
-    if (!name || !token || token.length < 24)
-      throw new Error('FRAMEOUT_API_TOKENS 需要写成 名字:令牌，令牌至少 24 位');
+    const [name, token, extra] = pair.split(':').map(part => part.trim());
+    if (!name || !token || token.length < 24 || extra !== undefined)
+      throw new Error('FRAMEOUT_API_TOKENS 需要写成 名字:令牌，每项只能有一个冒号，令牌至少 24 位');
+    if (Object.hasOwn(tokens, token) && tokens[token] !== name)
+      throw new Error('FRAMEOUT_API_TOKENS 中同一令牌只能分配给一个调用方');
     tokens[token] = name;
   }
   return tokens;
