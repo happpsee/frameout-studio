@@ -232,12 +232,18 @@ export function accountRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
               ),
             );
         }
-        return send(
-          res,
-          await reply(
-            await backend(settings, fetchImpl, route.method, route.path, { body, authorization }),
-          ),
-        );
+        const answer = await backend(settings, fetchImpl, route.method, route.path, {
+          body,
+          authorization,
+        });
+        // Only the site placing the hold sets this price. Proxies forward the response unchanged.
+        if (answer.ok && ['/me', '/login', '/register'].includes(req.path)) {
+          const data: unknown = await answer.json();
+          const account = req.path === '/me' ? data : isObject(data) && data.account;
+          if (isObject(account)) account.model_markup = settings.markup;
+          return send(res, { status: answer.status, body: JSON.stringify(data) });
+        }
+        return send(res, await reply(answer));
       }
       if (settings.cloudUrl) {
         const forwarded = await fetchImpl(settings.cloudUrl + ACCOUNT_PATH + req.path, {

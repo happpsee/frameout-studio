@@ -290,6 +290,7 @@ it('requires sign-in for account billing, without falling back to configured per
   const models = comparisonModels(config, frames);
   for (const model of models) {
     expect(model.ready).toBe(true);
+    expect(model.price).toBeNull();
     expect(model.variants[0].config.key).toBe(ACCOUNT_KEY_PREFIX + 'user-token');
     expect(model.variants[0].config.provider).toBe(model.provider);
   }
@@ -303,7 +304,7 @@ it('shows the team payer and uses only that project for every account model', as
     vi.fn(async () =>
       Response.json({
         token: 'member-only',
-        account: { id: 2, email: 'viewer@example.test', balance_fen: 200 },
+        account: { id: 2, email: 'viewer@example.test', balance_fen: 200, model_markup: 1.5 },
       }),
     ),
   );
@@ -323,6 +324,7 @@ it('shows the team payer and uses only that project for every account model', as
   );
   fireEvent.click(screen.getByRole('button', { name: '多模型对比' }));
   expect(screen.getByText(/团队钱包/)).toBeTruthy();
+  expect(screen.getByText('预计合计 ¥63.60')).toBeTruthy();
   for (const model of comparisonModels(profile, frames)) {
     for (const clip of model.variants) expect(clip.config.teamBilling).toEqual(teamBilling);
   }
@@ -335,7 +337,7 @@ it('does not start a team comparison after switching the project to personal bil
     vi.fn(async () =>
       Response.json({
         token: 'member-only',
-        account: { id: 2, email: 'viewer@example.test', balance_fen: 200 },
+        account: { id: 2, email: 'viewer@example.test', balance_fen: 200, model_markup: 1 },
       }),
     ),
   );

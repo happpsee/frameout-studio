@@ -346,10 +346,26 @@ export default function AccountSection() {
           )}
         </small>
       )}
+      {signedIn &&
+        (sources.image === 'account' ||
+          sources.video === 'account' ||
+          sources.director === 'account') && (
+          <small role="status">
+            {view?.modelMarkup
+              ? msg(
+                  `账号模型计价倍率 ×${view.modelMarkup}，每次调用向上取整到分。自有 Key 不受影响。`,
+                  `Account model prices use a ×${view.modelMarkup} multiplier, rounded up to ¥0.01 per call. Your own keys are unaffected.`,
+                )
+              : msg(
+                  '暂时无法获取账号模型报价。请刷新余额或联系管理员确认价格。',
+                  'Account model prices are unavailable. Refresh your balance or check with your administrator.',
+                )}
+          </small>
+        )}
       <small>
         {msg(
-          '用帧外账号时，图片和 AI 导演走火山方舟，视频走上面选的服务，都按各家价目表计价、从余额里扣；视频做成才扣钱。精剪暂时只能用自己的火山引擎账号。',
-          'With the account, images and the director use Volcano Ark and videos the service chosen above, at their listed prices, paid from your balance; a video is paid for only when it is made. Fine cut still needs your own Volcengine account.',
+          '用帧外账号时，图片和 AI 导演使用火山方舟，视频使用上面选的服务，生成成功才扣视频费用。精剪仍需自己的火山引擎账号。',
+          'With the account, images and the director use Volcano Ark. Videos use the selected service and are charged only on success. Fine cut still needs your own Volcengine account.',
         )}
       </small>
     </section>

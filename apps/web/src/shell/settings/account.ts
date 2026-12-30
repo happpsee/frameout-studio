@@ -11,6 +11,9 @@ import { readStoredValue, writeStoredValue } from '../../core/project/desktop-st
 import { canRememberKeys, rememberedKey, rememberKey } from './secrets';
 import { rememberServerSession, serverSession } from '../../core/project/server-storage';
 import { customKeyValue, customVideos, findCustomVideo } from './custom-videos';
+import { accountView, type AccountView, type Profile } from './account-view';
+
+export type { AccountView } from './account-view';
 
 export type Capability = 'image' | 'video' | 'director' | 'voice';
 /**
@@ -47,12 +50,6 @@ export const capabilityLabel = (capability: Capability) =>
     video: msg('生成视频', 'Videos'),
     director: msg('AI 导演（拆分镜、改写、对话）', 'AI director'),
   })[capability];
-
-export interface AccountView {
-  id?: number;
-  email: string;
-  balanceFen: number;
-}
 
 const SOURCES_KEY = 'frameout-sources-v1';
 const ACCOUNT_VIDEO_KEY = 'frameout-account-video-v1';
@@ -231,7 +228,7 @@ export async function accountBytes(path: string, upload?: Blob): Promise<Blob> {
   return response.blob();
 }
 
-type Signed = { account: { id?: number; email: string; balance_fen: number }; token: string };
+type Signed = { account: Profile; token: string };
 
 async function signIn(
   path: '/register' | '/login',
@@ -249,11 +246,7 @@ async function signIn(
 async function adopt(signed: Signed, remember: boolean) {
   setToken(signed.token);
   const current = sessionId;
-  view = {
-    id: signed.account.id,
-    email: signed.account.email,
-    balanceFen: signed.account.balance_fen,
-  };
+  view = accountView(signed.account);
   problem = '';
   changed();
   if (remember && canRememberKeys()) {
@@ -290,15 +283,18 @@ export async function logout() {
   await forget(session);
 }
 
-/** The balance as the account backend has it now, after a call has been paid, say. */
+let refreshId = 0;
+/** Keep the balance on a transient failure, but do not keep quoting an unconfirmed rate. */
 export async function refreshAccount() {
   if (!token) return;
-  const session = token;
-  const me = await accountCall<Signed['account']>('/me').catch(() => null);
-  if (me && session === token) {
-    view = { id: me.id, email: me.email, balanceFen: me.balance_fen };
-    changed();
-  }
+  const session = sessionId;
+  const request = ++refreshId;
+  const me = await accountCall<Profile>('/me', { cache: 'no-store' }).catch(() => null);
+  if (session !== sessionId || request !== refreshId) return;
+  if (me) view = accountView(me);
+  else if (view?.modelMarkup) view = { ...view, modelMarkup: undefined };
+  else return;
+  changed();
 }
 
 export function setSource(capability: Capability, source: Source) {

@@ -15,6 +15,7 @@ const backend = vi.fn(async (url: string) => {
 it('finishes a sign-in only in the browser that started it, and hands the page its sign-in', async () => {
   const settings = createSettings({
     accountApi: { url: 'http://api.internal', token: 'internal' },
+    markup: 1.25,
   });
   const server = http.createServer(createApp(settings, { fetch: backend }));
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -40,7 +41,7 @@ it('finishes a sign-in only in the browser that started it, and hands the page i
     expect(back.headers.get('location')).toBe('/?signin=oidc');
     const finished = await go('/finish', cookieOf(back), 'POST');
     expect(await finished.json()).toEqual({
-      account: { id: 1, email: 'a@corp.test' },
+      account: { id: 1, email: 'a@corp.test', model_markup: 1.25 },
       token: 'tok',
     });
   } finally {

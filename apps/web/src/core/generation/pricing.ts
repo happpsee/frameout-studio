@@ -1,8 +1,8 @@
-import { imagePrice, PROVIDERS, videoPrice } from '@frameout/shared';
+import { accountPriceFen, imagePrice, PROVIDERS, videoPrice } from '@frameout/shared';
 
 export { imagePrice, videoPrice };
 import type { AIConfig, Card, ProjectState } from '../../types';
-import { sourced } from '../../shell/settings/account';
+import { accountSnapshot, sourced, usesAccount } from '../../shell/settings/account';
 
 // The label says how many references were sent, the world's cast pictures included; reference
 // lines can be removed later, so they only count when the label says nothing.
@@ -34,19 +34,26 @@ export function configuredQuote(
   fromText: boolean,
 ) {
   const preset = PROVIDERS[config.provider];
-  return kind === 'image'
-    ? imagePrice({
-        provider: config.provider,
-        model: config.imageModel,
-        size: config.imageSize,
-        references,
-      })
-    : videoPrice({
-        provider: config.provider,
-        model: requestedVideoModel(config, fromText),
-        resolution: config.resolution,
-        seconds: Number(config.duration || preset?.videoDurations[0] || 5),
-      });
+  const listed =
+    kind === 'image'
+      ? imagePrice({
+          provider: config.provider,
+          model: config.imageModel,
+          size: config.imageSize,
+          references,
+        })
+      : videoPrice({
+          provider: config.provider,
+          model: requestedVideoModel(config, fromText),
+          resolution: config.resolution,
+          seconds: Number(config.duration || preset?.videoDurations[0] || 5),
+        });
+  if (listed === null || !usesAccount(kind)) return listed;
+  const markup = accountSnapshot().view?.modelMarkup;
+  if (markup === undefined) return null;
+  // Each paid submission is rounded before a batch or comparison adds its prices.
+  const fen = accountPriceFen(listed, markup);
+  return fen === null ? null : fen / 100;
 }
 
 /**
