@@ -1,6 +1,7 @@
 // Compose renders secrets into its JSON, including on some error paths. Never echo its output.
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
+import { readMarkup } from '../apps/server/src/markup.ts';
 import { checkIntegrations } from './cloud-integrations.mts';
 
 type Service = {
@@ -63,6 +64,7 @@ export function checkPlan(plan: { services: Record<string, Service> }) {
     )
       throw new Error('请检查持久卷 ' + name);
   }
+  readMarkup(app.environment.FRAMEOUT_MARKUP);
   checkIntegrations(app.environment, api.environment);
 }
 

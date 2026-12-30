@@ -42,6 +42,7 @@ check(
   'server',
   ['test'],
   [
+    'compose.yaml',
     'apps/api/src/frameout_api/main.py',
     'apps/api/src/frameout_api/wallet.py',
     'apps/api/scripts/top_up.py',

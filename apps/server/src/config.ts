@@ -10,6 +10,7 @@ import {
   type Catalog,
   type OfficialProvider,
 } from '@frameout/shared';
+import { readMarkup } from './markup.ts';
 import { catalogFromEnv } from './manifests.ts';
 
 export interface Settings {
@@ -109,7 +110,7 @@ export function settingsFromEnv(
     ),
     ...(env.FRAMEOUT_CLOUD_URL && { cloudUrl: cloudOrigin(env.FRAMEOUT_CLOUD_URL) }),
     sweepHolds: true,
-    ...(Number(env.FRAMEOUT_MARKUP) >= 1 && { markup: Number(env.FRAMEOUT_MARKUP) }),
+    markup: readMarkup(env.FRAMEOUT_MARKUP),
     // FRAMEOUT_ARK_BASE_URL and so on, and every *.json in FRAMEOUT_MANIFESTS_DIR.
     catalog: catalogFromEnv(env, desktop),
     ...(env.FRAMEOUT_MANIFESTS_DIR && {
