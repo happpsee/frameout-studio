@@ -195,7 +195,9 @@ it.each(['microphone', 'synthesis'])(
     expect(mic ? getUserMedia : synthesize).toHaveBeenCalledOnce();
     expect(write).toHaveBeenCalledTimes(2);
     expect(write.mock.calls[1][1]).toEqual(write.mock.calls[0][1]);
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith(url);
+    // The success message is committed before React runs the preview effect's cleanup.
+    expect(audio.isConnected).toBe(false);
+    await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith(url));
     const saved = reopen(project());
     expect(saved.cards).toHaveLength(3);
     expect(saved.cards.at(-1)?.mediaId).toBe(write.mock.calls[1][0]);
