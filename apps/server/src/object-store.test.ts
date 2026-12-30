@@ -1,7 +1,13 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+  DeleteObjectCommand,
+  HeadObjectCommand,
+  NoSuchKey,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import { mockClient } from 'aws-sdk-client-mock';
 import { expect, it } from 'vitest';
 import { createObjectStore } from './object-store.ts';
@@ -31,4 +37,27 @@ it('puts results under the prefix and links only to objects that are there', asy
   expect(link).toMatch(
     /^https:\/\/minio\.corp\/films\/frameout\/renders\/r1\.mp4\?.*X-Amz-Expires=600/,
   );
+});
+
+it('accepts an explicitly missing key on deletion but reports a missing bucket or ambiguous 404', async () => {
+  const client = new S3Client({ region: 'us-east-1' });
+  const s3 = mockClient(client);
+  try {
+    const store = createObjectStore(client, 'films', 'frameout/');
+    const key = 'renders/r1.mp4';
+    s3.on(DeleteObjectCommand)
+      .rejectsOnce(new NoSuchKey({ $metadata: { httpStatusCode: 404 }, message: 'missing key' }))
+      .rejectsOnce({ name: 'NoSuchBucket', $metadata: { httpStatusCode: 404 } })
+      .rejectsOnce({ name: 'NotFound', $metadata: { httpStatusCode: 404 } });
+    await expect(store.remove(key)).resolves.toBeUndefined();
+    expect(s3.commandCalls(DeleteObjectCommand)[0].args[0].input).toEqual({
+      Bucket: 'films',
+      Key: 'frameout/' + key,
+    });
+    await expect(store.remove(key)).rejects.toMatchObject({ name: 'NoSuchBucket' });
+    await expect(store.remove(key)).rejects.toMatchObject({ name: 'NotFound' });
+  } finally {
+    s3.restore();
+    client.destroy();
+  }
 });
