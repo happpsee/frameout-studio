@@ -6,7 +6,7 @@ import { uid } from '../project/project';
 import { exportFileName } from './export-preferences';
 import { filmPlan } from './film-plan';
 import { filmLength } from './sound-clips';
-import { toSrt, fromSrt } from './srt';
+import { decodeSrt, toSrt, fromSrt } from './srt';
 import { placedSubtitles } from './subtitles';
 
 type Props = { project: ProjectState; update: UpdateProject };
@@ -14,15 +14,32 @@ type Props = { project: ProjectState; update: UpdateProject };
 export default function SubtitleExchange({ project, update }: Props) {
   const file = useRef<HTMLInputElement>(null);
   const [status, setStatus] = useState('');
+  const [reading, setReading] = useState(false);
   async function ingest(selected: File) {
+    if (reading) return;
+    setReading(true);
+    setStatus('');
     try {
-      const cues = fromSrt(await selected.text()).map(c => ({ ...c, id: uid() }));
+      const data = await selected.arrayBuffer();
+      if (!file.current) return;
+      const cues = fromSrt(decodeSrt(data)).map(c => ({ ...c, id: uid() }));
       update(d => {
-        (d.subtitles ??= []).push(...cues);
+        const track = (d.subtitles ??= []);
+        for (const cue of cues) track.push(cue);
       });
-      setStatus('已追加 ' + cues.length + ' 条字幕，可在时间线上调整。');
+      setStatus(
+        msg(
+          `已追加 ${cues.length} 条字幕，可在时间线上调整。`,
+          `Added ${cues.length} ${cues.length === 1 ? 'cue' : 'cues'}. Adjust timing on the timeline.`,
+        ),
+      );
     } catch (e) {
-      setStatus(e instanceof Error ? e.message : '字幕导入失败');
+      if (file.current)
+        setStatus(
+          e instanceof Error ? e.message : msg('字幕导入失败', 'Could not import subtitles.'),
+        );
+    } finally {
+      if (file.current) setReading(false);
     }
   }
   const { shots, subtitles, skipped } = filmPlan({ ...project, music: undefined, sounds: [] });
@@ -55,14 +72,15 @@ export default function SubtitleExchange({ project, update }: Props) {
         ref={file}
         type="file"
         accept=".srt"
-        aria-label="选择 SRT 字幕"
+        aria-label={msg('选择 SRT 字幕', 'Choose SRT file')}
+        disabled={reading}
         onChange={e => {
           const selected = e.target.files?.[0];
           e.target.value = '';
           if (selected) void ingest(selected);
         }}
       />
-      <button type="button" onClick={() => file.current?.click()}>
+      <button type="button" disabled={reading} onClick={() => file.current?.click()}>
         {msg('导入 SRT', 'Import SRT')}
       </button>
       <button type="button" disabled={!project.subtitles?.length} onClick={() => save(false)}>
