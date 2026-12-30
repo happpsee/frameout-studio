@@ -50,6 +50,13 @@ flowchart TB
 - **跳过镜头后声音错位**。先看[播放计划](apps/web/src/core/film/film-plan.ts)中的 `skipped`，再查每段声音和字幕的 `follow.shotId`。预览和本机导出都按可播放的镜头重新定位。跟随缺失镜头的内容会一起跳过，独立轨道的绝对时间不变。找回素材后，原剪辑仍在。
 - **取消导出后仍在等视频**。从[导出操作](apps/web/src/core/film/useFilmExport.ts)跟踪 `AbortSignal` 到[编码与后备解码](apps/web/src/core/film/export-video.ts)。浏览器用视频元素取帧时，取消会中止事件等待，并释放临时地址。
 
+### 录音、台词识别与服务端成片
+
+- **同一段录音用了两次**。在[识别确认框](apps/web/src/core/film/SpeechReview.tsx)对照成片时间和源素材时间。两段声音可以落在同一位置，却取自原文件的不同区间。[区间计算](apps/web/src/core/film/recognize-lines.ts)排除静音和被替换的原声，再按成片与源素材时长裁切。[音频读取与字幕定位](apps/web/src/core/film/speech-media.ts)把返回时间换算回镜头或音轨。
+- **停止后如何核对费用**。每个选区单独发往[语音代理](apps/server/src/transcribe.ts)，使用[个人语音 Key](apps/web/src/core/voice/voices.ts)。每段识别完成且素材仍匹配时，立即写入字幕。停止时代理会断开上游连接，已经受理的请求仍可能计费，应先到供应商查用量。失败不会自动重发。需要离线转写时，从桌面[声音与剪辑交付](apps/web/src/core/film/FilmDeliveryDialog.tsx)选择本机 Whisper。
+- **有旁白的项目无法渲染**。从[录音器](apps/web/src/core/film/Narration.tsx)到[项目渲染](apps/server/src/render/project.ts)核对保存的媒体类型。浏览器可能写入 `audio/webm;codecs=opus`。服务端验证完整类型后按基础类型暂存，原文件不变。
+- **连续短镜头少了尾镜**。[浏览器](apps/web/src/core/film/export-geometry.ts)和[服务端 FFmpeg](apps/server/src/render/ffmpeg.ts)共用[累计帧边界](packages/shared/src/cut-frames.ts)。例如 40 个 0.55 秒的镜头按 30 fps 导出，第 21 镜在 11 秒处开始，总计 660 帧。每镜至少一帧，极低帧率下总时长可能增加。
+
 ## 同一个项目可能保存在哪里
 
 - **本机浏览器**使用浏览器存储保存项目，素材进入 IndexedDB。清除站点数据前先[备份工程](apps/web/src/core/project/project-backup.ts)。
@@ -80,6 +87,8 @@ flowchart TB
 | --- | --- | --- |
 | 进不了项目大厅 | [列表读取与重试](apps/web/src/core/project/IndexGuard.tsx) → [索引校验](packages/shared/src/project-index.ts) | 空文件、损坏或高版本列表会阻止写入。可下载列表原件，修复后重试。原件只含目录信息，画布和素材须另外备份。 |
 | 列表正常，单个项目打不开 | [路由预读](apps/web/src/shell/useProjectRoute.ts) → [检查画布和版本记录](apps/web/src/core/project/read-project.ts) → [返回或重试](apps/web/src/shell/ProjectLoadFailure.tsx) | 在编辑器开始自动保存前停止加载，避免空画布覆盖原文件。 |
+| 桌面改名后列表保存失败 | [写入队列](apps/web/src/core/project/desktop-storage.ts) → [重试提示](apps/web/src/core/project/IndexFailure.tsx) → [关闭前检查](apps/web/src/App.tsx) | 先完成当前画布的保存，再检查列表和其他项目。只改变最近访问记录时，按最后一次成功写入的列表判断，避免误报。 |
+| 整部导入在中途失败 | [分集预览](apps/web/src/core/world/BookPlan.tsx) → [逐集保存](apps/web/src/core/world/episode-save.ts) → [本机写入](apps/web/src/core/project/projects.ts)或[服务器创建](apps/web/src/core/project/server-create.ts) | 本集正文和列表都写入后才继续。保留弹窗可重试剩余剧集，关闭前可复制未确认的原文。遇到列表冲突请先核对项目大厅。 |
 | 自托管项目保存时断网 | [画布和历史写入](apps/web/src/core/project/server-storage.ts) → [回读测试](apps/web/src/core/project/server-confirm.test.ts) | 已带版本的写入遇到响应丢失、5xx 或缺少版本号时，客户端回读一次。只有文件完整、版本更新且字节一致才认定成功。收到 409 时停止这对文件的后续写入。 |
 | 另一窗口已保存 | [浏览器保存](apps/web/src/core/project/useWorkspace.ts) · [自托管文件版本](apps/server/src/project-revisions.ts) | 同一项目发生冲突时先保留本页草稿。[列表合并](apps/web/src/core/project/merge-index.ts)处理互不冲突的目录变更。 |
 | 世界观打不开或剧集列表不对 | [世界观恢复](apps/web/src/core/world/WorldRecovery.tsx) · [当前世界观的剧集](apps/web/src/core/world/WorldsPage.tsx) → [逐项读取项目](apps/web/src/core/world/world-projects.ts) | 世界观损坏时可下载原文件。剧集全部读取失败时，修复后再次选择当前世界观。部分项目不可读时，集数和演员表只取自可读项目。 |
@@ -105,6 +114,12 @@ flowchart LR
 先用 [引擎路由](apps/server/src/engine/routes.ts) 和 [任务执行器](apps/server/src/engine/engine.ts) 区分本地排队、供应商执行中和结果待接收。再看 [页面如何接收快照和增量事件](apps/web/src/core/generation/useEngineTasks.ts)。
 
 例如，关掉窗口后再打开，宫格任务已经完成，但分镜仍为空。先看任务 ID、项目 ID 和母图卡片 ID 能否对应，再看原分镜有没有被修改。已改动的分镜会保留，母图可以手动切分。遇到提交结果不确定的情况，[队列核对逻辑](apps/web/src/core/generation/grid-queue.ts) 只读取本机任务。重新发起生成前请先核对供应商记录。
+
+## 排查团队重复创建或名额不足
+
+[新建表单](apps/web/src/core/team/TeamsPage.tsx)提交期间会阻止重复操作。响应丢失后只刷新列表。保留同一表单，手动以原名称重试时会复用 `request_id`。[团队接口](apps/api/src/frameout_api/team_routes.py)在[创建事务](apps/api/src/frameout_api/team_creation.py)内按账号查找同号记录，匹配到原请求就返回已建团队。只有新请求才检查限额。同一编号改名会收到 `TEAM_REQUEST_CHANGED`。
+
+[创建配额](deploy/README.md#限制每个账号可创建的团队数)按创建者统计，受邀加入不计。收到 `TEAM_CREATION_LIMIT` 时核对 `FRAMEOUT_TEAM_CREATION_LIMIT`，留空不限，0 暂停新建。邀请成员时检查的是[每个团队的人数](deploy/README.md#限制每个团队的人数)。旧客户端省略请求编号仍受配额约束，重试前须核对列表。
 
 ## 追踪一次团队邀请
 
@@ -220,6 +235,22 @@ pnpm --filter @frameout/server exec vitest run src/engine-config.test.ts src/smt
 ```sh
 pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/canvas/useCanvas.test.tsx src/core/film/FilmTimeline.test.tsx src/core/storyboard/shot-directions.test.tsx
 pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/canvas/TrimDialog.test.tsx src/shell/settings/SignIn.test.tsx
+```
+
+排查分集保存、退出警告、语音识别和导出时，可用本机数据重现。语音代理测试用回环服务器模拟供应商。实际出片的测试需要 FFmpeg 和 ffprobe。
+
+```sh
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/project/desktop-index.test.tsx src/core/world/BookPlan.test.tsx
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/film/SpeechReview.test.tsx src/core/film/postproduction.test.ts
+pnpm --filter @frameout/server exec vitest run --maxWorkers=2 src/transcribe.test.ts src/render/project.test.ts src/render/cut-frames.test.ts
+```
+
+核对创建团队时的重试和配额，可分别检查表单、配置和数据库事务。
+
+```sh
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/team/TeamCreation.test.tsx
+pnpm --filter @frameout/server exec vitest run --maxWorkers=2 src/team-creation-limit.test.ts
+(cd apps/api && uv run pytest -q tests/test_team_creation.py tests/test_team_creation_limit.py)
 ```
 
 提交前按[贡献指南](CONTRIBUTING.md)运行 `pnpm check`。
