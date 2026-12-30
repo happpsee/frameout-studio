@@ -60,6 +60,23 @@ function checkInvites(api: Env) {
     throw new Error('FRAMEOUT_SMTP_TLS 需为 starttls 或 ssl，local 仅供免认证的本机回环测试');
 }
 
+const hostLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
+
+function storageEndpoint(value: string) {
+  if (!httpsUrl(value)) return false;
+  // The API's S3 client checks the original host, before URL decoding or conversion to ASCII.
+  const authority = value.slice('https://'.length).split('/', 1)[0];
+  if (authority.startsWith('[')) return true; // URL.canParse already checked the IPv6 literal.
+  const host = authority.split(':', 1)[0];
+  return (
+    host.length <= 255 &&
+    host
+      .replace(/\.$/, '')
+      .split('.')
+      .every(label => hostLabel.test(label))
+  );
+}
+
 function checkStorage(app: Env, api: Env) {
   for (const field of [
     'BUCKET',
@@ -77,18 +94,27 @@ function checkStorage(app: Env, api: Env) {
   const endpoint = app.FRAMEOUT_S3_ENDPOINT;
   const id = app.FRAMEOUT_S3_ACCESS_KEY_ID;
   const secret = app.FRAMEOUT_S3_SECRET_ACCESS_KEY;
-  if (!app.FRAMEOUT_S3_BUCKET?.trim()) {
+  const bucket = app.FRAMEOUT_S3_BUCKET;
+  if (!bucket) {
     if (id || secret || endpoint || app.FRAMEOUT_S3_REGION)
       throw new Error('启用对象存储需填写 FRAMEOUT_S3_BUCKET');
     return;
   }
-  if (!app.FRAMEOUT_S3_REGION?.trim()) throw new Error('启用对象存储需填写 FRAMEOUT_S3_REGION');
+  if (/\s/.test(bucket)) throw new Error('FRAMEOUT_S3_BUCKET 不能含空白字符');
+  const region = app.FRAMEOUT_S3_REGION;
+  if (!region) throw new Error('启用对象存储需填写 FRAMEOUT_S3_REGION');
+  if (!hostLabel.test(region) || /^\d+$/.test(region))
+    throw new Error(
+      'FRAMEOUT_S3_REGION 需为 1 至 63 个英文字母、数字或连字符，不能全为数字，首尾不能是连字符',
+    );
   if (Boolean(id) !== Boolean(secret))
     throw new Error(
       '请同时填写 FRAMEOUT_S3_ACCESS_KEY_ID 和 FRAMEOUT_S3_SECRET_ACCESS_KEY，或全部留空使用实例角色',
     );
-  if (endpoint && !httpsUrl(endpoint))
-    throw new Error('FRAMEOUT_S3_ENDPOINT 需为 HTTPS 地址，不含用户信息、查询参数及片段');
+  if (endpoint && !storageEndpoint(endpoint))
+    throw new Error(
+      'FRAMEOUT_S3_ENDPOINT 需为主机名或 IP 有效的 HTTPS 地址，不含用户信息、查询参数及片段',
+    );
   if (!['0', '1'].includes(app.FRAMEOUT_S3_PATH_STYLE || '1'))
     throw new Error('FRAMEOUT_S3_PATH_STYLE 只能填 0 或 1');
 }

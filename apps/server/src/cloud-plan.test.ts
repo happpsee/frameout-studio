@@ -159,6 +159,64 @@ it('allows all optional services off, instance roles, static keys and authentica
   ).not.toThrow();
 });
 
+it('allows custom S3 regions and HTTPS hosts without requiring a public domain', () => {
+  for (const [region, endpoint] of [
+    ['us-east-1', ''],
+    ['local', 'https://object-store:9000/tenant'],
+    ['eu-test-1', 'https://objects.example.test./assets'],
+    ['auto', 'https://192.0.2.1:9443'],
+    ['x'.repeat(63), 'https://[2001:db8::1]:9443/assets'],
+  ]) {
+    const env = { ...storage, FRAMEOUT_S3_REGION: region, FRAMEOUT_S3_ENDPOINT: endpoint };
+    expect(configure(env, env)).not.toThrow();
+  }
+});
+
+it('treats only an empty S3 bucket as disabled', () => {
+  const off = { FRAMEOUT_S3_BUCKET: '', FRAMEOUT_S3_REGION: '' };
+  expect(configure(off, off)).not.toThrow();
+  const blank = { ...off, FRAMEOUT_S3_BUCKET: '   ' };
+  expect(configure(blank, blank)).toThrow('FRAMEOUT_S3_BUCKET');
+  const spaced = { ...storage, FRAMEOUT_S3_BUCKET: 'private film' };
+  expect(configure(spaced, spaced)).toThrow('FRAMEOUT_S3_BUCKET');
+  expect(configure(spaced, spaced)).not.toThrow('private film');
+});
+
+it('rejects S3 regions refused at account service startup without echoing them', () => {
+  for (const region of [
+    'cn_hongkong',
+    '1234',
+    ' local ',
+    '-eu',
+    'eu-',
+    'eu.west',
+    'x'.repeat(64),
+  ]) {
+    const env = { ...storage, FRAMEOUT_S3_REGION: region };
+    const check = configure(env, env);
+    expect(check).toThrow('FRAMEOUT_S3_REGION');
+    expect(check).not.toThrow(region);
+  }
+});
+
+it('checks the raw S3 endpoint host before URL normalization without echoing its value', () => {
+  for (const host of [
+    'object_store:9000',
+    'bad..example.test',
+    '-bad.test',
+    'bad-.test',
+    '%73tore.example.test',
+    'x'.repeat(64) + '.test',
+    ('x'.repeat(63) + '.').repeat(4) + 'test',
+  ]) {
+    const env = { ...storage, FRAMEOUT_S3_ENDPOINT: `https://${host}/private-value` };
+    const check = configure(env, env);
+    expect(check).toThrow('FRAMEOUT_S3_ENDPOINT');
+    expect(check).not.toThrow(host);
+    expect(check).not.toThrow('private-value');
+  }
+});
+
 it('identifies broken integrations without echoing any submitted values', () => {
   for (const [api, app, name] of [
     [{ FRAMEOUT_OIDC_ONLY: '1' }, {}, 'OIDC'],
