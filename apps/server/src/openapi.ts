@@ -1,4 +1,5 @@
-import { renderRequests } from './render/openapi.ts';
+import { readApiFileLimit } from './engine-config.ts';
+import { renderRequests, uploadPath } from './render/openapi.ts';
 
 // The engine API's description, served at /api/v1/openapi.json for other systems to generate
 // clients from. Keep it in step with public-api.ts.
@@ -14,7 +15,7 @@ const CALLBACK = {
 };
 const taskId = { name: 'id', in: 'path', required: true, schema: { type: 'string' } };
 
-export const OPENAPI = {
+const base = {
   openapi: '3.1.0',
   info: {
     title: 'FRAMEOUT engine API',
@@ -99,26 +100,6 @@ export const OPENAPI = {
             content: { 'image/*': {}, 'video/mp4': {} },
           },
           409: error,
-        },
-      },
-    },
-    '/files': {
-      post: {
-        summary: '上传素材（图片、视频、音频），供渲染使用',
-        requestBody: { required: true, content: { 'image/*': {}, 'video/*': {}, 'audio/*': {} } },
-        responses: {
-          201: {
-            description: '已保存',
-            ...json({
-              type: 'object',
-              properties: {
-                id: { type: 'string' },
-                mime: { type: 'string' },
-                size: { type: 'number' },
-              },
-            }),
-          },
-          400: error,
         },
       },
     },
@@ -386,3 +367,9 @@ export const OPENAPI = {
     },
   },
 };
+
+export function engineOpenApi(limitMb: number) {
+  return { ...base, paths: { ...base.paths, '/files': uploadPath(limitMb) } };
+}
+
+export const OPENAPI = engineOpenApi(readApiFileLimit());

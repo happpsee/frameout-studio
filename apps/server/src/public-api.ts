@@ -13,12 +13,12 @@ import type { ImageFile } from './engine/execute-image.ts';
 import { resultPath } from './engine/execute-image.ts';
 import { readImageRequest, readVideoRequest } from './engine/routes.ts';
 import { EngineError, isFinished, type TaskView } from './engine/task.ts';
-import { OPENAPI } from './openapi.ts';
+import { engineOpenApi } from './openapi.ts';
 import { PERSONAL_TOKEN_PREFIX, whoIs } from './people.ts';
 import { loadProjectOps, projectRoutes } from './projects-api.ts';
 import { sendResult, type ObjectStore } from './object-store.ts';
 import { Renders } from './render/renders.ts';
-import { renderRoutes, shownRender } from './render/routes.ts';
+import { fileUpload, renderRoutes, shownRender } from './render/routes.ts';
 import { failure, RelayError, send, type FetchImpl } from './relay.ts';
 import { taskResults } from './task-results.ts';
 
@@ -108,6 +108,7 @@ export function publicApiRoutes(
   engineReady: Promise<void>,
   directory: string,
   settings: Settings,
+  jsonLimit: number,
   store: ObjectStore | null = null,
   fetchImpl: FetchImpl = fetch,
 ) {
@@ -150,7 +151,8 @@ export function publicApiRoutes(
   const ready = engineReady.then(() => renders.start());
   ready.catch(() => {});
 
-  router.get('/openapi.json', (_req, res) => void res.json(OPENAPI));
+  const spec = engineOpenApi(settings.apiFileLimitMb);
+  router.get('/openapi.json', (_req, res) => void res.json(spec));
   // People's own tokens, checked by the account backend; their projects are in server storage.
   const people = settings.accountApi ? whoIs(settings, fetchImpl) : null;
   const root = people ? settings.storageDirectory : undefined;
@@ -167,6 +169,9 @@ export function publicApiRoutes(
     res.locals.caller = name;
     ready.then(() => next(), next);
   });
+  // Check credentials before reading a body. Even a mislabeled file uses the upload limit.
+  fileUpload(router, renders, settings.apiFileLimitMb);
+  router.use(express.json({ limit: jsonLimit }));
 
   /** The caller's own task, or 404 as if it did not exist. */
   const own = (res: Response, id: string) => {

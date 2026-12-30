@@ -1,3 +1,35 @@
+import { error, json } from '../openapi-responses.ts';
+
+export function uploadPath(limitMb: number) {
+  return {
+    post: {
+      summary: '上传素材（图片、视频、音频），供渲染使用',
+      requestBody: {
+        required: true,
+        description: `直接上传一个文件的原始内容，单文件上限 ${limitMb} MiB（1 MiB = 1,048,576 字节）。`,
+        'x-max-bytes': limitMb * 1024 * 1024,
+        content: { 'image/*': {}, 'video/*': {}, 'audio/*': {} },
+      },
+      responses: {
+        201: {
+          description: '已保存',
+          ...json({
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              mime: { type: 'string' },
+              size: { type: 'number' },
+            },
+          }),
+        },
+        400: error,
+        401: error,
+        413: { ...error, description: 'BODY_TOO_LARGE，上传文件超过本站单文件上限，未保存。' },
+      },
+    },
+  };
+}
+
 export function renderRequests(ref: (name: string) => unknown, callback: object) {
   const output = {
     width: { type: 'number', default: 1280 },

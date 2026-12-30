@@ -1,5 +1,14 @@
 export type ApiLimits = Record<string, { concurrent?: number; daily?: number }>;
 
+/** MiB, matching the original Express raw parser's '500mb' default. */
+export function readApiFileLimit(value = ''): number {
+  const size = value.trim();
+  if (!size) return 500;
+  if (!/^\d+$/.test(size) || Number(size) < 1 || Number(size) > 500)
+    throw new Error('FRAMEOUT_API_FILE_LIMIT_MB 必须是 1 到 500 的整数或留空');
+  return Number(size);
+}
+
 /** `name:token,name:token`. A token shorter than 24 characters is too easy to guess and is refused. */
 export function readApiTokens(value = ''): Record<string, string> {
   const tokens: Record<string, string> = {};

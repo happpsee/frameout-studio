@@ -40,15 +40,24 @@ export const shownRender = ({
 const shown = shownRender;
 const caller = (res: Response) => res.locals.caller as string;
 
-/** Adds the routes to the API's router, after its sign-in check. */
-export function renderRoutes(
-  router: Router,
-  renders: Renders,
-  callbackOf: (value: unknown) => string | undefined,
-) {
+/** Mounted after auth and before the JSON parser. Limit the declared and decoded sizes. */
+export function fileUpload(router: Router, renders: Renders, limitMb: number) {
+  const limit = limitMb * 1024 * 1024;
+  const parse = express.raw({ type: () => true, limit });
+  const tooLarge = failure(
+    413,
+    'BODY_TOO_LARGE',
+    `单个上传文件不能超过 ${limitMb} MiB，请缩小文件后重试`,
+  );
   router.post(
     '/files',
-    express.raw({ type: () => true, limit: '500mb' }),
+    (req, res, next) => {
+      if (Number(req.headers['content-length']) > limit) return send(res, tooLarge);
+      parse(req, res, error => {
+        if (error?.type === 'entity.too.large') return send(res, tooLarge);
+        next(error);
+      });
+    },
     handle(async (req, res) => {
       const mime = String(req.headers['content-type'] ?? '')
         .split(';')[0]
@@ -58,6 +67,13 @@ export function renderRoutes(
       reply(res, 201, await renders.saveFile(caller(res), mime, req.body));
     }),
   );
+}
+
+export function renderRoutes(
+  router: Router,
+  renders: Renders,
+  callbackOf: (value: unknown) => string | undefined,
+) {
   router.delete(
     '/files/:id',
     handle(async (req, res) => {
