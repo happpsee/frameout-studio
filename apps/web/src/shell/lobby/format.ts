@@ -64,8 +64,9 @@ export function projectStatus(project: ProjectSummary): string {
   return msg('空白', 'Empty');
 }
 
-/** Whole days a deleted project can still be restored; at least 1 until it is purged. */
+/** A failed purge can leave an expired project in the trash until cleanup is retried. */
 export function daysLeft(deletedAt: number, now: number): number {
+  if (now - deletedAt > TRASH_DAYS * DAY) return 0;
   const left = Math.ceil((deletedAt + TRASH_DAYS * DAY - now) / DAY);
   return Math.min(TRASH_DAYS, Math.max(1, left));
 }

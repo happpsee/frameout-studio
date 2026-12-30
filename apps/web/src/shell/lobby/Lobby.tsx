@@ -24,7 +24,7 @@ import ProjectsToolbar, { type Filter } from './ProjectsToolbar';
 import NewProjectDialog from './NewProjectDialog';
 import type { Team } from '../../core/team/teams';
 import { ALL, OwnerSwitch, ownerOf, useOwners, type Owner } from './ProjectOwners';
-import { matchingProjects, projectStage } from './format';
+import { daysLeft, matchingProjects, projectStage } from './format';
 import '../../styles/lobby.css';
 
 interface LobbyProps {
@@ -41,16 +41,25 @@ type Pending =
 function useProjectLists() {
   const [projects, setProjects] = useState<ProjectSummary[]>(listProjects);
   const [deleted, setDeleted] = useState<ProjectSummary[]>(listDeletedProjects);
+  const [failed, setFailed] = useState(false);
   const refresh = useCallback(() => {
     setProjects(listProjects());
     setDeleted(listDeletedProjects());
   }, []);
-  useEffect(() => {
-    purgeDeletedProjects();
-    refresh();
-    return subscribeProjects(refresh);
+  const cleanup = useCallback(() => {
+    try {
+      purgeDeletedProjects();
+      refresh();
+      setFailed(false);
+    } catch {
+      setFailed(true);
+    }
   }, [refresh]);
-  return { projects, deleted, refresh };
+  useEffect(() => {
+    cleanup();
+    return subscribeProjects(refresh);
+  }, [cleanup, refresh]);
+  return { projects, deleted, refresh, retryCleanup: failed ? cleanup : undefined };
 }
 
 /** The current time, refreshed every minute so "x 分钟前" stays true. */
@@ -64,7 +73,7 @@ function useNow(): number {
 }
 
 export default function Lobby({ onOpenProject, onShowIntro, onOpenReview }: LobbyProps) {
-  const { projects, deleted, refresh } = useProjectLists();
+  const { projects, deleted, refresh, retryCleanup } = useProjectLists();
   const now = useNow();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
@@ -110,6 +119,19 @@ export default function Lobby({ onOpenProject, onShowIntro, onOpenReview }: Lobb
         onSection={setSection}
       />
       <IndexFailure />
+      {retryCleanup && deleted.some(p => !daysLeft(p.deletedAt ?? now, now)) && (
+        <div className="fo-save-conflict" role="alert">
+          <span>
+            {msg(
+              '无法清理到期项目。请检查浏览器的存储权限和剩余空间后重试。',
+              'Could not remove expired projects. Check browser storage permissions and free space, then try again.',
+            )}
+          </span>
+          <button type="button" onClick={retryCleanup}>
+            {msg('重试清理', 'Retry cleanup')}
+          </button>
+        </div>
+      )}
       {exampleFailed && inProjects && !projects.length && (
         <div className="fo-save-conflict" role="alert">
           {creationFailure()}

@@ -82,6 +82,10 @@ let cache:
 export function projectDataKeys(id: string): { project: string; checkpoints: string } {
   if (findStored(id)?.storage === 'legacy')
     return { project: PROJECT_STORAGE_KEY, checkpoints: CHECKPOINTS_STORAGE_KEY };
+  return projectKeys(id);
+}
+
+function projectKeys(id: string) {
   return { project: `frameout-project-${id}`, checkpoints: `frameout-checkpoints-${id}` };
 }
 
@@ -125,9 +129,14 @@ function readIndex() {
 const findStored = (id: string) => readIndex().index.projects.find(entry => entry.id === id);
 
 function storeIndex(raw: string, after?: Promise<unknown>) {
+  // A browser write must succeed before a lobby action can close or remove files.
+  void writeStoredValue(PROJECTS_INDEX_KEY, raw, after)?.catch(() => {});
+  memoryIndex = null;
+}
+
+function storeWithFallback(raw: string, after?: Promise<unknown>) {
   try {
-    void writeStoredValue(PROJECTS_INDEX_KEY, raw, after)?.catch(() => {});
-    memoryIndex = null;
+    storeIndex(raw, after);
   } catch (error) {
     if (error instanceof InvalidProjectIndexError || projectIndexProblem()) throw error;
     memoryIndex = raw;
@@ -135,10 +144,10 @@ function storeIndex(raw: string, after?: Promise<unknown>) {
 }
 
 /** Applies a change to a fresh copy of the stored index; `change` returns false to skip writing. */
-function changeIndex(change: (index: ProjectIndex) => boolean | void) {
+function changeIndex(change: (index: ProjectIndex) => boolean | void, save = storeIndex) {
   const index: ProjectIndex = JSON.parse(JSON.stringify(readIndex().index));
   if (change(index) === false) return;
-  storeIndex(JSON.stringify(index));
+  save(JSON.stringify(index));
   notifyProjectsChanged();
 }
 
@@ -156,10 +165,7 @@ function migrateLegacyWorkspace(): string {
   const legacy = readStoredValue(PROJECT_STORAGE_KEY);
   const entry = legacy ? legacyEntry(legacy) : null;
   if (entry) {
-    const keys = {
-      project: `frameout-project-${entry.id}`,
-      checkpoints: `frameout-checkpoints-${entry.id}`,
-    };
+    const keys = projectKeys(entry.id);
     const checkpoints = readStoredValue(CHECKPOINTS_STORAGE_KEY);
     try {
       const writes = [writeStoredValue(keys.project, legacy!)];
@@ -175,7 +181,7 @@ function migrateLegacyWorkspace(): string {
     index.lastOpenedId = entry.id;
   }
   const raw = JSON.stringify(index);
-  storeIndex(raw, after);
+  storeWithFallback(raw, after);
   return raw;
 }
 
@@ -346,7 +352,7 @@ export function setProjectPayer(id: string, userId: number | undefined) {
     if (!entry?.team) return false;
     if (userId) entry.teamWalletUser = userId;
     else delete entry.teamWalletUser;
-  });
+  }, storeWithFallback);
 }
 
 export function deleteProject(id: string): void {
@@ -368,17 +374,18 @@ export function restoreDeletedProject(id: string): void {
 
 /** Permanently drops projects deleted more than 30 days ago. Media files are shared and stay. */
 export function purgeDeletedProjects(now = Date.now()): void {
-  const expired = readIndex().index.projects.filter(
+  const { index } = readIndex();
+  const expired = index.projects.filter(
     entry => entry.deletedAt !== undefined && now - entry.deletedAt > DELETED_PROJECT_RETENTION_MS,
   );
   if (!expired.length) return;
   const keys = expired.flatMap(entry =>
-    entry.storage === 'legacy' ? [] : Object.values(projectDataKeys(entry.id)),
+    entry.storage === 'legacy' ? [] : Object.values(projectKeys(entry.id)),
   );
   const ids = new Set(expired.map(entry => entry.id));
-  changeIndex(index => {
-    index.projects = index.projects.filter(entry => !ids.has(entry.id));
-  });
+  const projects = index.projects.filter(entry => !ids.has(entry.id));
+  storeIndex(JSON.stringify({ ...index, projects }));
+  notifyProjectsChanged();
   removeAfterIndexSave(keys);
 }
 
@@ -416,7 +423,7 @@ export function markProjectOpened(id: string): void {
   changeIndex(index => {
     if (index.lastOpenedId === id || !index.projects.some(entry => entry.id === id)) return false;
     index.lastOpenedId = id;
-  });
+  }, storeWithFallback);
 }
 
 /**
@@ -442,7 +449,7 @@ export function recordProjectSave(
       }
       if (contentChanged) entry.updatedAt = Math.max(Date.now(), entry.updatedAt + 1);
       return changed;
-    });
+    }, storeWithFallback);
   } catch {
     /* The list entry is a summary; the project itself was saved. */
   }

@@ -583,6 +583,9 @@
   gap: 4px;
   min-width: 0;
 }
+.fo-lobby .fo-lobby-trash-list button {
+  flex: none;
+}
 .fo-lobby .fo-lobby-trash-list strong {
   overflow: hidden;
   font-size: var(--fo-t-sm);
