@@ -14,23 +14,16 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import ForeignKey, String, delete, func, select, update
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 
-from . import team_assignments
+from . import team_assignments, team_creation
 from .invite_mail import EMAIL, MAX_INVITE_DAYS, InviteMail
 from .limits import optional_limit
 from .store import Base, StoreError, User
 from .team_assignments import add_member, clear_assignments
 
-# Preserve the public model import used by the team wallet and library.
+# Preserve the public model imports used by the team wallet and library.
+Team = team_creation.Team
 Member = team_assignments.Member
 MAX_MEMBERS = 50
-
-
-class Team(Base):
-    __tablename__ = "teams"
-    id: Mapped[str] = mapped_column(String(16), primary_key=True)
-    name: Mapped[str] = mapped_column(String(40))
-    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
-    created_at: Mapped[datetime] = mapped_column(default=lambda: datetime.now(UTC))
 
 
 class Allowance(Base):
@@ -184,13 +177,9 @@ class Teams:
             )
             return [(team, member) for team, member in rows]
 
-    def create(self, user_id: int, name: str) -> str:
+    def create(self, user_id: int, name: str, request_id: str | None = None) -> str:
         with self.session.begin() as db:
-            team = Team(id=secrets.token_hex(8), name=name.strip()[:40], created_by=user_id)
-            db.add(team)
-            db.flush()
-            db.add(Member(team_id=team.id, user_id=user_id, role="owner", can_publish=True))
-            return team.id
+            return team_creation.create_team(db, user_id, name, request_id)
 
     def view(self, team_id: str, user_id: int) -> TeamView:
         with self.session() as db:
