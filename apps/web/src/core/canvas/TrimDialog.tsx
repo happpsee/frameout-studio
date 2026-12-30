@@ -1,20 +1,14 @@
+import { useEffect, useRef, useState } from 'react';
 import { msg } from '../../i18n';
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { Card } from '../../types';
 import { closeOnBackdropClick } from '../../ui/dialog';
 import Icon from '../../ui/Icon';
-import { useFilmstrip, useStillSpans } from '../film/timeline-media';
-import { Frames } from '../film/TimelineLanes';
-import { moveTrim, normalizeTrim, type TrimRange } from './trim-range';
+import { MIN_TRIM, type TrimRange } from './trim-range';
+import { useTrimPreview } from './useTrimPreview';
+import TrimSelection from './TrimSelection';
 import './TrimDialog.css';
 
-const STRIP = 620;
-const tenth = (seconds: number) => (Math.round(seconds * 10) / 10).toFixed(1);
-
-/**
- * Cuts a piece out of a video card into a new card: drag the two ends of the range over the
- * video's frames, or the middle to move it; play it to check, then cut. The video stays as it is.
- */
+/** The source stays untouched until a new clip has been made and placed on the canvas. */
 export default function TrimDialog({
   card,
   onClose,
@@ -25,60 +19,46 @@ export default function TrimDialog({
   onCut: (range: TrimRange) => Promise<unknown>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const video = useRef<HTMLVideoElement>(null);
-  const duration = card.duration ?? 0;
+  const [duration, setDuration] = useState(card.duration || 0);
   const [range, setRange] = useState<TrimRange>({ start: 0, end: duration });
   const [busy, setBusy] = useState(false);
-  const strip = useFilmstrip(card);
-  const stills = useStillSpans(card) ?? [];
-  const scale = STRIP / Math.max(duration, 0.1);
+  const preview = useTrimPreview(range);
+  const { problem, setProblem } = preview;
+  const disabled = busy || duration < MIN_TRIM;
   useEffect(() => {
     if (dialog.current && !dialog.current.open) dialog.current.showModal();
   }, []);
-  const show = (seconds: number) => {
-    if (video.current) video.current.currentTime = seconds;
-  };
-  const grab = (event: PointerEvent, part: 'start' | 'end' | 'move') => {
-    event.preventDefault();
-    const x = event.clientX;
-    const from = range;
-    video.current?.pause();
-    const onMove = (next: globalThis.PointerEvent) => {
-      const delta = (next.clientX - x) / scale;
-      const moved =
-        part === 'move'
-          ? moveTrim(from, delta, duration)
-          : normalizeTrim({ ...from, [part]: from[part] + delta }, duration);
-      setRange(moved);
-      show(part === 'end' ? moved.end : moved.start);
-    };
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  };
-  const play = () => {
-    const element = video.current;
-    if (!element) return;
-    element.currentTime = range.start;
-    void element.play();
-    const stop = () => {
-      if (element.currentTime >= range.end) element.pause();
-      else requestAnimationFrame(stop);
-    };
-    requestAnimationFrame(stop);
-  };
+  function change(next: TrimRange, edge: keyof TrimRange) {
+    preview.stop();
+    setProblem('');
+    setRange(next);
+    if (preview.video.current) preview.video.current.currentTime = next[edge];
+  }
   const cut = async () => {
+    if (disabled) return;
+    preview.stop();
     setBusy(true);
+    setProblem('');
     try {
       await onCut(range);
       onClose();
+    } catch {
+      setProblem(
+        msg(
+          '没能剪出片段，选区已保留。请检查素材后重试。',
+          'Could not create the clip. Your selection is saved here. Check the video and try again.',
+        ),
+      );
     } finally {
       setBusy(false);
     }
   };
+  const playing = preview.state === 'playing';
+  const playLabel = playing
+    ? msg('暂停', 'Pause')
+    : preview.state === 'paused'
+      ? msg('继续播放', 'Resume')
+      : msg('播放这一段', 'Play selection');
   return (
     <dialog
       ref={dialog}
@@ -88,7 +68,10 @@ export default function TrimDialog({
       onClick={busy ? undefined : closeOnBackdropClick(onClose)}
     >
       <div className="fo-trim-head">
-        <h2 id="fo-trim-heading">剪一段：{card.name}</h2>
+        <h2 id="fo-trim-heading" title={card.name}>
+          {msg('剪一段 · ', 'Trim · ')}
+          {card.name}
+        </h2>
         <button
           type="button"
           className="fo-icon-button"
@@ -99,56 +82,66 @@ export default function TrimDialog({
           <Icon name="x" />
         </button>
       </div>
-      <video ref={video} className="fo-trim-video" src={card.src} playsInline preload="auto" />
-      <div className="fo-trim-strip" style={{ width: STRIP }}>
-        {strip && <Frames strip={strip} from={0} duration={duration} scale={scale} />}
-        {stills.map(span => (
-          <span
-            key={span.from}
-            className="fo-shot-still"
-            title="画面几乎不动"
-            style={{ left: span.from * scale, width: (span.to - span.from) * scale }}
-          />
-        ))}
-        <span className="fo-trim-shade" style={{ left: 0, width: range.start * scale }} />
-        <span className="fo-trim-shade" style={{ left: range.end * scale, right: 0 }} />
-        <span
-          className="fo-trim-range"
-          style={{ left: range.start * scale, width: (range.end - range.start) * scale }}
-          onPointerDown={event => grab(event, 'move')}
-        >
-          <span
-            className="fo-trim-grip is-start"
-            aria-label="起点"
-            onPointerDown={event => {
-              event.stopPropagation();
-              grab(event, 'start');
-            }}
-          />
-          <span
-            className="fo-trim-grip is-end"
-            aria-label="终点"
-            onPointerDown={event => {
-              event.stopPropagation();
-              grab(event, 'end');
-            }}
-          />
-        </span>
-      </div>
+      <video
+        ref={preview.video}
+        className="fo-trim-video"
+        src={card.src}
+        playsInline
+        preload="auto"
+        onError={preview.failed}
+        onPause={preview.pause}
+        onEnded={() => preview.stop()}
+        onTimeUpdate={event => {
+          if (playing && event.currentTarget.currentTime >= range.end) preview.stop();
+        }}
+        onLoadedMetadata={event => {
+          const seconds = event.currentTarget.duration;
+          if (!duration && Number.isFinite(seconds) && seconds > 0) {
+            setDuration(seconds);
+            setRange({ start: 0, end: seconds });
+          }
+        }}
+      />
+      <TrimSelection
+        card={card}
+        duration={duration}
+        range={range}
+        disabled={disabled}
+        onChange={change}
+        onGrab={() => preview.stop()}
+      />
       <div className="fo-trim-foot">
         <span>
-          从 {tenth(range.start)} 秒到 {tenth(range.end)} 秒 · 共 {tenth(range.end - range.start)}{' '}
-          {msg('秒', 's')}
+          {duration >= MIN_TRIM ? (
+            <>
+              {range.start.toFixed(1)} – {range.end.toFixed(1)} {msg('秒', 's')} · {msg('共 ', '')}
+              {(range.end - range.start).toFixed(1)} {msg('秒', 's')}
+            </>
+          ) : duration > 0 ? (
+            msg('视频短于 0.1 秒', 'Video under 0.1 s')
+          ) : (
+            msg('正在读取视频…', 'Loading video…')
+          )}
         </span>
-        <button type="button" onClick={play}>
-          <Icon name="play" />
-          播放这一段
+        <button type="button" disabled={disabled} onClick={() => void preview.toggle()}>
+          <Icon name={playing ? 'pause' : 'play'} />
+          {playLabel}
         </button>
-        <button type="button" className="is-primary" disabled={busy} onClick={() => void cut()}>
-          {busy ? '正在剪…' : '剪出新片段'}
+        <button type="button" className="is-primary" disabled={disabled} onClick={() => void cut()}>
+          {busy ? msg('正在剪…', 'Trimming…') : msg('剪出新片段', 'Create clip')}
         </button>
       </div>
-      <p className="fo-trim-note">剪出来的是一张新卡片，放在原视频右边并连着它；原视频不变。</p>
+      {problem && (
+        <p className="fo-trim-note" role="alert">
+          {problem}
+        </p>
+      )}
+      <p className="fo-trim-note">
+        {msg(
+          '拖动两端或用方向键微调。新片段放在原视频右边，原视频不变。',
+          'Drag the handles or use the arrow keys. The new clip appears beside the original.',
+        )}
+      </p>
     </dialog>
   );
 }

@@ -1108,9 +1108,8 @@ function StudioContent({
               project: projectRef.current,
               importFiles,
               update,
-            }).then(
-              () => toast('已剪出新片段，放在原视频右边'),
-              error => toast(error instanceof Error ? error.message : '没剪出来'),
+            }).then(() =>
+              toast(msg('已剪出新片段，放在原视频右边', 'Clip added beside the original video.')),
             )
           }
         />
