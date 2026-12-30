@@ -38,10 +38,18 @@ async function fixture() {
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const base = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/api/storage';
-  const request = (route: string, method = 'GET', body?: string, who = 'ann') =>
-    fetch(base + route, { method, body, headers: { authorization: 'Bearer ' + who } });
+  const request = (route: string, method = 'GET', body?: string, who = 'ann', revision?: string) =>
+    fetch(base + route, {
+      method,
+      body,
+      headers: {
+        authorization: 'Bearer ' + who,
+        ...(revision && { [STORAGE_REVISION]: revision }),
+      },
+    });
   const read = (key: string) => request('/' + key);
-  const write = (key: string, body: string) => request('/' + key, 'PUT', body);
+  const write = (key: string, body: string, revision?: string) =>
+    request('/' + key, 'PUT', body, 'ann', revision);
   const copy = (key: string, bytes: string, who?: string) =>
     request('/' + key + '/create', 'POST', bytes, who);
   const pair = (canvas: string, versions = '') =>
@@ -141,4 +149,43 @@ it('can finish an interrupted copy with matching history and never replaces a fa
   await fs.mkdir(file(media));
   expect((await copy(media, 'replacement')).status).toBe(503);
   expect((await fs.stat(file(media))).isDirectory()).toBe(true);
+});
+
+it.each([
+  'create',
+  'same canvas',
+  'same history',
+  'new canvas',
+  'new history',
+  'no row',
+  'recent',
+  'legacy',
+  'restored',
+])('blocks delayed purge after %s even before an importer publishes its list', async scenario => {
+  const { write, read, request, pair } = await fixture();
+  const list = (...projects: object[]) => write(index, JSON.stringify({ version: 1, projects }));
+  await write(project, 'abc');
+  await write(history, 'def');
+  if (scenario !== 'no row')
+    await list({
+      id: 'p1',
+      deletedAt: scenario === 'recent' ? Date.now() : 1,
+      ...(scenario === 'legacy' ? { storage: 'legacy' } : {}),
+    });
+  let removed = await list();
+  if (scenario === 'restored') {
+    await list({ id: 'p1' });
+    removed = await list();
+  }
+  if (scenario === 'create') expect((await pair('abc', 'def')).status).toBe(204);
+  if (scenario === 'same canvas') expect((await write(project, 'abc', 'missing')).status).toBe(204);
+  if (scenario === 'new canvas') expect((await write(project, 'ABC')).status).toBe(204);
+  if (scenario === 'same history')
+    expect((await write(history, 'def', 'missing')).status).toBe(204);
+  if (scenario === 'new history') expect((await write(history, 'DEF')).status).toBe(204);
+  const revision = removed.headers.get(STORAGE_REVISION)!;
+  const result = await request('/' + project + '/purge', 'POST', undefined, 'ann', revision);
+  expect(result.status).toBe(409);
+  expect(await (await read(project)).text()).toBe(scenario === 'new canvas' ? 'ABC' : 'abc');
+  expect(await (await read(history)).text()).toBe(scenario === 'new history' ? 'DEF' : 'def');
 });

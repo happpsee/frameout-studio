@@ -8,6 +8,8 @@ export type ProjectIndex = Fields & {
   projects: ProjectIndexEntry[];
 };
 
+/** Both the lobby and the server must consider a trash entry expired before deleting its files. */
+export const DELETED_PROJECT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const object = (value: unknown): value is Fields =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 export const PROJECT_INDEX_NUMBERS = [

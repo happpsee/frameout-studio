@@ -18,6 +18,7 @@ export function serverIndex(
   initial: Snapshot,
   read: () => Promise<Snapshot>,
   put: (body: ArrayBuffer, expected: string) => Promise<Response>,
+  confirmed?: (revision: string) => void,
 ) {
   let seen = initial.text;
   let latest = initial;
@@ -60,6 +61,7 @@ export function serverIndex(
         latest = check;
       }
       seen = nextSeen;
+      confirmed?.(latest.revision);
       return;
     }
     throw conflict();

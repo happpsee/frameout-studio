@@ -18,6 +18,8 @@ type Storage = Omit<DesktopBridge['storage'], 'read'> & {
   read(key: string, signal?: AbortSignal): Promise<ArrayBuffer | null>;
   // Server migration only. A project and its optional history are compared together.
   create?(key: string, data: ArrayBuffer, checkpoints?: ArrayBuffer | null): Promise<void>;
+  // Only a server can check its committed list and remove the unlisted project in one turn.
+  purgeProject?(key: string): Promise<boolean>;
   // Commit a revision only if this response actually won the race to populate the cache.
   readonly versionedIndex?: boolean;
   readForCache?(
