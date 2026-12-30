@@ -12,6 +12,7 @@ import {
   WORLDS_KEY,
   ProjectConflict,
 } from './desktop-storage';
+import { serverCreate } from './server-create';
 import { serverIndex } from './server-index';
 const STORAGE_PATH = '/api/storage';
 const SESSION_KEY = 'frameout-account-session';
@@ -26,7 +27,7 @@ export const usesServerStorage = () => available && Boolean(serverSession());
 /** Whether this server would keep a signed-in person's work. */
 export const serverKeepsWork = () => available;
 
-function storageFor(token: string) {
+function storageFor(token: string, canCreate: boolean) {
   const headers = { authorization: `Bearer ${token}` };
   // Keep revisions inside this login only. A stale draft must never adopt the remote revision
   // just because its write was refused: only reading the files or saving successfully advances it.
@@ -36,9 +37,14 @@ function storageFor(token: string) {
   const signedOut = () => {
     if (connected === token) rememberServerSession(null);
   };
-  async function send(key: string, data: ArrayBuffer, request: Record<string, string>) {
-    const answer = await fetch(`${STORAGE_PATH}/${encodeURIComponent(key)}`, {
-      method: 'PUT',
+  async function send(
+    key: string,
+    data: ArrayBuffer,
+    request: Record<string, string>,
+    suffix = '',
+  ) {
+    const answer = await fetch(`${STORAGE_PATH}/${encodeURIComponent(key)}${suffix}`, {
+      method: suffix ? 'POST' : 'PUT',
       headers: { ...headers, 'content-type': 'application/octet-stream', ...request },
       body: data,
     });
@@ -93,6 +99,7 @@ function storageFor(token: string) {
     };
     return {
       bytes,
+      revision,
       snapshot,
       accept() {
         if (revision && (key === WORLDS_KEY || relatedProjectFile(key)))
@@ -108,6 +115,7 @@ function storageFor(token: string) {
   }
   return {
     readForCache,
+    create: serverCreate(canCreate, readForCache, send),
     get versionedIndex() {
       return Boolean(saveIndex);
     },
@@ -140,7 +148,8 @@ export async function connectServerStorage(): Promise<void> {
     throw new Error('Could not determine project storage');
   available = answer?.ok === true && reply?.enabled === true;
   connected = available ? saved : '';
-  setServerStorage(connected ? storageFor(connected) : undefined);
+  const canCreate = answer?.headers.get('x-frameout-create') === '1';
+  setServerStorage(connected ? storageFor(connected, canCreate) : undefined);
   if (connected) window.addEventListener('beforeunload', protectUnsavedWork);
   else window.removeEventListener('beforeunload', protectUnsavedWork);
 }

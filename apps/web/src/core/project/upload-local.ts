@@ -11,6 +11,7 @@ import {
   CHECKPOINTS_STORAGE_KEY,
   PROJECT_STORAGE_KEY,
   PROJECTS_INDEX_KEY,
+  ProjectConflict,
   UnconfirmedIndexSave,
   readStoredValue,
   writeStoredValue,
@@ -133,11 +134,19 @@ export async function uploadBrowserProjects(progress?: (done: number, total: num
     const media = await readMedia(state, entry, uploaded, title);
     try {
       for (const [id, blob] of media) {
-        await storage.write(id, await encodeMedia(blob));
+        const data = await encodeMedia(blob);
+        if (storage.create) await storage.create(id, data);
+        else await storage.write(id, data);
         uploaded.set(id, blob.type);
       }
-      await storage.write(`frameout-project-${entry.id}`, bytes(project));
-      if (checkpoints) await storage.write(`frameout-checkpoints-${entry.id}`, bytes(checkpoints));
+      const key = `frameout-project-${entry.id}`;
+      if (storage.create) {
+        await storage.create(key, bytes(project), checkpoints ? bytes(checkpoints) : null);
+      } else {
+        await storage.write(key, bytes(project));
+        if (checkpoints)
+          await storage.write(`frameout-checkpoints-${entry.id}`, bytes(checkpoints));
+      }
       // After each project, so stopping halfway keeps the ones already copied.
       if (!storage.versionedIndex) {
         // Older hosts cannot reconcile writes. Preserve the fresh list loaded for this upload.
@@ -151,6 +160,11 @@ export async function uploadBrowserProjects(progress?: (done: number, total: num
       if (!index.projects.some(project => project.id === entry.id)) index.projects.push(entry);
       await writeStoredValue(PROJECTS_INDEX_KEY, JSON.stringify(index));
     } catch (cause) {
+      if (cause instanceof ProjectConflict)
+        throw new ProjectConflict(
+          msg(`「${title}」${cause.message}`, `“${title}” ${cause.message}`),
+          { cause },
+        );
       if (cause instanceof UnconfirmedIndexSave)
         throw new UnconfirmedIndexSave(
           msg(`「${title}」${cause.message}`, `“${title}” ${cause.message}`),
