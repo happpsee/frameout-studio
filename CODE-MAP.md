@@ -54,6 +54,7 @@ flowchart TB
 
 - **同一段录音用了两次**。在[识别确认框](apps/web/src/core/film/SpeechReview.tsx)对照成片时间和源素材时间。两段声音可以落在同一位置，却取自原文件的不同区间。[区间计算](apps/web/src/core/film/recognize-lines.ts)排除静音和被替换的原声，再按成片与源素材时长裁切。[音频读取与字幕定位](apps/web/src/core/film/speech-media.ts)把返回时间换算回镜头或音轨。
 - **停止后如何核对费用**。每个选区单独发往[语音代理](apps/server/src/transcribe.ts)，使用[个人语音 Key](apps/web/src/core/voice/voices.ts)。每段识别完成且素材仍匹配时，立即写入字幕。停止时代理会断开上游连接，已经受理的请求仍可能计费，应先到供应商查用量。失败不会自动重发。需要离线转写时，从桌面[声音与剪辑交付](apps/web/src/core/film/FilmDeliveryDialog.tsx)选择本机 Whisper。
+- **使用新版旁白时提示保存失败**。[旁白面板](apps/web/src/core/film/Narration.tsx)通过[专用导入回调](apps/web/src/core/canvas/useFileImport.ts)等待[媒体写入](apps/web/src/core/project/media-store.ts)成功后才替换音轨。请保持面板打开，检查存储后再次点击「使用此版旁白」。重试沿用同一份试听，原音轨保持到写入成功。关闭面板或刷新会丢失尚未保存的试听。
 - **有旁白的项目无法渲染**。从[录音器](apps/web/src/core/film/Narration.tsx)到[项目渲染](apps/server/src/render/project.ts)核对保存的媒体类型。浏览器可能写入 `audio/webm;codecs=opus`。服务端验证完整类型后按基础类型暂存，原文件不变。
 - **连续短镜头少了尾镜**。[浏览器](apps/web/src/core/film/export-geometry.ts)和[服务端 FFmpeg](apps/server/src/render/ffmpeg.ts)共用[累计帧边界](packages/shared/src/cut-frames.ts)。例如 40 个 0.55 秒的镜头按 30 fps 导出，第 21 镜在 11 秒处开始，总计 660 帧。每镜至少一帧，极低帧率下总时长可能增加。
 
@@ -106,6 +107,8 @@ flowchart TB
 | --- | --- | --- |
 | 进不了项目大厅 | [列表读取与重试](apps/web/src/core/project/IndexGuard.tsx) → [索引校验](packages/shared/src/project-index.ts) | 空文件、损坏或高版本列表会阻止写入。可下载列表原件，修复后重试。原件只含目录信息，画布和素材须另外备份。 |
 | 浏览器新建项目失败 | [新建入口](apps/web/src/core/project/new-project.ts) → [正文与列表写入](apps/web/src/core/project/projects.ts) → [示例与项目绑定](apps/web/src/shell/misc/examples.ts) | 先检查权限和空间。列表拒写时只清理本次新建且未被改动的正文。示例只会写入成功创建的目标项目。 |
+| 直接打开项目链接时等待很久 | [路由判断](apps/web/src/shell/useProjectRoute.ts) → [编辑器下载](apps/web/src/shell/pages.tsx)和[项目读取](apps/web/src/core/project/projects.ts) | 自托管项目可边下载编辑器边读取文件。浏览器本地项目等编辑器就绪再读，避免遗漏下载期间另一页保存的修改。 |
+| 切换项目时按浏览器后退 | [转场取消](apps/web/src/shell/useProjectRoute.ts) → [历史导航测试](apps/web/src/shell/useProjectRoute.test.tsx) | 在转场结束前返回，旧计时器应立即取消。等待一秒，确认地址和画布仍是返回的项目。 |
 | 列表正常，单个项目打不开 | [路由预读](apps/web/src/shell/useProjectRoute.ts) → [检查画布和版本记录](apps/web/src/core/project/read-project.ts) → [返回或重试](apps/web/src/shell/ProjectLoadFailure.tsx) | 在编辑器开始自动保存前停止加载，避免空画布覆盖原文件。 |
 | 桌面改名后列表保存失败 | [写入队列](apps/web/src/core/project/desktop-storage.ts) → [重试提示](apps/web/src/core/project/IndexFailure.tsx) → [关闭前检查](apps/web/src/App.tsx) | 先完成当前画布的保存，再检查列表和其他项目。只改变最近访问记录时，按最后一次成功写入的列表判断，避免误报。 |
 | 整部导入在中途失败 | [分集预览](apps/web/src/core/world/BookPlan.tsx) → [逐集保存](apps/web/src/core/world/episode-save.ts) → [本机写入](apps/web/src/core/project/projects.ts)或[服务器创建](apps/web/src/core/project/server-create.ts) | 本集正文和列表都写入后才继续。保留弹窗可重试剩余剧集，关闭前可复制未确认的原文。遇到列表冲突请先核对项目大厅。 |
@@ -190,6 +193,12 @@ flowchart LR
 | 远程 MCP | 个人令牌所属账号在服务器上的项目和任务 | [请求鉴权](apps/server/src/mcp.ts) → [HTTP 工具](apps/mcp/src/http.ts) → [引擎 API](apps/server/src/public-api.ts) |
 
 [Express 的路由注册](apps/server/src/app.ts) 决定当前运行模式有哪些可用入口。排查部署配置时，对照 [Compose](compose.yaml)、[配置示例](deploy/.env.example) 和 [预检脚本](tools/check-cloud.mts)。[引擎令牌](apps/server/src/engine-config.ts)按调用方归集，同一名字可以轮换多枚令牌，同一枚不能分给多个名字。邮件邀请的主机和端口分开配置。两项都由[集成预检](tools/cloud-integrations.mts)核对，预检还检查 S3 桶名中的空白、区域格式和端点主机名。`pnpm cloud:check` 只检查配置，不启动服务。
+
+### 引擎上传返回 413
+
+先查 `GET /api/v1/openapi.json` 中的 `paths["/files"].post.requestBody["x-max-bytes"]`，再核对[站点设置](deploy/README.md#限制引擎-api-单文件上传大小)。`FRAMEOUT_API_FILE_LIMIT_MB` 仅限制 `POST /api/v1/files`，范围为 1 至 500 MiB，留空为 500 MiB。项目素材、成片分享与本机 Agent 各有自己的限制。
+
+[引擎鉴权](apps/server/src/public-api.ts)通过后，[上传入口](apps/server/src/render/routes.ts)检查声明长度和实际读取的字节数，压缩请求还要核对解压后的大小。恰好达到上限可以保存。收到 `BODY_TOO_LARGE` 时，缩小文件后再传。若 413 来自反向代理，需另外检查代理限制。
 
 ## 用测试跟一遍
 
@@ -305,6 +314,14 @@ pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/film/handoff
 pnpm --filter @frameout/server exec vitest run --maxWorkers=2 src/render/inputs.test.ts src/task-results.test.ts src/engine/isolation.test.ts
 pnpm --filter @frameout/server exec vitest run --maxWorkers=2 src/invite-domains.test.ts src/storage-create.test.ts
 (cd apps/api && uv run pytest -q tests/test_membership.py tests/test_invite_domains.py)
+```
+
+验证项目直达链接、浏览器返回、旁白写入失败与引擎上传限额时，可按下面三条路径分别复现。
+
+```sh
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/App.startup.test.tsx src/shell/useProjectRoute.test.tsx
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/film/narration-save.test.tsx
+pnpm --filter @frameout/server exec vitest run --maxWorkers=2 src/api-file-limit.test.ts
 ```
 
 提交前按[贡献指南](CONTRIBUTING.md)运行 `pnpm check`。
