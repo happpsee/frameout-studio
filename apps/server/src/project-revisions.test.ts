@@ -317,3 +317,45 @@ it('does not mistake world read failures for absent data on a writable disk', as
     await close();
   }
 });
+
+it('purges a project pair only under the confirmed revision of a valid list that omits it', async () => {
+  const { read, write, request, file, close } = await fixture();
+  const index = 'frameout-projects-v1';
+  const project = 'frameout-project-old';
+  const history = 'frameout-checkpoints-old';
+  const clean = (key: string, rev?: string) =>
+    request('/storage/' + key + '/purge', { method: 'POST', headers: rev ? { [tag]: rev } : {} });
+  const list = async (...projects: object[]) =>
+    (await write(index, JSON.stringify({ version: 1, projects }))).headers.get(tag)!;
+  try {
+    await write(project, 'original');
+    await write(history, 'versions');
+    await write('media-shared', 'picture');
+    expect((await clean(project, 'missing')).status).toBe(409);
+    const old = await list();
+    expect((await clean(project)).status).toBe(400);
+    for (const key of ['media-shared', history, 'frameout-studio-v1', index])
+      expect((await clean(key, old)).status).toBe(400);
+    for (const row of [{ id: 'old' }, { id: 'old', deletedAt: 1 }]) {
+      const current = await list(row);
+      expect((await clean(project, current)).status).toBe(409);
+    }
+    const current = await list({ id: 'other' });
+    expect((await clean(project, old)).status).toBe(409);
+    await fs.writeFile(file(index), '{broken');
+    const bad = (await read(index)).headers.get(tag)!;
+    expect((await clean(project, bad)).status).toBe(500);
+    expect(await (await read(project)).text()).toBe('original');
+    expect(await (await read(history)).text()).toBe('versions');
+    await fs.writeFile(file(index), JSON.stringify({ version: 1, projects: [{ id: 'other' }] }));
+    expect((await clean(project, current)).status).toBe(409);
+    const valid = (await read(index)).headers.get(tag)!;
+    expect((await clean(project, valid)).status).toBe(204);
+    expect((await clean(project, valid)).status).toBe(409);
+    expect((await read(project)).status).toBe(404);
+    expect((await read(history)).status).toBe(404);
+    expect(await (await read('media-shared')).text()).toBe('picture');
+  } finally {
+    await close();
+  }
+});

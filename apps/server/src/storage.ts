@@ -12,7 +12,13 @@ import {
   STORAGE_REVISION,
   RELATED_REVISION,
 } from '@frameout/shared';
-import { inProjectTurn, revisionOf } from './project-revisions.ts';
+import {
+  cancelProjectPurge,
+  inProjectTurn,
+  purgeExpiredProject,
+  recordTrashRemoval,
+  revisionOf,
+} from './project-revisions.ts';
 import type { Settings } from './config.ts';
 import { whoIs } from './people.ts';
 import { failure, send, type FetchImpl, RelayError } from './relay.ts';
@@ -123,8 +129,11 @@ function validWorldLibrary(data: Buffer) {
 async function checkLibraryWrite(file: string, key: string, bytes: Buffer) {
   // Even a legacy unconditional PUT or a removal must leave unreadable data intact.
   if (key === INDEX) {
-    await readStoredIndex(file);
-    if (bytes.length) decodeIndex(bytes, true);
+    const previous = await readStoredIndex(file);
+    if (bytes.length) {
+      const next = decodeIndex(bytes, true);
+      return () => recordTrashRemoval(file, previous, next);
+    }
     return;
   }
   const current = await readStored(file);
@@ -180,12 +189,14 @@ async function createCopy(
     if (history && (!versions.length || !history.equals(versions))) throw conflict();
     if (current) {
       if (!current.equals(canvas) || (!history && versions.length)) throw conflict();
+      cancelProjectPurge(file);
       return;
     }
     if (listed) throw conflict();
     // Write the canvas last. A retry can finish a matching, interrupted history write.
     if (!history && versions.length) await writeStored(peer, versions);
     await writeStored(file, canvas);
+    cancelProjectPurge(file);
   });
 }
 
@@ -249,6 +260,35 @@ export function storageRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
       send(res, failure(error.status, error.code, error.message));
     }
   });
+  // A delayed cleanup must match the acknowledged list, even when another device has
+  // since restored or uploaded this project. Never accept media or legacy workspace keys.
+  router.post('/:key/purge', async (req, res) => {
+    const key = req.params.key;
+    const id = /^frameout-project-([a-z0-9]{1,40})$/.exec(key)?.[1];
+    const expected = req.get(STORAGE_REVISION);
+    if (!id || !expected)
+      return send(res, failure(400, 'INVALID_REQUEST', '请提供项目和已保存的列表版本'));
+    const user = res.locals.user as number;
+    const index = storedFile(root!, user, INDEX);
+    try {
+      await inProjectTurn(root!, user, async () => {
+        if (
+          expected === 'missing' ||
+          expected !== (await revisionOf(index)) ||
+          (await readStoredIndex(index)).projects.some(row => row.id === id) ||
+          !(await purgeExpiredProject(
+            storedFile(root!, user, key),
+            storedFile(root!, user, `frameout-checkpoints-${id}`),
+          ))
+        )
+          throw new RelayError(409, 'VERSION_CONFLICT', '项目列表已变化，已停止清理');
+      });
+      res.status(204).end();
+    } catch (error) {
+      const problem = error instanceof RelayError ? error : unavailable();
+      send(res, failure(problem.status, problem.code, problem.message));
+    }
+  });
   // An empty body removes the value, as on the desktop.
   router.put('/:key', express.raw({ type: () => true, limit: LIMIT }), async (req, res) => {
     const file = res.locals.file as string;
@@ -259,6 +299,7 @@ export function storageRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
     const versioned = Boolean(peer || library);
     const commit = async () => {
       const expected = req.get(STORAGE_REVISION);
+      let afterSave: (() => void) | undefined;
       if (library) {
         if (expected !== undefined) {
           const current = await revisionOf(file).catch(() => null);
@@ -269,7 +310,7 @@ export function storageRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
             return send(res, failure(409, 'VERSION_CONFLICT', message));
           }
         }
-        await checkLibraryWrite(file, req.params.key, bytes);
+        afterSave = await checkLibraryWrite(file, req.params.key, bytes);
       }
       if (peer) {
         const other = req.get(RELATED_REVISION);
@@ -288,6 +329,7 @@ export function storageRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
           bytes.length &&
           (await readStored(file))?.equals(bytes)
         ) {
+          cancelProjectPurge(file, storedFile(root!, user, peer));
           res.set(STORAGE_REVISION, current).status(204).end();
           return;
         }
@@ -302,6 +344,8 @@ export function storageRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
       }
       if (bytes.length) await writeStored(file, bytes);
       else await fs.rm(file, { force: true });
+      if (peer && bytes.length) cancelProjectPurge(file, storedFile(root!, user, peer));
+      afterSave?.();
       if (versioned) res.set(STORAGE_REVISION, await revisionOf(file));
       res.status(204).end();
     };

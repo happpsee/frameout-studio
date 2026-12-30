@@ -1,3 +1,4 @@
+import { DELETED_PROJECT_RETENTION_MS } from '@frameout/shared';
 import { storageBridge } from '../../platform';
 import type { ProjectWorld } from '../world/cast';
 import { cleanTeam, type Team } from '../team/teams';
@@ -27,7 +28,7 @@ import {
 import { randomId } from './random-id';
 import { summarizeProject } from './project-summary';
 
-export { summarizeProject };
+export { DELETED_PROJECT_RETENTION_MS, summarizeProject };
 
 export interface ProjectSummary {
   /** Stable, lowercase letters and digits; used inside storage keys. */
@@ -60,8 +61,6 @@ interface ProjectIndex {
   projects: StoredProject[];
 }
 
-/** Deleted projects are kept this long before purgeDeletedProjects drops them. */
-export const DELETED_PROJECT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const SUMMARY_FIELDS = [
   'title',
   'cardCount',

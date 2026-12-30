@@ -82,6 +82,7 @@ export { ManifestError, parseVideoManifest } from './manifest/custom.ts';
 export { WAN_ASYNC_HEADER, WAN_SUBMIT_PATH } from './wan-video.ts';
 export { relatedProjectFile, STORAGE_REVISION, RELATED_REVISION } from './project-files.ts';
 export {
+  DELETED_PROJECT_RETENTION_MS,
   InvalidProjectIndexError,
   parseProjectIndex,
   validateProjectIndexEntry,

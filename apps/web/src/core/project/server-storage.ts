@@ -131,6 +131,7 @@ function storageFor(token: string, canCreate: boolean) {
             snapshot(),
             async () => (await readForCache(key)).snapshot(),
             (data, expected) => send(key, data, { [STORAGE_REVISION]: expected }),
+            revision => revisions.set(key, revision),
           );
       },
     };
@@ -138,6 +139,26 @@ function storageFor(token: string, canCreate: boolean) {
   return {
     readForCache,
     create: serverCreate(canCreate, readForCache, send),
+    async purgeProject(key: string) {
+      const revision = revisions.get(PROJECTS_INDEX_KEY);
+      const peer = relatedProjectFile(key);
+      if (!peer || !revision || revision === 'missing') return false;
+      const previous = [key, peer].map(file => [file, revisions.get(file)] as const);
+      // An older server cannot verify this operation. Never fall back to an empty PUT.
+      const answer = await fetch(`${STORAGE_PATH}/${encodeURIComponent(key)}/purge`, {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(15000),
+        headers: { ...headers, [STORAGE_REVISION]: revision },
+      });
+      if (answer.status === 401) signedOut();
+      if ([404, 405, 409].includes(answer.status)) return false;
+      if (answer.status !== 204) throw new Error('storage ' + answer.status);
+      // A new import can finish while the response travels back.
+      for (const [file, before] of previous)
+        if (revisions.get(file) === before) revisions.delete(file);
+      return true;
+    },
     get versionedIndex() {
       return Boolean(saveIndex);
     },

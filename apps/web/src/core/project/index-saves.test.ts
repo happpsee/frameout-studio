@@ -24,9 +24,15 @@ async function connect(start = json(item)) {
   let version = 1;
   const changes: string[] = [];
   const remove: string[] = [];
+  const purges: { url: string; revision: string | null }[] = [];
+  let cleanupStatus = 204;
   let fail = false;
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/storage') return Response.json({ enabled: true });
+    if (url.endsWith('/purge') && init?.method === 'POST') {
+      purges.push({ url, revision: new Headers(init.headers).get('x-frameout-revision') });
+      return new Response(null, { status: cleanupStatus });
+    }
     const key = url.split('/').at(-1)!;
     if (key !== PROJECTS_INDEX_KEY) {
       if (init?.method === 'PUT') remove.push(key);
@@ -53,6 +59,10 @@ async function connect(start = json(item)) {
   return {
     changes,
     remove,
+    purges,
+    cleanupStatus: (status: number) => {
+      cleanupStatus = status;
+    },
     read: () => JSON.parse(raw).projects as object[],
     change: (next: string) => {
       version++;
@@ -96,6 +106,7 @@ it('does not purge the files of a project that has just been restored elsewhere'
   await flushDesktopStorage().catch(() => {});
   expect(s.remove).toEqual([]);
   expect(s.read()).toEqual([item]);
+  expect(s.purges).toEqual([]);
 });
 it('does not remove files after an index failure and keeps the close guard until a successful retry', async () => {
   const s = await connect(json({ ...item, deletedAt: 123 }));
@@ -104,9 +115,59 @@ it('does not remove files after an index failure and keeps the close guard until
   await flushDesktopStorage().catch(() => {});
   expect(s.remove).toEqual([]);
   expect(guarded()).toBe(true);
+  expect(s.purges).toEqual([]);
   s.offline(false);
   await save();
+  await flushDesktopStorage();
   expect(guarded()).toBe(false);
+  expect(s.purges).toEqual([{ url: '/api/storage/frameout-project-p/purge', revision: '2' }]);
+  expect(s.remove).toEqual([]);
+});
+
+it('retries a failed cleanup only on a confirmed list save, not as an unsaved edit', async () => {
+  const s = await connect(json({ ...item, deletedAt: 123 }));
+  s.cleanupStatus(503);
+  purgeDeletedProjects();
+  await flushDesktopStorage();
+  await flushDesktopStorage();
+  expect(guarded()).toBe(false);
+  expect(s.purges.map(p => p.revision)).toEqual(['2']);
+  s.cleanupStatus(204);
+  await save(remote);
+  await flushDesktopStorage();
+  await save(remote);
+  await flushDesktopStorage();
+  expect(s.purges.map(p => p.revision)).toEqual(['2', '3']);
+  expect(s.remove).toEqual([]);
+});
+
+it.each([404, 405, 409])(
+  'never falls back to an empty PUT after a purge response of %i',
+  async status => {
+    const s = await connect(json({ ...item, deletedAt: 123 }));
+    s.cleanupStatus(status);
+    purgeDeletedProjects();
+    await flushDesktopStorage();
+    await save(remote);
+    await flushDesktopStorage();
+    expect(s.remove).toEqual([]);
+    expect(s.purges).toHaveLength(1);
+    expect(guarded()).toBe(false);
+  },
+);
+
+it('drops an outstanding cleanup if its project reappears before retry', async () => {
+  const s = await connect(json({ ...item, deletedAt: 123 }));
+  s.offline(true);
+  purgeDeletedProjects();
+  await flushDesktopStorage().catch(() => {});
+  s.offline(false);
+  await save(item);
+  await flushDesktopStorage();
+  await save();
+  await flushDesktopStorage();
+  expect(s.remove).toEqual([]);
+  expect(s.purges).toEqual([]);
 });
 
 it('does not treat an old row with implicit defaults as a competing edit on the second write', async () => {

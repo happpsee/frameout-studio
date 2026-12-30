@@ -43,6 +43,9 @@ let worldSaveBlocked = false;
 let loadedStorage: ReturnType<typeof storageBridge>;
 let savedDesktopIndex: string | null = null;
 const pendingWrites = new Map<string, Promise<void>>();
+// Failed housekeeping is retried on a later list save in this storage session only.
+let removals = new Set<string>();
+let cleanup = Promise.resolve();
 export class ProjectConflict extends Error {}
 export class UnconfirmedIndexSave extends Error {}
 const failedProjectWrites = new Map<string, 'conflict' | 'failed'>();
@@ -94,6 +97,8 @@ export async function loadDesktopStorage(): Promise<void> {
   const storage = storageBridge();
   // A late write from a previous device must not delay this device's list or show its retry action.
   if (loadedStorage && loadedStorage !== storage) pendingWrites.clear();
+  removals = new Set();
+  cleanup = Promise.resolve();
   loadedStorage = storage;
   const problem = indexFailure();
   savedDesktopIndex = null;
@@ -175,7 +180,15 @@ export function writeStoredValue(
   let changedVisit = false;
   if (key === PROJECTS_INDEX_KEY) {
     const previous = parseProjectIndex(readStoredValue(key));
-    changedVisit = previous.lastOpenedId !== parseProjectIndex(value).lastOpenedId;
+    const next = parseProjectIndex(value);
+    changedVisit = previous.lastOpenedId !== next.lastOpenedId;
+    if (removals.size)
+      for (const row of next.projects) removals.delete('frameout-project-' + row.id);
+  } else if (value && removals.size) {
+    // Reuse of a project ID cancels its old cleanup even before the new list is published.
+    removals.delete(key);
+    const peer = relatedProjectFile(key);
+    if (peer) removals.delete(peer);
   }
   const storage = storageBridge();
   if (!storage) {
@@ -218,6 +231,7 @@ export function writeStoredValue(
     if ((!index && !relatedProjectFile(key)) || storageBridge() !== storage) return;
     if (failure) failedProjectWrites.set(key, failure);
     else failedProjectWrites.delete(key);
+    if (index && !failure && removals.size) cleanRemovedProjects(storage);
     if (index) indexListeners.forEach(notify => notify());
   };
   void write.then(
@@ -302,13 +316,52 @@ export async function flushDesktopStorage(): Promise<void> {
 /** Writes not yet stored (desktop disk or server). */
 export const hasPendingWrites = () => pendingWrites.size > 0;
 
-// A different device may already have restored a trash entry. Never remove its canvas or
-// versions when the server refused the index update, or if that update could not be confirmed.
+// Browser writes finish synchronously. On desktop and the server only the latest
+// confirmed list write can release a batch, including after a manual retry.
 export function removeAfterIndexSave(keys: readonly string[]) {
-  const purge = () => {
-    for (const key of keys) void removeStoredValue(key)?.catch(() => {});
+  if (!storageBridge()) {
+    for (const key of keys) removeStoredValue(key);
+    return;
+  }
+  // A synchronous lobby subscriber can have put the row back before this call.
+  if (!pendingWrites.has(PROJECTS_INDEX_KEY)) return;
+  const { projects } = parseProjectIndex(readStoredValue(PROJECTS_INDEX_KEY));
+  const present = new Set(projects.map(row => 'frameout-project-' + row.id));
+  for (const key of keys)
+    if (!present.has(key) && key.startsWith('frameout-project-') && relatedProjectFile(key))
+      removals.add(key);
+}
+
+function cleanRemovedProjects(storage: NonNullable<ReturnType<typeof storageBridge>>) {
+  const batch = removals;
+  const keys = [...batch];
+  const current = () => batch === removals && storage === storageBridge();
+  const run = async () => {
+    for (const key of keys) {
+      if (!current() || pendingWrites.has(PROJECTS_INDEX_KEY) || indexFailure()) return;
+      const peer = relatedProjectFile(key)!;
+      if (!batch.has(key) || [key, peer].some(k => lastStoredWrite(k) !== 'saved')) continue;
+      try {
+        if (storage.purgeProject) {
+          if (!(await storage.purgeProject(key))) {
+            batch.delete(key);
+            continue;
+          }
+        } else if (isDesktop()) {
+          await storage.write(key, new ArrayBuffer(0));
+          if (!current() || !batch.has(key)) continue;
+          await storage.write(peer, new ArrayBuffer(0));
+        } else continue;
+        if (!current() || !batch.delete(key)) continue;
+        for (const file of [key, peer]) {
+          desktopValues.delete(file);
+          loadedKeys.delete(file);
+        }
+      } catch {
+        // This is no longer a listed project. Keep the cleanup for a later save,
+        // without recording an unsaved user edit or blocking a normal exit.
+      }
+    }
   };
-  const saving = pendingWrites.get(PROJECTS_INDEX_KEY);
-  if (saving) void saving.then(purge, () => {});
-  else if (!indexFailure()) purge();
+  cleanup = cleanup.then(run);
 }
