@@ -4,6 +4,7 @@ import { useGeneration } from './useGeneration';
 import { AIError, createClient } from '@frameout/shared';
 import { putMedia } from '../project/media-store';
 import { initialState } from '../project/project';
+import { draftCard } from '../canvas/card-links';
 import { defaults } from '../../shell/settings/preferences';
 import type { AIConfig, Card, ProjectState, UpdateProject } from '../../types';
 
@@ -80,6 +81,38 @@ describe('keeping the prompt', () => {
     expect(h.result.current.prompt).toBe(PROMPT);
     expect(h.getProject().cards[0].prompt).toBe(PROMPT);
   });
+});
+
+it('places a video in the cut that held its draft, with the new job id and original first frame', async () => {
+  const slot = draftCard(frame.id, { x: 30, y: 20 });
+  const h = harness([frame, slot]);
+  h.getProject().sequence = [{ id: 'cut', cardId: slot.id, duration: 2 }];
+  client.submitVideo.mockResolvedValue({
+    id: 'job',
+    status: 'succeeded',
+    src: 'https://media.example/movie.mp4',
+  });
+  await act(() =>
+    h.result.current.generate(frame, {
+      mode: 'video',
+      prompt: PROMPT,
+      position: { x: slot.x, y: slot.y },
+      replace: slot.id,
+    }),
+  );
+  const project = h.getProject();
+  expect(project.cards).toHaveLength(2);
+  const clip = project.cards[1];
+  expect(clip).toMatchObject({
+    x: 30,
+    y: 20,
+    kind: 'video',
+    sourceId: frame.id,
+    job: { id: 'job' },
+  });
+  expect(clip.id).not.toBe(slot.id);
+  expect(project.sequence).toEqual([{ id: 'cut', cardId: clip.id, duration: 2 }]);
+  expect(client.submitVideo).toHaveBeenCalledOnce();
 });
 
 describe('video submissions that fail', () => {

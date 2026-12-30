@@ -174,10 +174,10 @@ export function useWorkflow(options: Options) {
       const { projectRef, update } = latest.current;
       const workflow = projectRef.current.workflow;
       if (!workflow || isBusy()) return;
-      // The new attempt goes where the failed image was, so the failed card makes way.
-      const output = workflow.steps.find(item => item.id === stepId)?.outputCardId;
-      const failed = projectRef.current.cards.find(card => card.id === output);
-      if (failedImage(failed))
+      // A storyboard frame can already be in the cut. Keep its slot until the retry lands.
+      const target = workflow.steps.find(item => item.id === stepId);
+      const failed = projectRef.current.cards.find(card => card.id === target?.outputCardId);
+      if (failedImage(failed) && !target?.replace)
         update(draft => {
           draft.cards = draft.cards.filter(card => card.id !== failed.id);
           if (draft.selected === failed.id) draft.selected = null;
@@ -193,6 +193,7 @@ export function useWorkflow(options: Options) {
           step.status = 'paused';
         else {
           step.status = 'queued';
+          if (step.replace && failedImage(failed)) step.replace = failed.id;
           delete step.outputCardId;
         }
         delete step.error;

@@ -445,12 +445,16 @@ function StudioContent({
     const textIds = card.textIds;
     const draft = card.label === DRAFT_LABEL;
     if (action.kind === 'video' && draft) {
-      const first = sent.find(item => item.kind === 'image' && !item.missingMedia);
+      const first = sent.find(
+        item => item.id !== card.id && item.kind === 'image' && !item.missingMedia,
+      );
       if (!first) return toast(t('先从一张图片拉线连到这里，它会作为视频的首帧'));
-      update(draft => {
-        draft.cards = draft.cards.filter(item => item.id !== card.id);
+      void generation.generate(first, {
+        prompt,
+        mode: 'video',
+        position: { x: card.x, y: card.y },
+        replace: card.id,
       });
-      void generation.generate(first, { prompt, mode: 'video', position: card });
     } else if (action.kind === 'video')
       // A storyboard shot runs as long as the breakdown said.
       void generation.generate(card, { prompt, mode: 'video', config: shotConfig(card) });
