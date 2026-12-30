@@ -1,5 +1,6 @@
 import type { Card, ProjectState, UpdateProject } from '../../types';
 import { freeSpot, STEP_X } from './canvas-layout';
+import { MIN_TRIM } from './trim-range';
 import { filmPosition } from './film-node';
 import { filmPlan } from '../film/film-plan';
 import { loadExportPreferences, SIZES } from '../film/export-preferences';
@@ -33,8 +34,14 @@ export async function trimVideoCard(
   deps: Deps,
 ) {
   if (video.kind !== 'video' || video.missingMedia) throw new Error('只能剪视频卡片');
-  const length = video.duration ?? Infinity;
-  if (!(start >= 0) || !(end > start + 0.1) || end > length + 0.01)
+  const length = video.duration || Infinity;
+  // Fractional positions such as 4.9 to 5 can differ from a tenth by a rounding error.
+  if (
+    !Number.isFinite(end) ||
+    !(start >= 0) ||
+    end - start < MIN_TRIM - 1e-9 ||
+    end > length + 0.01
+  )
     throw new Error('剪辑范围需在视频之内，且至少 0.1 秒');
   const { trimVideo } = await import('./clip-media');
   return placeDerived(video, await trimVideo(video, start, end), '剪辑片段', deps);
