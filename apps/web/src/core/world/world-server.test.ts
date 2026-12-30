@@ -40,7 +40,13 @@ function hostedWorlds() {
     if (init?.method === 'PUT') {
       const expected = new Headers(init.headers).get(STORAGE_REVISION);
       puts.push(expected);
-      if (expected && expected !== rev()) return new Response(null, { status: 409 });
+      if (expected && expected !== rev()) {
+        if (loseReply) {
+          loseReply = false;
+          throw new Error('reply lost');
+        }
+        return new Response(null, { status: 409 });
+      }
       saved = init.body as ArrayBuffer;
       version++;
       if (loseReply) {
@@ -95,6 +101,24 @@ it('rejects an old edit and its queue until the user reloads the newer library',
   expect((await loadLibrary()).worlds[0]).toMatchObject({ name: '山城', setting: '' });
   await updateWorld(world.id, { setting: '晨曦' });
   expect(server.puts.at(-1)).toBe('2');
+});
+
+it('does not replay a queued change on an unseen remote version after losing the conflict reply', async () => {
+  const server = hostedWorlds();
+  const other = await openTab();
+  const world = await createWorld('城');
+  await openTab();
+  const before = readStoredValue(WORLDS_KEY)!;
+  await other.write(WORLDS_KEY, new TextEncoder().encode(before.replace('城', '雨港')).buffer);
+  server.dropNextReply();
+  const stale = updateWorld(world.id, { name: '旧名' });
+  const queued = updateWorld(world.id, { name: '再次改名' });
+  await expect(stale).rejects.toMatchObject({ name: 'UnconfirmedLibrarySave' });
+  await expect(queued).rejects.toThrow();
+  expect(server.puts).toEqual(['missing', '1', '1']);
+  expect(readStoredValue(WORLDS_KEY)).toBe(before);
+  await openTab();
+  expect((await loadLibrary()).worlds[0].name).toBe('雨港');
 });
 
 it('advances only on successful writes or a confirmed read after a lost reply', async () => {
