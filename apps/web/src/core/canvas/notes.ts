@@ -1,4 +1,5 @@
 import { editorText as t } from '../editor-text';
+import { msg } from '../../i18n';
 import type { Note, ProjectState, StepStatus, Workflow } from '../../types';
 import { uid } from '../project/project';
 
@@ -12,17 +13,61 @@ export const NOTE_TITLE_MAX = 40;
 /** A shot plan runs at most this many shots; see createWorkflow. */
 export const SCRIPT_SHOT_MAX = 8;
 
+/** Reject edits at their source, before the storage reader would shorten them on save. */
+export function noteLengthError(value: Partial<Pick<Note, 'title' | 'text'>>) {
+  if (value.title && value.title.length > NOTE_TITLE_MAX)
+    return msg(
+      `卡片标题最多 ${NOTE_TITLE_MAX} 个字符`,
+      `Card titles can have up to ${NOTE_TITLE_MAX} characters`,
+    );
+  if (value.text && value.text.length > NOTE_TEXT_MAX)
+    return msg(
+      `每张卡片最多 ${NOTE_TEXT_MAX} 个字符，请分到多张卡片`,
+      `Each card can hold up to ${NOTE_TEXT_MAX} characters. Split the text across cards`,
+    );
+}
+
+function requireSpace(used: number, count: number) {
+  const remaining = Math.max(0, NOTE_LIMIT - used);
+  if (count <= remaining) return;
+  if (!used)
+    throw new Error(
+      msg(
+        `这份剧本至少需要 ${count} 张卡片，每个画布最多 ${NOTE_LIMIT} 张。请将剧本分到多个项目。`,
+        `This script needs at least ${count} cards. A canvas holds ${NOTE_LIMIT}. Split the script across projects.`,
+      ),
+    );
+  throw new Error(
+    msg(
+      `画布最多 ${NOTE_LIMIT} 张文本和脚本卡片，还能添加 ${remaining} 张。请移除不用的卡片或分到其他项目`,
+      `The canvas holds up to ${NOTE_LIMIT} text and script cards. ${remaining} slots left. Remove unused cards or split the script across projects`,
+    ),
+  );
+}
+
 /**
  * A script as script notes side by side from `at`; a long one in several, cut between lines.
- * `title` names them, numbered when there are more than one.
+ * Only split within a line when it cannot fit on an empty card. Never split a surrogate pair.
  */
-export function scriptNotes(title: string, text: string, at = { x: 0, y: 0 }): Note[] {
+export function scriptNotes(title: string, text: string, at = { x: 0, y: 0 }, used = 0): Note[] {
   const parts: string[] = [];
-  for (const line of text.split('\n')) {
-    const last = parts.length - 1;
-    if (last >= 0 && parts[last].length + line.length + 1 <= NOTE_TEXT_MAX)
-      parts[last] += '\n' + line;
-    else parts.push(line.slice(0, NOTE_TEXT_MAX));
+  let start = 0;
+  while (start <= text.length) {
+    requireSpace(used, parts.length + 1);
+    let end = start + NOTE_TEXT_MAX;
+    if (end >= text.length) {
+      parts.push(text.slice(start));
+      break;
+    }
+    const lineBreak = text.lastIndexOf('\n', end);
+    if (lineBreak >= start) {
+      parts.push(text.slice(start, lineBreak));
+      start = lineBreak + 1;
+    } else {
+      if ((text.codePointAt(end - 1) ?? 0) > 0xffff) end--;
+      parts.push(text.slice(start, end));
+      start = end;
+    }
   }
   return parts.map((part, index) => ({
     id: uid(),
@@ -46,6 +91,7 @@ export function createNote(
   point: { x: number; y: number },
   existing: Note[],
 ): Note {
+  requireSpace(existing.length, 1);
   const count = existing.filter(note => note.kind === kind).length + 1;
   const position = { ...point };
   // A second note added without moving the canvas must not hide the first.

@@ -61,12 +61,19 @@ function Intake(props: Props) {
       }
   }
   const start = () => {
-    const title = text.split('\n')[0].slice(0, 16) || msg('剧本', 'Script');
-    const notes = scriptNotes(title, text.trim(), props.place());
-    props.update(draft => {
-      (draft.notes ??= []).push(...notes);
-    });
-    setText('');
+    const source = text.trim();
+    const title = source.match(/^.{1,16}/u)?.[0] ?? msg('剧本', 'Script');
+    const point = props.place();
+    try {
+      props.update(draft => {
+        const notes = scriptNotes(title, source, point, draft.notes?.length);
+        (draft.notes ??= []).push(...notes);
+      });
+      setError('');
+      setText('');
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    }
   };
   return (
     <div

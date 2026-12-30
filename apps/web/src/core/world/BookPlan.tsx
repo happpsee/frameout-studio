@@ -2,6 +2,7 @@
 // this world that starts with its part of the text as a script, ready for AI 拆成镜头.
 import { useRef, useState } from 'react';
 import { msg } from '../../i18n';
+import type { Note } from '../../types';
 import { initialConfig } from '../../shell/settings/preferences';
 import ArchiveDialog from '../project/ArchiveDialog';
 import { createProject } from '../project/projects';
@@ -16,6 +17,28 @@ const opening = (episode: PlannedEpisode) => {
   const [first, second] = episode.text.split('\n');
   return (episode.title && first === episode.title && second ? second : first).slice(0, 60);
 };
+
+function prepareScripts(
+  plan: PlannedEpisode[],
+  existing: number,
+  report: (message: string) => void,
+) {
+  // A later episode can exceed the canvas limit. Validate them all before creating any.
+  const scripts: Note[][] = [];
+  for (const episode of plan) {
+    try {
+      scripts.push(scriptNotes(episode.title, episode.text));
+    } catch (caught) {
+      const number = existing + scripts.length + 1;
+      const reason = caught instanceof Error ? caught.message : String(caught);
+      report(
+        msg(`第 ${number} 集无法创建。${reason}`, `Could not create episode ${number}. ${reason}`),
+      );
+      return;
+    }
+  }
+  return scripts;
+}
 
 export default function BookPlan(props: {
   worldName: string;
@@ -49,13 +72,11 @@ export default function BookPlan(props: {
   };
   // The episodes are made, and the first opens: its script is waiting for AI 拆成镜头.
   const make = () => {
-    const made = plan!.map((episode, index) =>
-      createProject(
-        name(episode, index),
-        props.world,
-        undefined,
-        scriptNotes(episode.title, episode.text),
-      ),
+    if (!plan) return;
+    const scripts = prepareScripts(plan, props.existing, setError);
+    if (!scripts) return;
+    const made = plan.map((episode, index) =>
+      createProject(name(episode, index), props.world, undefined, scripts[index]),
     );
     props.onClose();
     props.onDone(made[0].id);
@@ -116,7 +137,10 @@ export default function BookPlan(props: {
               <button
                 type="button"
                 disabled={!paragraphs.length || busy}
-                onClick={() => setPlan(planByLength(paragraphs, target))}
+                onClick={() => {
+                  setError('');
+                  setPlan(planByLength(paragraphs, target));
+                }}
               >
                 {msg('按长度自动分（不花钱）', 'Split by length (free)')}
               </button>
@@ -131,7 +155,6 @@ export default function BookPlan(props: {
                   : msg('让导演分集，起集名', 'Let the director plan and name them')}
               </button>
             </div>
-            {error && <small role="alert">{error}</small>}
           </>
         ) : (
           <>
@@ -151,7 +174,13 @@ export default function BookPlan(props: {
               ))}
             </ol>
             <div className="fo-book-plan-row is-actions">
-              <button type="button" onClick={() => setPlan(null)}>
+              <button
+                type="button"
+                onClick={() => {
+                  setError('');
+                  setPlan(null);
+                }}
+              >
                 {msg('重新分', 'Back')}
               </button>
               <button type="button" className="is-primary" onClick={make}>
@@ -160,6 +189,7 @@ export default function BookPlan(props: {
             </div>
           </>
         )}
+        {error && <small role="alert">{error}</small>}
       </div>
     </ArchiveDialog>
   );
