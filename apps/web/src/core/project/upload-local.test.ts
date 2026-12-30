@@ -215,3 +215,35 @@ it('keeps the index verification warning if the server might have accepted the p
   await expect(uploadBrowserProjects()).resolves.toBe(0);
   expect(write).not.toHaveBeenCalled();
 });
+
+it('keeps listing and empty selections available when transfer code cannot load', async () => {
+  vi.resetModules();
+  const load = vi.fn(() => {
+    throw new Error('chunk unavailable');
+  });
+  vi.doMock('./upload-temporary', load);
+  try {
+    const platform = await import('../../platform');
+    const { loadDesktopStorage } = await import('./desktop-storage');
+    const write = vi.fn();
+    platform.setServerStorage({ read: async () => null, write });
+    try {
+      await loadDesktopStorage();
+      localStorage.setItem(main, JSON.stringify(canvas()));
+      const { browserUploadChoices, uploadBrowserProjects } = await import('./upload-local');
+      expect(browserUploadChoices()).toEqual([row]);
+      await expect(uploadBrowserProjects(undefined, { selected: new Set() })).resolves.toBe(0);
+      expect(load).not.toHaveBeenCalled();
+      await expect(
+        uploadBrowserProjects(undefined, { selected: new Set([row.id]) }),
+      ).rejects.toThrow(/上传.*重试/);
+      expect(load).toHaveBeenCalledOnce();
+      expect(write).not.toHaveBeenCalled();
+    } finally {
+      platform.setServerStorage(undefined);
+    }
+  } finally {
+    vi.doUnmock('./upload-temporary');
+    vi.resetModules();
+  }
+});
