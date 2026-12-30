@@ -160,3 +160,27 @@ it('keeps readable episodes available if one other project is damaged', async ()
   localStorage.setItem(projects.projectDataKeys(bad.id).project, '{damaged');
   await expect(episodes.worldProjects('world')).resolves.toMatchObject([{ id: good.id }]);
 });
+
+it('checks every episode before creating the first and lets the user revise the whole source', async () => {
+  const { read, open, create } = await worlds();
+  const pendingRead = pending();
+  read.mockReturnValueOnce(pendingRead.promise);
+  render(<WorldsPage onOpenProject={open} />);
+  await pendingRead.finish();
+  fireEvent.click(plan());
+  const source = '序章\n' + '字'.repeat(320001);
+  fireEvent.change(screen.getByLabelText('整部小说或剧本'), { target: { value: source } });
+  fireEvent.click(button(/按长度自动分/));
+  fireEvent.click(button(/建好这 2 集/));
+  expect(create).not.toHaveBeenCalled();
+  expect(open).not.toHaveBeenCalled();
+  expect(screen.getByRole('alert').textContent).toMatch(/第 2 集.*40/);
+  fireEvent.click(button(/重新分/));
+  const input = screen.getByLabelText<HTMLTextAreaElement>('整部小说或剧本');
+  expect(input.value).toBe(source);
+  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.change(input, { target: { value: '序章' } });
+  fireEvent.click(button(/按长度自动分/));
+  fireEvent.click(button(/建好这 1 集/));
+  expect(create).toHaveBeenCalledTimes(1);
+});

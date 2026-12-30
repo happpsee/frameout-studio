@@ -2,7 +2,7 @@ import { msg } from '../../i18n';
 import type { Note, ProjectState, SoundClip } from '../../types';
 import { removeCards } from '../canvas/canvas-selection';
 import { addReference, cardLinks, removeReference, renameLink } from '../canvas/card-links';
-import { createNote } from '../canvas/notes';
+import { createNote, noteLengthError } from '../canvas/notes';
 import { addText, removeText } from '../canvas/text-links';
 import { clampSound, followShot, hasSound, placeSound, releaseSounds } from '../film/sound-clips';
 import {
@@ -58,6 +58,13 @@ function note(draft: ProjectState, id: string): Note {
   if (!found) throw new Error(msg(`没有这条文本：${id}`, `Text note not found: ${id}`));
   return found;
 }
+function editNote(target: Note, args: Args) {
+  const title = optional(args, 'title', str) ?? target.title;
+  const text = optional(args, 'text', str) ?? target.text;
+  const error = noteLengthError({ title, text });
+  if (error) throw new Error(error);
+  Object.assign(target, { title, text });
+}
 function sound(draft: ProjectState, id: string) {
   const index = draft.sounds?.findIndex(item => item.id === id) ?? -1;
   if (index < 0) throw new Error(msg(`没有这段声音：${id}`, `Audio clip not found: ${id}`));
@@ -108,15 +115,12 @@ const OPERATIONS: Record<string, (draft: ProjectState, args: Args) => object | v
     const kind = args.kind === 'script' ? 'script' : 'text';
     const point = { x: optional(args, 'x', num) ?? 0, y: optional(args, 'y', num) ?? 0 };
     const created = createNote(kind, point, draft.notes ?? []);
-    created.title = optional(args, 'title', str) ?? created.title;
-    created.text = optional(args, 'text', str) ?? '';
+    editNote(created, args);
     (draft.notes ??= []).push(created);
     return { noteId: `note:${created.id}` };
   },
   update_note(draft, args) {
-    const target = note(draft, str(args, 'noteId'));
-    target.title = optional(args, 'title', str) ?? target.title;
-    target.text = optional(args, 'text', str) ?? target.text;
+    editNote(note(draft, str(args, 'noteId')), args);
   },
   delete_note(draft, args) {
     const id = note(draft, str(args, 'noteId')).id;

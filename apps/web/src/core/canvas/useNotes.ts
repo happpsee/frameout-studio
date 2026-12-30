@@ -2,14 +2,7 @@ import { msg } from '../../i18n';
 import { editorText as t } from '../editor-text';
 import { useCallback, useEffect, useState, type RefObject } from 'react';
 import type { Note, ProjectState, UpdateProject } from '../../types';
-import {
-  NOTE_LIMIT,
-  NOTE_TEXT_MAX,
-  NOTE_TITLE_MAX,
-  NOTE_WIDTH,
-  createNote,
-  scriptShots,
-} from './notes';
+import { NOTE_LIMIT, noteLengthError, NOTE_WIDTH, createNote, scriptShots } from './notes';
 import { CARD_WIDTH } from './canvas-camera';
 import type { useWorkflow } from '../generation/useWorkflow';
 
@@ -86,15 +79,22 @@ export function useNotes({
   );
   const change = useCallback(
     // `record` false folds a keystroke into the undo step that began the edit.
-    (id: string, patch: Partial<Pick<Note, 'title' | 'text' | 'kind'>>, record = true) =>
+    (id: string, patch: Partial<Pick<Note, 'title' | 'text' | 'kind'>>, record = true) => {
+      const error = noteLengthError(patch);
+      if (error) {
+        toast(error);
+        return false;
+      }
       update(draft => {
         const note = draft.notes?.find(item => item.id === id);
         if (!note) return;
-        if (patch.title !== undefined) note.title = patch.title.slice(0, NOTE_TITLE_MAX);
-        if (patch.text !== undefined) note.text = patch.text.slice(0, NOTE_TEXT_MAX);
+        if (patch.title !== undefined) note.title = patch.title;
+        if (patch.text !== undefined) note.text = patch.text;
         if (patch.kind) note.kind = patch.kind;
-      }, record),
-    [update],
+      }, record);
+      return true;
+    },
+    [update, toast],
   );
   const move = useCallback(
     (id: string, x: number, y: number) =>

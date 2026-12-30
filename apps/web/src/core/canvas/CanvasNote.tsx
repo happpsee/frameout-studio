@@ -34,7 +34,7 @@ type Props = {
     id: string,
     patch: Partial<Pick<Note, 'title' | 'text' | 'kind'>>,
     record?: boolean,
-  ) => void;
+  ) => boolean;
   onMove: (id: string, x: number, y: number) => void;
   onRemove: (id: string) => void;
   onUsePrompt: (text: string) => void;
@@ -56,8 +56,7 @@ export function CanvasNote(props: Props) {
   // One undo step per stretch of typing: only the first change after focusing is recorded.
   const typed = useRef(false);
   const type = (patch: Partial<Pick<Note, 'title' | 'text'>>) => {
-    props.onChange(note.id, patch, !typed.current);
-    typed.current = true;
+    if (props.onChange(note.id, patch, !typed.current)) typed.current = true;
   };
   const script = note.kind === 'script';
   const shots = script ? scriptShots(note.text) : [];
