@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { msg } from '../../i18n';
 import { accountCall, refreshAccount } from '../../shell/settings/account';
 import { randomId } from '../project/random-id';
@@ -236,45 +236,79 @@ function Entries({ data }: { data: Statement }) {
   );
 }
 
+const checkLedger = () => msg('请刷新后核对流水', 'Refresh to verify the ledger.');
+
+async function walletStatement(path: string, init: RequestInit) {
+  const result = await accountCall<Statement | null>(path, init);
+  // A successful HTTP status with a truncated body cannot confirm the transfer.
+  if (
+    !result ||
+    !Number.isInteger(result.balance_fen) ||
+    !Array.isArray(result.members) ||
+    !Array.isArray(result.projects) ||
+    !Array.isArray(result.entries)
+  )
+    throw new Error(checkLedger());
+  return result;
+}
+
 export default function TeamWallet({ team }: { team: TeamDetail }) {
   const [data, setData] = useState<Statement>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [version, setVersion] = useState(0);
+  const reading = useRef<AbortController | null>(null);
+  const writing = useRef<{ members: string; changed: boolean } | null>(null);
+  const unconfirmed = useRef<number | null>(null);
+  const members = team.members
+    .map(member => member.userId)
+    .sort((a, b) => a - b)
+    .join(',');
   const path = '/teams/' + team.id + '/wallet';
   useEffect(() => {
-    let live = true;
-    void accountCall<Statement>(path).then(
+    // A transfer can return a statement taken just before a member left or joined.
+    if (writing.current) {
+      if (writing.current.members !== members) writing.current.changed = true;
+      return;
+    }
+    // A background team update must not dismiss a request to verify an uncertain write.
+    if (unconfirmed.current === version) return;
+    const read = new AbortController();
+    reading.current = read;
+    void walletStatement(path, { signal: read.signal }).then(
       result => {
-        if (live) {
+        if (!read.signal.aborted) {
+          unconfirmed.current = null;
           setData(result);
           setError('');
         }
       },
       (reason: Error) => {
-        if (live) setError(reason.message);
+        if (!read.signal.aborted)
+          setError(unconfirmed.current === null ? reason.message : checkLedger());
       },
     );
-    return () => {
-      live = false;
-    };
-  }, [path, team, version]);
+    return () => read.abort();
+  }, [path, team, members, version]);
   const submit: Submit = async (endpoint, body, method = 'POST') => {
+    if (writing.current) return false;
+    const pending = { members, changed: false };
+    writing.current = pending;
+    reading.current?.abort();
     setBusy(true);
     setError('');
     try {
-      setData(
-        await accountCall<Statement>(path + endpoint, { method, body: JSON.stringify(body) }),
-      );
+      setData(await walletStatement(path + endpoint, { method, body: JSON.stringify(body) }));
+      unconfirmed.current = null;
+      if (pending.changed) setVersion(v => v + 1);
       return true;
     } catch (reason) {
-      setError(
-        reason instanceof Error
-          ? reason.message
-          : msg('请刷新后核对流水', 'Refresh to verify the ledger.'),
-      );
+      const status = (reason as { status?: number } | null)?.status;
+      if (!status || status >= 500) unconfirmed.current = version;
+      setError(status && reason instanceof Error ? reason.message : checkLedger());
       return false;
     } finally {
+      writing.current = null;
       setBusy(false);
     }
   };
