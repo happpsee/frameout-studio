@@ -7,7 +7,7 @@ import { sourced } from '../../shell/settings/account';
 import { formatYuan, quote } from '../generation/pricing';
 import { displayProviderError } from '../generation/provider-error-text';
 import { castMembers } from '../world/cast';
-import { generateSheet } from '../world/sheet-ai';
+import { generateSheet, useSheetPaymentCheck } from '../world/sheet-ai';
 import { librarySnapshot, type WorldLibrary } from '../world/world-library';
 
 export default function CastSheets(props: {
@@ -19,6 +19,7 @@ export default function CastSheets(props: {
 }) {
   const [drawing, setDrawing] = useState<{ name: string; at: number; of: number } | null>(null);
   const [error, setError] = useState('');
+  const checkPayment = useSheetPaymentCheck();
   const missing = castMembers(props.project.world, props.library).filter(
     member => !member.look.images.length,
   );
@@ -32,7 +33,14 @@ export default function CastSheets(props: {
         setDrawing({ name: asset.name, at: index + 1, of: todo.length });
         const library = librarySnapshot();
         if (!library) break;
-        await generateSheet({ config: props.config, model: props.model, asset, look, library });
+        await generateSheet({
+          config: props.config,
+          model: props.model,
+          asset,
+          look,
+          library,
+          checkPayment,
+        });
       }
     } catch (caught) {
       setError(displayProviderError(caught instanceof Error ? caught.message : String(caught)));

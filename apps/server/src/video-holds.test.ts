@@ -155,3 +155,14 @@ it.each([{ error: { message: 'refused' } }, { status: 'failed' }])(
     expect(sent(fetch).slice(1)).toEqual(['/holds/7/void ']);
   },
 );
+
+it('a changed account rate never blocks polling an existing video', async () => {
+  const fetch = world();
+  const result = await accountRelay(
+    { ...query('ok'), quotedMarkup: 1.5 },
+    'Bearer t',
+    cloud,
+    fetch,
+  );
+  expect(result.status).toBe(200);
+});

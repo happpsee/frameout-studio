@@ -33,12 +33,13 @@ function templateConnection(
   const trusted = Boolean(official && saved.baseUrl?.replace(/\/+$/, '') === official);
   const account = usesAccount(mode);
   let key = '';
+  let quotedMarkup: number | undefined;
   let transport: AIConfig['transport'] = 'proxy';
   if (account) {
     const allowed =
       mode === 'image' ? provider === 'ark' : ACCOUNT_VIDEO_SERVICES.some(id => id === provider);
     if (!allowed || !trusted) return;
-    key = sourced(active, mode).key;
+    ({ key, quotedMarkup } = sourced(active, mode));
   } else if (mode === 'video' && Object.hasOwn(videoKeys, provider)) {
     if (!trusted) return;
     key = videoKeys[provider as keyof typeof videoKeys]();
@@ -53,7 +54,13 @@ function templateConnection(
     key = startingProfile('ark').key;
   }
   if (!key || isAccountKey(key) !== account) return;
-  return { ...saved, key, transport, teamBilling: account ? active.teamBilling : undefined };
+  return {
+    ...saved,
+    key,
+    transport,
+    quotedMarkup,
+    teamBilling: account ? active.teamBilling : undefined,
+  };
 }
 
 export function templateSettings(
@@ -91,7 +98,14 @@ export function approveConnections(run: Workflow, active: AIConfig) {
     const expected = approved.get(step.id);
     if (!connection || !expected) return;
     const actual = payer(step, connection);
-    if (!actual.key || actual.key !== expected.key || !sameConnection(expected, actual)) return;
+    if (
+      !actual.key ||
+      actual.key !== expected.key ||
+      // A submitted video can still be polled after a price change.
+      (!step.outputCardId && actual.quotedMarkup !== expected.quotedMarkup) ||
+      !sameConnection(expected, actual)
+    )
+      return;
     return connection;
   };
 }

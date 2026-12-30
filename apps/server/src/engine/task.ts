@@ -44,6 +44,8 @@ export interface Task {
   provider: ProviderId;
   baseUrl: string;
   model: string;
+  /** Keep the account rate the user saw even if this job runs after a restart. */
+  quotedMarkup?: number;
   teamBilling?: TeamBilling;
   /** Desktop payments only. A submitted video needs the same source, not the old session. */
   paymentSource?: 'account' | 'own';
@@ -67,7 +69,7 @@ export interface Task {
 }
 
 export type NewTask = Pick<Task, 'id' | 'kind' | 'provider' | 'baseUrl' | 'model'> &
-  Pick<Partial<Task>, 'request' | 'context' | 'teamBilling'>;
+  Pick<Partial<Task>, 'request' | 'context' | 'teamBilling' | 'quotedMarkup'>;
 
 /** A task as callers see it. `needsKey`: queued, and the engine has no key for its provider. */
 export type TaskView = Omit<Task, 'keyTag'> & { needsKey: boolean };
@@ -112,6 +114,10 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 const optional = (value: unknown, type: 'number' | 'string') =>
   value === undefined || typeof value === type;
 
+export function validQuote(value: unknown): value is number | undefined {
+  return value === undefined || (typeof value === 'number' && Number.isFinite(value) && value >= 1);
+}
+
 /** Checks a record read from disk. Returns the task, or undefined when it is not a valid one. */
 export function readTask(value: unknown): Task | undefined {
   if (!isObject(value)) return undefined;
@@ -122,6 +128,7 @@ export function readTask(value: unknown): Task | undefined {
     isProviderId(value.provider) &&
     typeof value.baseUrl === 'string' &&
     typeof value.model === 'string' &&
+    validQuote(value.quotedMarkup) &&
     (value.teamBilling === undefined || isTeamBilling(value.teamBilling)) &&
     (value.paymentSource === undefined ||
       (!value.teamBilling &&

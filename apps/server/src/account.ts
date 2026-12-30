@@ -354,6 +354,9 @@ async function platformCall(
   let holdId: number | null = null;
   const submitsVideo = target.video === 'create';
   if (fen > 0) {
+    // An older client may send no quote. Polling an already paid job must always remain possible.
+    if (envelope.quotedMarkup !== undefined && envelope.quotedMarkup !== settings.markup)
+      return failure(409, 'MODEL_PRICE_CHANGED', '账号计价倍率已变化，请刷新账号后核对报价再试');
     const detail = target.image ? '生成图片' : submitsVideo ? '生成视频' : '导演';
     const held = await backend(
       settings,

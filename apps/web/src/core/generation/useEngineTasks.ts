@@ -174,6 +174,7 @@ function videoPlaceholder(request: EngineVideoRequest, cardId: string, taskId: s
  */
 const paymentOf = (config: AIConfig) => ({
   apiKey: config.key,
+  quotedMarkup: isAccountKey(config.key) ? config.quotedMarkup : undefined,
   teamBilling: isAccountKey(config.key) ? config.teamBilling : undefined,
 });
 

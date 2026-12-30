@@ -6,7 +6,7 @@ import type { AIConfig } from '../../types';
 import Icon from '../../ui/Icon';
 import { formatYuan, quote } from '../generation/pricing';
 import { displayProviderError } from '../generation/provider-error-text';
-import { generateSheet } from './sheet-ai';
+import { generateSheet, useSheetPaymentCheck } from './sheet-ai';
 import { sourced } from '../../shell/settings/account';
 import { librarySnapshot, type AssetLook, type WorldAsset } from './world-library';
 import './cast.css';
@@ -21,6 +21,7 @@ export default function SheetButton(props: {
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const checkPayment = useSheetPaymentCheck();
   const price = quote(props.config, 'image', 0);
   const ready = Boolean(sourced(props.config, 'image').key);
   const label = props.look.images.length
@@ -32,7 +33,7 @@ export default function SheetButton(props: {
     setBusy(true);
     setError('');
     try {
-      await generateSheet({ ...props, library });
+      await generateSheet({ ...props, library, checkPayment });
     } catch (caught) {
       setError(
         displayProviderError(caught instanceof Error ? caught.message : msg('没画出来', 'Failed')),

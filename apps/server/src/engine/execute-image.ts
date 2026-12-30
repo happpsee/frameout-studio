@@ -104,6 +104,7 @@ export function createImageExecutor({
         {
           provider: task.provider,
           teamBilling: task.teamBilling,
+          quotedMarkup: task.quotedMarkup,
           baseUrl: task.baseUrl,
           key,
           imageModel: task.model,
