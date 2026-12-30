@@ -2,12 +2,12 @@ import { JoinInvitation, invitation } from './core/team/JoinInvitation';
 import IndexGuard from './core/project/IndexGuard';
 import { msg, useLocale } from './i18n';
 import ProjectLoadFailure from './shell/ProjectLoadFailure';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { HashRouter, MemoryRouter, Navigate, Route, Routes } from 'react-router';
 import Landing from './shell/landing/Landing';
 import { Lobby, Studio, StudioStatus } from './shell/pages';
 import { useAppCommands } from './core/agent/useAppCommands';
-import { flushDesktopStorage } from './core/project/desktop-storage';
+import { flushDesktopStorage, hasFailedProjectWrites } from './core/project/desktop-storage';
 import { desktopBridge, isDesktop } from './platform';
 import {
   defaultProjectId,
@@ -58,7 +58,18 @@ function Pages({ blocked }: { blocked: boolean }) {
     // Record the first display, including when the user quits before entering the canvas.
     if (isDesktop() && view === 'intro') markIntroSeen();
   }, [view]);
-  useEffect(() => desktopBridge()?.onBeforeClose(flushDesktopStorage), []);
+  // The preload bridge runs close handlers in parallel. Check the list and earlier projects
+  // only after the mounted editor has had a chance to finish or retry its own save.
+  const saveEditor = useRef<(() => Promise<void>) | null>(null);
+  useEffect(
+    () =>
+      desktopBridge()?.onBeforeClose(async () => {
+        await saveEditor.current?.();
+        await flushDesktopStorage();
+        if (hasFailedProjectWrites()) throw new Error('Unsaved desktop projects');
+      }),
+    [],
+  );
   useEffect(() => {
     if (view === 'studio') document.body.dataset.studio = 'true';
     else delete document.body.dataset.studio;
@@ -127,6 +138,7 @@ function Pages({ blocked }: { blocked: boolean }) {
           projectId={kept.id}
           loaded={kept.project}
           beforeLeave={beforeLeave}
+          saveEditor={saveEditor}
           reviewShot={review?.project === kept.id ? review.shot : undefined}
           onCloseReview={() => setReview(undefined)}
           active={!blocked && studioActive}

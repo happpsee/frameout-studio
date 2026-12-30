@@ -78,6 +78,18 @@ function baseline(base: Row, local?: Row, remote?: Row): Row {
   return view;
 }
 
+/** A failed desktop navigation hint alone can't lose a project. Compare with the last
+ * confirmed file, since the in-memory list can already include other unsaved changes. */
+export function sameProjectList(saved: string | null, attempted: string) {
+  const { projects, lastOpenedId: _before, ...extra } = parseProjectIndex(saved);
+  const { projects: next, lastOpenedId: _after, ...other } = parseProjectIndex(attempted);
+  return (
+    same(extra, other) &&
+    projects.length === next.length &&
+    projects.every((row, i) => same(baseline(row, next[i]), next[i]))
+  );
+}
+
 // projects.ts skips extensions it doesn't know about. Only recognized optional fields can
 // be intentionally cleared by leaving them out of the local row.
 function localView(base: Row, local: Row): Row {

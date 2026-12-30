@@ -49,7 +49,7 @@ import {
   sentReferences,
 } from './canvas/card-links';
 import { readStoredValue } from './project/desktop-storage';
-import { desktopBridge, isDesktop, storageBridge } from '../platform';
+import { isDesktop, storageBridge } from '../platform';
 import ProjectBackupDialog from './project/ProjectBackupDialog';
 import DirectorDialog from './director/DirectorDialog';
 import AssistantPanel from './assistant/AssistantPanel';
@@ -105,6 +105,7 @@ interface StudioProps {
   projectId: string;
   loaded?: ProjectState;
   beforeLeave?: { current: (() => boolean) | null };
+  saveEditor?: { current: (() => Promise<void>) | null };
   reviewShot?: string;
   onCloseReview?: () => void;
   /** Back to the project list. */
@@ -127,6 +128,7 @@ function StudioContent({
   projectId,
   loaded,
   beforeLeave,
+  saveEditor,
   reviewShot,
   onCloseReview,
   onClose,
@@ -252,16 +254,18 @@ function StudioContent({
     engine: engineTasks,
     config: () => generation.config,
   });
-  useEffect(
-    () =>
-      desktopBridge()?.onBeforeClose(async () => {
-        pauseWorkflow();
-        stopGeneration();
-        await Promise.all(pendingImports.current);
-        await flush();
-      }),
-    [flush, stopGeneration, pauseWorkflow, pendingImports],
-  );
+  useEffect(() => {
+    if (!desktop || !saveEditor) return;
+    saveEditor.current = async () => {
+      pauseWorkflow();
+      stopGeneration();
+      await Promise.all(pendingImports.current);
+      await flush();
+    };
+    return () => {
+      saveEditor.current = null;
+    };
+  }, [desktop, saveEditor, flush, stopGeneration, pauseWorkflow, pendingImports]);
   useEffect(() => {
     // Leaving for the project list: save now so the list shows the latest counts and cover.
     if (!isActive && storageBridge()) flush().catch(() => {});
