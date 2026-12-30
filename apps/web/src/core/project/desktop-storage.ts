@@ -14,6 +14,7 @@ export const WORKFLOW_TEMPLATES_KEY = 'frameout-workflow-templates-v1';
 export const PRODUCTION_RULES_KEY = 'frameout-production-rules-v1';
 // Version snapshots change rarely, so they are stored apart from the frequently autosaved project.
 export const CHECKPOINTS_STORAGE_KEY = 'frameout-studio-checkpoints-v1';
+export const WORLDS_KEY = 'frameout-worlds-v1';
 /** The project list (项目大厅). Each project's data lives under its own keys, see lib/projects.ts. */
 export const PROJECTS_INDEX_KEY = 'frameout-projects-v1';
 // Read before the first render. Per-project keys are loaded later, by loadDesktopKeys.
@@ -59,8 +60,8 @@ async function readDesktopValue(key: string, signal?: AbortSignal) {
   const { bytes, accept } = storage.readForCache
     ? await storage.readForCache(key, signal)
     : { bytes: await storage.read(key), accept: undefined };
-  if (key === PROJECTS_INDEX_KEY && bytes !== null) {
-    originalIndex = bytes;
+  if ((key === PROJECTS_INDEX_KEY || key === WORLDS_KEY) && bytes !== null) {
+    if (key === PROJECTS_INDEX_KEY) originalIndex = bytes;
     try {
       return { key, value: new TextDecoder('utf-8', { fatal: true }).decode(bytes), accept };
     } catch {
@@ -76,8 +77,9 @@ async function readDesktopValue(key: string, signal?: AbortSignal) {
 function remember({ key, value, accept }: Awaited<ReturnType<typeof readDesktopValue>>) {
   accept?.();
   loadedKeys.add(key);
-  // Empty files normally encode removal. The project index is never removed this way.
-  if (value !== null && (value || key === PROJECTS_INDEX_KEY)) desktopValues.set(key, value);
+  // Empty files normally encode removal. Neither index is removed this way.
+  if (value !== null && (value || key === PROJECTS_INDEX_KEY || key === WORLDS_KEY))
+    desktopValues.set(key, value);
 }
 
 /** Desktop, or a server keeping this person's work: reads the settings before the first render. */
@@ -192,6 +194,50 @@ export function writeStoredValue(
     error => finish(error instanceof ProjectConflict ? 'conflict' : 'failed'),
   );
   return write;
+}
+
+export class UnconfirmedLibrarySave extends Error {
+  override name = 'UnconfirmedLibrarySave';
+}
+
+/**
+ * editLibrary serializes these writes. Unlike project autosave, each edit starts from the
+ * last confirmed bytes. A rejected draft must never become the input of the following edit.
+ */
+export async function saveWorldLibrary(value: string, unconfirmed: string): Promise<void> {
+  const storage = storageBridge();
+  if (!storage) return localStorage.setItem(WORLDS_KEY, value);
+  const commit = async () => {
+    try {
+      await storage.write(WORLDS_KEY, new TextEncoder().encode(value).buffer);
+    } catch (error) {
+      // A lost reply can hide a successful save. Never send a second write to find out.
+      const previous = readStoredValue(WORLDS_KEY);
+      desktopValues.delete(WORLDS_KEY);
+      loadedKeys.delete(WORLDS_KEY);
+      const saved = await readDesktopValue(WORLDS_KEY).catch(() => null);
+      if (!saved) throw new UnconfirmedLibrarySave(unconfirmed, { cause: error });
+      if (saved.value === value) {
+        remember(saved);
+        return;
+      }
+      // Server writes can still complete after the connection was interrupted. A different
+      // file may already reference the new media as well. In either case retain both sets.
+      if (storage.readForCache || saved.value !== previous)
+        throw new UnconfirmedLibrarySave(unconfirmed, { cause: error });
+      remember(saved);
+      throw error;
+    }
+    desktopValues.set(WORLDS_KEY, value);
+    loadedKeys.add(WORLDS_KEY);
+  };
+  const pending = commit();
+  pendingWrites.set(WORLDS_KEY, pending);
+  try {
+    await pending;
+  } finally {
+    pendingWrites.delete(WORLDS_KEY);
+  }
 }
 
 /** Removes a value; on desktop the file is emptied, which reads back as no value. */
