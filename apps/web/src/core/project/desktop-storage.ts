@@ -1,6 +1,6 @@
 import { LOCALE_KEY, relatedProjectFile } from '@frameout/shared';
-import { storageBridge } from '../../platform';
-import { parseProjectIndex } from './merge-index';
+import { isDesktop, storageBridge } from '../../platform';
+import { parseProjectIndex, sameProjectList } from './merge-index';
 
 /** The single workspace from before projects; kept as a read-only backup after migration. */
 export const PROJECT_STORAGE_KEY = 'frameout-studio-v1';
@@ -40,6 +40,8 @@ export const originalWorldFile = () =>
   storageBridge() ? originalWorld : readStoredValue(WORLDS_KEY);
 const loadedKeys = new Set<string>();
 let worldSaveBlocked = false;
+let loadedStorage: ReturnType<typeof storageBridge>;
+let savedDesktopIndex: string | null = null;
 const pendingWrites = new Map<string, Promise<void>>();
 export class ProjectConflict extends Error {}
 export class UnconfirmedIndexSave extends Error {}
@@ -65,7 +67,6 @@ async function readDesktopValue(key: string, signal?: AbortSignal) {
     ? await storage.readForCache(key, signal)
     : { bytes: await storage.read(key), accept: undefined };
   if ((key === PROJECTS_INDEX_KEY || key === WORLDS_KEY) && bytes !== null) {
-    if (key === PROJECTS_INDEX_KEY) originalIndex = bytes;
     try {
       return { key, value: new TextDecoder('utf-8', { fatal: true }).decode(bytes), accept, bytes };
     } catch {
@@ -80,6 +81,7 @@ async function readDesktopValue(key: string, signal?: AbortSignal) {
 }
 function remember({ key, value, accept, bytes }: Awaited<ReturnType<typeof readDesktopValue>>) {
   accept?.();
+  if (key === PROJECTS_INDEX_KEY) originalIndex = bytes ?? null;
   if (key === WORLDS_KEY) originalWorld = bytes ?? null;
   loadedKeys.add(key);
   // Empty files normally encode removal. Neither index is removed this way.
@@ -89,15 +91,24 @@ function remember({ key, value, accept, bytes }: Awaited<ReturnType<typeof readD
 
 /** Desktop, or a server keeping this person's work: reads the settings before the first render. */
 export async function loadDesktopStorage(): Promise<void> {
-  if (!storageBridge()) return;
+  const storage = storageBridge();
+  // A late write from a previous device must not delay this device's list or show its retry action.
+  if (loadedStorage && loadedStorage !== storage) pendingWrites.clear();
+  loadedStorage = storage;
+  const problem = indexFailure();
+  savedDesktopIndex = null;
   originalIndex = null;
   worldSaveBlocked = false;
   originalWorld = null;
   desktopValues.clear();
   failedProjectWrites.clear();
   loadedKeys.clear();
+  if (problem) indexListeners.forEach(notify => notify());
+  if (!storage) return;
   const values = await Promise.all(settings.map(key => readDesktopValue(key)));
+  if (storageBridge() !== storage) return;
   for (const entry of values) remember(entry);
+  if (isDesktop()) savedDesktopIndex = readStoredValue(PROJECTS_INDEX_KEY);
 }
 
 /** Validate the whole pair (including earlier reads by a report) before accepting new revisions. */
@@ -161,9 +172,10 @@ export function writeStoredValue(
   fallback?: () => string,
 ): void | Promise<void> {
   // Recheck at the write boundary, including imports, retries and changes from other tabs.
+  let changedVisit = false;
   if (key === PROJECTS_INDEX_KEY) {
-    parseProjectIndex(readStoredValue(key));
-    parseProjectIndex(value);
+    const previous = parseProjectIndex(readStoredValue(key));
+    changedVisit = previous.lastOpenedId !== parseProjectIndex(value).lastOpenedId;
   }
   const storage = storageBridge();
   if (!storage) {
@@ -174,7 +186,19 @@ export function writeStoredValue(
   loadedKeys.add(key);
   const previous = pendingWrites.get(key);
   const ready = (previous ?? Promise.resolve()).catch(() => {});
-  const save = (data: string) => storage.write(key, new TextEncoder().encode(data).buffer);
+  const desktopIndex = key === PROJECTS_INDEX_KEY && isDesktop();
+  const save = async (data: string) => {
+    const bytes = new TextEncoder().encode(data).buffer;
+    if (!desktopIndex) return storage.write(key, bytes);
+    try {
+      await storage.write(key, bytes);
+    } catch (error) {
+      if (changedVisit && storageBridge() === storage && sameProjectList(savedDesktopIndex, data))
+        return;
+      throw error;
+    }
+    if (storageBridge() === storage) savedDesktopIndex = data;
+  };
   // Observe both promises immediately, even if the dependency fails before the previous write ends.
   const write = (after ? Promise.allSettled([ready, after]) : ready).then(async results => {
     const dependency = results?.[1];
@@ -190,7 +214,7 @@ export function writeStoredValue(
   const finish = (failure?: 'failed' | 'conflict') => {
     if (pendingWrites.get(key) !== write) return;
     pendingWrites.delete(key);
-    const index = key === PROJECTS_INDEX_KEY && Boolean(storage.readForCache);
+    const index = desktopIndex || (key === PROJECTS_INDEX_KEY && Boolean(storage.readForCache));
     if ((!index && !relatedProjectFile(key)) || storageBridge() !== storage) return;
     if (failure) failedProjectWrites.set(key, failure);
     else failedProjectWrites.delete(key);
