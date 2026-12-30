@@ -99,11 +99,10 @@ function TimelineEditor({
   onImportFiles,
   config,
 }: Props) {
-  const [review, setReview] = useState(false);
+  const [dialog, setDialog] = useState<'review' | 'delivery' | null>(null);
   useEffect(() => {
-    if (!active) setReview(false);
+    if (!active) setDialog(null);
   }, [active]);
-  const [deliveryOpen, setDeliveryOpen] = useState(false);
   const [pick, setPick] = useState<TimelinePick>(null);
   const [playhead, setPlayhead] = useState(0);
   const [zoom, setZoom] = useState(1);
@@ -194,20 +193,20 @@ function TimelineEditor({
         onRemove={remove}
         onSnap={() => setSnap(!snap)}
         onZoom={setZoom}
-        onOpenDelivery={() => setDeliveryOpen(true)}
+        onOpenDelivery={() => setDialog('delivery')}
         onToCanvas={onToCanvas}
       />
       <EditAssistant project={saved} update={update} config={config} toast={toast} />
-      {active && review && (
-        <SpeechReview project={saved} update={update} onClose={() => setReview(false)} />
+      {active && dialog === 'review' && (
+        <SpeechReview project={saved} update={update} onClose={() => setDialog(null)} />
       )}
-      {deliveryOpen && (
+      {active && dialog === 'delivery' && (
         <FilmDeliveryDialog
           project={saved}
           update={update}
           shotId={pick?.kind === 'shot' ? pick.id : (shotAt?.id ?? '')}
           onImportFiles={onImportFiles}
-          onClose={() => setDeliveryOpen(false)}
+          onClose={() => setDialog(null)}
         />
       )}
       <div className="fo-timeline-body">
@@ -221,7 +220,7 @@ function TimelineEditor({
             pick={pick}
             gestures={gestures}
             onSeek={seek}
-            onRecognize={() => setReview(true)}
+            onRecognize={() => setDialog('review')}
             onPick={setPick}
             onOpen={onPreview}
             commit={commit}
