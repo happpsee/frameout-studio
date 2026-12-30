@@ -589,6 +589,32 @@
   gap: 10px;
   margin-top: 7px;
 }
+/* Wrap before a translated action can shrink beneath its label. Keep Generate on the right. */
+.fo-studio:not(.is-desktop) .fo-composer-bottom {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 6px;
+}
+@media (max-width: 440px) {
+  /* Keep the label accessible while the mode and size share a row above the prompt. */
+  .fo-studio:not(.is-desktop) .fo-composer-top:has(.fo-composer-params) > label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .fo-studio:not(.is-desktop) .fo-composer-params + .fo-select[data-variant='compact'] {
+    margin-left: 0;
+  }
+  .fo-studio:not(.is-desktop) .fo-composer-bottom .fo-optimize-button {
+    padding-inline: 0;
+  }
+  .fo-studio:not(.is-desktop) .fo-composer-bottom .fo-generate-button {
+    flex-basis: 100%;
+    justify-content: center;
+  }
+}
 .fo-generation-state {
   font:
     var(--fo-t-xs) Arial,
