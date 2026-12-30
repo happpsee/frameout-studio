@@ -4,7 +4,8 @@
 import type { ProjectIndexEntry } from '@frameout/shared';
 import { storageBridge } from '../../platform';
 import { msg } from '../../i18n';
-import { parseProjectIndex } from './merge-index';
+import { mergeIndex, parseProjectIndex } from './merge-index';
+import { notifyProjectsChanged } from './projects';
 import { browserMedia, encodeMedia } from './media-store';
 import { readProject } from './read-project';
 import {
@@ -13,6 +14,7 @@ import {
   PROJECTS_INDEX_KEY,
   ProjectConflict,
   UnconfirmedIndexSave,
+  indexFailure,
   readStoredValue,
   writeStoredValue,
 } from './desktop-storage';
@@ -108,30 +110,66 @@ const browserProjects = () =>
     entry => entry.deletedAt === undefined,
   );
 
-/** How many of them are not on the server yet (its project list, as the page last read it). */
-export function browserProjectsToUpload() {
+const displayTitle = (entry: ProjectIndexEntry) =>
+  typeof entry.title === 'string' && entry.title.trim() ? entry.title : entry.id;
+
+export function browserUploadChoices() {
   try {
     const server = new Set(parse(readStoredValue(PROJECTS_INDEX_KEY)).projects.map(p => p.id));
-    return browserProjects().filter(entry => !server.has(entry.id)).length;
+    return browserProjects()
+      .filter(entry => !server.has(entry.id))
+      .map(entry => ({ id: entry.id, title: displayTitle(entry) }));
   } catch {
     return null;
   }
 }
 
-/** Copies them to the server storage; returns how many were copied. */
-export async function uploadBrowserProjects(progress?: (done: number, total: number) => void) {
+export const browserProjectsToUpload = () => browserUploadChoices()?.length ?? null;
+
+interface UploadOptions {
+  selected?: ReadonlySet<string>;
+  onSkipped?: (ids: string[]) => void;
+  onUploaded?: (id: string) => void;
+  signal?: AbortSignal;
+}
+
+/** Stop only between projects. A file and its list entry must finish together. */
+export async function uploadBrowserProjects(
+  progress?: (done: number, total: number) => void,
+  { selected, signal, onSkipped, onUploaded }: UploadOptions = {},
+) {
   const storage = storageBridge();
   if (!storage) throw new Error('No server storage');
-  const stored = await storage.read(PROJECTS_INDEX_KEY);
-  const server = parse(stored);
-  const have = new Set(server.projects.map(entry => entry.id));
-  const todo = browserProjects().filter(entry => !have.has(entry.id));
+  let base = readStoredValue(PROJECTS_INDEX_KEY);
+  let server = parse(await storage.read(PROJECTS_INDEX_KEY));
+  const checkSession = () => {
+    if (storageBridge() !== storage || indexFailure())
+      throw new Error(
+        msg(
+          '请检查登录状态和项目列表保存状态后重试。',
+          'Check your sign-in and project list save status before retrying.',
+        ),
+      );
+  };
+  checkSession();
+  const current = parse(readStoredValue(PROJECTS_INDEX_KEY));
+  const have = new Set([...server.projects, ...current.projects].map(entry => entry.id));
+  const todo = browserProjects().filter(
+    entry => (!selected || selected.has(entry.id)) && !have.has(entry.id),
+  );
+  if (selected) {
+    const ready = new Set(todo.map(entry => entry.id));
+    onSkipped?.([...selected].filter(id => !ready.has(id)));
+  }
   const uploaded = new Map<string, string>();
   for (const [done, { storage: where, ...entry }] of todo.entries()) {
+    if (signal?.aborted) return done;
+    checkSession();
     progress?.(done, todo.length);
-    const title = typeof entry.title === 'string' && entry.title.trim() ? entry.title : entry.id;
+    const title = displayTitle(entry);
     const { state, project, checkpoints } = readSource(entry.id, where === 'legacy', title);
     const media = await readMedia(state, entry, uploaded, title);
+    checkSession();
     try {
       for (const [id, blob] of media) {
         const data = await encodeMedia(blob);
@@ -147,18 +185,25 @@ export async function uploadBrowserProjects(progress?: (done: number, total: num
         if (checkpoints)
           await storage.write(`frameout-checkpoints-${entry.id}`, bytes(checkpoints));
       }
-      // After each project, so stopping halfway keeps the ones already copied.
-      if (!storage.versionedIndex) {
-        // Older hosts cannot reconcile writes. Preserve the fresh list loaded for this upload.
-        server.projects.push(entry);
-        await storage.write(PROJECTS_INDEX_KEY, bytes(JSON.stringify(server)));
-        continue;
-      }
-      // Append to the same local base the lobby edits. The server writer reconciles any
-      // other projects from the fresh read above without treating them as local creations.
-      const index = parse(readStoredValue(PROJECTS_INDEX_KEY));
-      if (!index.projects.some(project => project.id === entry.id)) index.projects.push(entry);
-      await writeStoredValue(PROJECTS_INDEX_KEY, JSON.stringify(index));
+      checkSession();
+      // Keep in-tab edits. Versioned hosts already reconcile remote changes in the writer.
+      const local = readStoredValue(PROJECTS_INDEX_KEY);
+      const index = storage.versionedIndex
+        ? parse(local)
+        : parse(mergeIndex(base, local ?? JSON.stringify(parse(null)), JSON.stringify(server)));
+      if (index.projects.some(project => project.id === entry.id))
+        throw new ProjectConflict(
+          msg(
+            '项目列表已变化，请重新选择。',
+            'The project list changed. Select the projects again.',
+          ),
+        );
+      index.projects.push(entry);
+      base = JSON.stringify(index);
+      await writeStoredValue(PROJECTS_INDEX_KEY, base);
+      if (!storage.versionedIndex) server = index;
+      notifyProjectsChanged();
+      onUploaded?.(entry.id);
     } catch (cause) {
       if (cause instanceof ProjectConflict)
         throw new ProjectConflict(

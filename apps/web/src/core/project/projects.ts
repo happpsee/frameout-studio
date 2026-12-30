@@ -137,7 +137,7 @@ function changeIndex(change: (index: ProjectIndex) => boolean | void) {
   const index: ProjectIndex = JSON.parse(JSON.stringify(readIndex().index));
   if (change(index) === false) return;
   storeIndex(JSON.stringify(index));
-  listeners.forEach(listener => listener());
+  notifyProjectsChanged();
 }
 
 function newId(): string {
@@ -290,11 +290,11 @@ export async function saveImportedProject(state: ProjectState): Promise<ProjectS
     }
     memoryIndex = null;
   } catch (error) {
-    if (error instanceof UnconfirmedIndexSave) listeners.forEach(listener => listener());
+    if (error instanceof UnconfirmedIndexSave) notifyProjectsChanged();
     else await Promise.resolve(removeStoredValue(key)).catch(() => {});
     throw error;
   }
-  listeners.forEach(listener => listener());
+  notifyProjectsChanged();
   return entry;
 }
 
@@ -348,6 +348,11 @@ export function purgeDeletedProjects(now = Date.now()): void {
     index.projects = index.projects.filter(entry => !ids.has(entry.id));
   });
   removeAfterIndexSave(keys);
+}
+
+/** Refresh open subscribers after another workflow commits an index change. */
+export function notifyProjectsChanged() {
+  listeners.forEach(listener => listener());
 }
 
 export function subscribeProjects(listener: () => void): () => void {
