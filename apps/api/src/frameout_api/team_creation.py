@@ -3,7 +3,7 @@
 import secrets
 from datetime import UTC, datetime
 
-from sqlalchemy import ForeignKey, String, select
+from sqlalchemy import ForeignKey, String, func, select
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from .store import Base, StoreError, User
@@ -26,17 +26,20 @@ class TeamCreation(Base):
     name: Mapped[str] = mapped_column(String(40))
 
 
-def create_team(db: Session, user_id: int, name: str, request_id: str | None) -> str:
+def create_team(
+    db: Session, user_id: int, name: str, request_id: str | None, limit: int | None
+) -> str:
     name = name.strip()[:40]
     if not name:
         raise StoreError(422, "EMPTY_TEAM_NAME", "请填写团队名称")
-    if request_id is not None:
-        # A first request has no receipt to lock. Order workers on the same creator
-        # before checking, including SQLite where SELECT FOR UPDATE is ignored.
+    if request_id is not None or limit is not None:
+        # Order even unnumbered requests on the same creator before counting.
+        # SQLite ignores SELECT FOR UPDATE, so take its writer lock first.
         if db.get_bind().dialect.name == "sqlite":
             db.connection().exec_driver_sql("BEGIN IMMEDIATE")
         else:
             db.execute(select(User.id).where(User.id == user_id).with_for_update())
+    if request_id is not None:
         previous = db.get(TeamCreation, (user_id, request_id))
         if previous:
             if previous.name != name:
@@ -44,6 +47,20 @@ def create_team(db: Session, user_id: int, name: str, request_id: str | None) ->
                     409, "TEAM_REQUEST_CHANGED", "请求编号已用于其他团队，请核对后再试"
                 )
             return previous.team_id
+
+    # An existing creation remains retrievable even when the limit has since fallen.
+    if limit == 0:
+        raise StoreError(
+            409, "TEAM_CREATION_LIMIT", "本站已暂停新建团队，仍可使用已有团队或受邀加入"
+        )
+    if limit is not None:
+        owned = db.scalar(select(func.count()).select_from(Team).where(Team.created_by == user_id))
+        if (owned or 0) >= limit:
+            raise StoreError(
+                409,
+                "TEAM_CREATION_LIMIT",
+                f"每个账号最多创建 {limit} 个团队，仍可使用已有团队或受邀加入",
+            )
 
     team = Team(id=secrets.token_hex(8), name=name, created_by=user_id)
     db.add(team)

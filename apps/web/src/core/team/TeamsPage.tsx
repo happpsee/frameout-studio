@@ -50,7 +50,7 @@ function NewTeam({ onCreated }: { onCreated: (id: string) => void }) {
       onCreated(team.id);
     } catch (reason) {
       if (sessionId !== accountSnapshot().sessionId) return;
-      const { status } = (reason ?? {}) as { status?: number };
+      const { status, code } = (reason ?? {}) as { status?: number; code?: string };
       if (!status || status === 408 || status >= 500) {
         // The POST may already have committed. A refresh must never repeat it.
         void loadTeams();
@@ -62,7 +62,14 @@ function NewTeam({ onCreated }: { onCreated: (id: string) => void }) {
         );
       } else {
         attempt.current = null;
-        setError(failed(reason));
+        setError(
+          code === 'TEAM_CREATION_LIMIT'
+            ? msg(
+                failed(reason),
+                'Team creation limit reached. You can still use existing teams or accept an invitation.',
+              )
+            : failed(reason),
+        );
       }
     } finally {
       if (attempt.current) attempt.current.pending = false;
