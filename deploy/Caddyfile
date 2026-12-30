@@ -1,20 +1,70 @@
 {$FRAMEOUT_DOMAIN} {
     encode zstd gzip
 
-    # Match the backend's 16 MiB request limit, including JSON/base64 bytes.
-    @regular not path /api/account/shares /api/account/teams/*/episodes/*/deliver
-    request_body @regular {
-        max_size 16777216
+    # Select one limit before proxying. The app can lower its 500 MiB upload ceiling.
+    @engineUpload {
+        method POST
+        path /api/v1/files /api/v1/files/
+    }
+    handle @engineUpload {
+        request_body {
+            max_size 524288000
+        }
+    }
+
+    # Only raw media uploads to an individual project, never JSON edits or renders.
+    @projectMedia {
+        method POST
+        path_regexp project (?i)^/api/v1/projects/[a-z0-9]{1,40}/media/?$
+        header_regexp media Content-Type (?i)^(image|video|audio)/
+    }
+    handle @projectMedia {
+        request_body {
+            max_size 104857600
+        }
+    }
+
+    # The browser sends binary PUTs and conditional migration copies (media or canvas).
+    @storagePut {
+        method PUT
+        path_regexp save (?i)^/api/storage/[a-z0-9_.:-]{1,160}/?$
+        header Content-Type application/octet-stream
+    }
+    handle @storagePut {
+        request_body {
+            max_size 115343360
+        }
+    }
+    @storageCreate {
+        method POST
+        path_regexp create (?i)^/api/storage/(media-[a-z0-9_-]{1,115}|frameout-project-[a-z0-9]{1,40})/create/?$
+        header Content-Type application/octet-stream
+    }
+    handle @storageCreate {
+        request_body {
+            max_size 115343360
+        }
     }
 
     # Per-shot video plus multipart headers.
-    request_body /api/account/teams/*/episodes/*/deliver {
-        max_size 105906176
+    handle /api/account/teams/*/episodes/*/deliver {
+        request_body {
+            max_size 105906176
+        }
     }
 
     # Exported movie uploads.
-    request_body /api/account/shares {
-        max_size 314572800
+    handle /api/account/shares {
+        request_body {
+            max_size 314572800
+        }
+    }
+
+    # Ordinary requests, including JSON/base64 bytes, stay at 16 MiB.
+    handle {
+        request_body {
+            max_size 16777216
+        }
     }
 
     # Default upstream read/header timeouts are not shortened: image generation

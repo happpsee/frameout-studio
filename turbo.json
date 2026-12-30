@@ -32,7 +32,12 @@
     },
     "@frameout/server#test": {
       "dependsOn": ["sources", "@frameout/api#sources"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tools/*.mts", "$TURBO_ROOT$/compose.yaml"]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/tools/*.mts",
+        "$TURBO_ROOT$/compose.yaml",
+        "$TURBO_ROOT$/deploy/Caddyfile"
+      ]
     },
     "@frameout/server#typecheck": {
       "dependsOn": ["sources"],
