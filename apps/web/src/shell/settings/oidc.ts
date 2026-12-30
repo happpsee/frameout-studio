@@ -7,6 +7,8 @@ export interface OidcConfig {
   only: boolean;
   /** Existing accounts also need the company provider for new sign-ins. */
   password_disabled?: boolean;
+  /** Company sign-in can link an existing user, but will not make a new account. */
+  provisioning_disabled?: boolean;
   web_sign_in_url?: string;
 }
 let oidcConfigLoad: Promise<OidcConfig> | null = null;

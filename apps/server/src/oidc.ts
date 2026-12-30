@@ -52,6 +52,7 @@ async function desktopPolicy(site: string | null, fetchImpl: FetchImpl) {
     enabled?: boolean;
     only?: boolean;
     password_disabled?: boolean;
+    provisioning_disabled?: boolean;
   };
   if (typeof config?.enabled !== 'boolean') throw new Error('Invalid sign-in settings');
   const strict = config.password_disabled === true;
@@ -59,6 +60,7 @@ async function desktopPolicy(site: string | null, fetchImpl: FetchImpl) {
     ...off,
     only: strict || config.only === true,
     password_disabled: strict,
+    ...(config.provisioning_disabled === true && { provisioning_disabled: true }),
     ...(strict && { web_sign_in_url: site }),
   };
 }
@@ -105,7 +107,15 @@ export function oidcRoutes(settings: Settings, fetchImpl: FetchImpl): Router {
       return void res.redirect(303, FAILED);
     try {
       const answer = await ask('POST', '/oidc/callback', { body: { state, code } });
-      if (!answer.ok) return void res.redirect(303, FAILED);
+      if (!answer.ok) {
+        // Old clients recognize signin=oidc-failed. Never put provider messages in the URL.
+        if (answer.status === 403) {
+          const denied = (await answer.json()) as { error?: { code?: string } };
+          if (denied?.error?.code === 'OIDC_PROVISIONING_DISABLED')
+            return void res.redirect(303, FAILED + '&oidc_reason=provisioning');
+        }
+        return void res.redirect(303, FAILED);
+      }
       const { token } = (await answer.json()) as { token: string };
       res.cookie(SIGNED_COOKIE, token, cookieOptions(req, 1)).redirect(303, DONE);
     } catch {

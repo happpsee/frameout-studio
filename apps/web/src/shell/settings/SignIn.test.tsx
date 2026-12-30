@@ -106,3 +106,31 @@ it('directs a desktop user to the site when the local app cannot complete compan
   expect(screen.queryByLabelText('邮箱')).toBeNull();
   expect(screen.queryByRole('button')).toBeNull();
 });
+
+it('retains enterprise sign-in without promising new invited users an account when both routes are closed', async () => {
+  auth.oidcConfig.mockResolvedValue({
+    enabled: true,
+    only: true,
+    password_disabled: true,
+    provisioning_disabled: true,
+    name: 'Studio',
+  });
+  render(<JoinInvitation token={'x'.repeat(43)} />);
+  expect(await screen.findByRole('button', { name: /Studio/ })).toBeTruthy();
+  expect(screen.getByText(/联系管理员/, { selector: 'p' })).toBeTruthy();
+  expect(screen.queryByText(/首次使用帧外/)).toBeNull();
+  expect(screen.queryByText('注册新账号')).toBeNull();
+});
+
+it('preserves registration and enterprise sign-in when only OIDC provisioning is paused', async () => {
+  auth.oidcConfig.mockResolvedValue({
+    enabled: true,
+    only: false,
+    provisioning_disabled: true,
+    name: 'Studio',
+  });
+  render(<JoinInvitation token={'x'.repeat(43)} />);
+  expect(await screen.findByRole('button', { name: /Studio/ })).toBeTruthy();
+  expect(screen.getByText(/请先注册/, { selector: 'p' })).toBeTruthy();
+  expect(screen.getByText('注册新账号')).toBeTruthy();
+});

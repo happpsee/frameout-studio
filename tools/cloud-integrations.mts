@@ -13,7 +13,11 @@ function checkIdentity(api: Env) {
   const issuer = api.FRAMEOUT_OIDC_ISSUER;
   const client = api.FRAMEOUT_OIDC_CLIENT_ID;
   const secret = api.FRAMEOUT_OIDC_CLIENT_SECRET;
-  const flags = ['FRAMEOUT_OIDC_ONLY', 'FRAMEOUT_OIDC_DISABLE_PASSWORD'];
+  const flags = [
+    'FRAMEOUT_OIDC_ONLY',
+    'FRAMEOUT_OIDC_DISABLE_PASSWORD',
+    'FRAMEOUT_OIDC_DISABLE_PROVISIONING',
+  ];
   for (const flag of flags) {
     if (!['0', '1'].includes(api[flag] || '0')) throw new Error(flag + ' 只能留空或填 0、1');
   }
@@ -24,6 +28,8 @@ function checkIdentity(api: Env) {
     throw new Error(
       '启用企业登录或企业代发时需同时设置 FRAMEOUT_OIDC_ISSUER、FRAMEOUT_OIDC_CLIENT_ID 和 FRAMEOUT_OIDC_CLIENT_SECRET',
     );
+  if (api.FRAMEOUT_OIDC_DISABLE_PROVISIONING === '1' && !api.FRAMEOUT_PUBLIC_URL?.trim())
+    throw new Error('暂停企业自动开户时需配置 FRAMEOUT_PUBLIC_URL');
   if (!httpsUrl(issuer))
     throw new Error('FRAMEOUT_OIDC_ISSUER 需为 HTTPS 地址，不含用户信息、查询参数及片段');
   if (
