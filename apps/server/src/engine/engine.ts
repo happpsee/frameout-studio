@@ -195,11 +195,15 @@ export class Engine {
 
   /** The caller has what it needs from a finished task; forget it. */
   async acknowledge(id: string): Promise<void> {
-    if (!isFinished(this.#require(id).status))
-      throw new EngineError('NOT_FINISHED', '任务还没有结束');
-    this.#tasks.delete(id);
-    for (const listener of this.#listeners) listener({ type: 'removed', id });
-    await queue(`task:${id}`, () => this.#store.remove(id));
+    const task = this.#require(id);
+    if (!isFinished(task.status)) throw new EngineError('NOT_FINISHED', '任务还没有结束');
+    // Keep the task visible and the id occupied until its durable removal succeeds.
+    await queue(`task:${id}`, async () => {
+      if (this.#tasks.get(id) !== task) throw new EngineError('NOT_FOUND', '找不到这个任务');
+      await this.#store.remove(id);
+      this.#tasks.delete(id);
+      for (const listener of this.#listeners) listener({ type: 'removed', id });
+    });
   }
 
   /** Starts queued tasks, oldest first, while their group is under the limit and has a key. */
