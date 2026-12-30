@@ -5,7 +5,7 @@ import { editWithLookHistory, isVersion } from '../storyboard/input-versions';
 import { msg } from '../../i18n';
 import { readWorldFile } from './world-file';
 import { loadDesktopKeys, UnconfirmedLibrarySave, WORLDS_KEY } from '../project/desktop-storage';
-import { discardImportedMedia, putMedia } from '../project/media-store';
+import { discardUnusedPictures, savePicture } from './world-media';
 import { randomId } from '../project/random-id';
 
 export { WORLDS_KEY, UnconfirmedLibrarySave };
@@ -228,15 +228,20 @@ let lastWrite = Promise.resolve();
  * Applies a change to what is saved now and saves it. Changes go one after another, across tabs
  * too, so two windows editing at once both keep their changes.
  */
-export function editLibrary(change: (draft: WorldLibrary) => void): Promise<WorldLibrary> {
+export function editLibrary(
+  change: (draft: WorldLibrary, retire: (image: AssetImage) => void) => void,
+): Promise<WorldLibrary> {
   async function commit() {
     await loadLibrary();
     // An inconclusive save invalidates the cached bytes. Read again before editing.
     await loadDesktopKeys([WORLDS_KEY]);
-    const { library: draft, save } = readWorldFile(cleanLibrary, true);
-    editWithLookHistory(draft, change);
+    const { library: draft, orphans, save } = readWorldFile(cleanLibrary, true);
+    const removed = new Set<string>();
+    editWithLookHistory(draft, next => change(next, image => removed.add(image.mediaId)));
     await save();
-    return settle(draft);
+    settle(draft);
+    if (removed.size) await discardUnusedPictures(removed, [...draft.assets, ...orphans]);
+    return draft;
   }
   const write = lastWrite.then(async () =>
     navigator.locks ? await navigator.locks.request(WORLDS_KEY, commit) : await commit(),
@@ -285,7 +290,6 @@ export async function createAsset(
   const look = newLook(msg('默认', 'Default'));
   // A character's first picture is the front of its sheet; anything else's is just a picture.
   const view = kind === 'character' ? SHEET_VIEWS[0] : '';
-  if (firstImage) look.images.push({ mediaId: await putMedia(firstImage), view });
   const asset: WorldAsset = {
     id: randomId(),
     worldId,
@@ -296,17 +300,18 @@ export async function createAsset(
     looks: [look],
     createdAt: Date.now(),
   };
-  try {
-    await editLibrary(draft => {
+  const add = () =>
+    editLibrary(draft => {
       if (!draft.worlds.some(world => world.id === worldId))
         throw new Error(msg('目标世界观已不存在', 'The destination world no longer exists.'));
       draft.assets.push(asset);
     });
-  } catch (error) {
-    if (!(error instanceof UnconfirmedLibrarySave) && look.images.length)
-      await discardImportedMedia(look.images[0].mediaId).catch(() => {});
-    throw error;
-  }
+  if (firstImage)
+    await savePicture(firstImage, mediaId => {
+      look.images.push({ mediaId, view });
+      return add();
+    });
+  else await add();
   return asset;
 }
 
@@ -328,10 +333,13 @@ export function updateAsset(
 }
 
 export async function removeAsset(id: string) {
-  const asset = (await loadLibrary()).assets.find(item => item.id === id);
-  await editLibrary(draft => void (draft.assets = draft.assets.filter(item => item.id !== id)));
-  for (const look of asset?.looks ?? [])
-    for (const image of look.images) await discardImportedMedia(image.mediaId).catch(() => {});
+  await editLibrary((draft, retire) => {
+    draft.assets = draft.assets.filter(asset => {
+      if (asset.id !== id) return true;
+      for (const look of asset.looks) look.images.forEach(retire);
+      return false;
+    });
+  });
 }
 
 export async function addLook(assetId: string, name: string): Promise<AssetLook> {
@@ -357,18 +365,17 @@ export function updateLook(
 
 /** Puts a picture on a look, in place of the one it had for that view, if any. */
 export async function setLookImage(assetId: string, lookId: string, view: string, image: Blob) {
-  const mediaId = await putMedia(image);
-  let replaced: string | undefined;
-  await editLibrary(draft => {
-    const look = draft.assets.find(item => item.id === assetId)?.looks.find(l => l.id === lookId);
-    if (!look) return;
-    const index = view ? look.images.findIndex(item => item.view === view) : -1;
-    if (index >= 0) {
-      replaced = look.images[index].mediaId;
-      look.images[index] = { mediaId, view };
-    } else look.images.push({ mediaId, view });
-  });
-  if (replaced) await discardImportedMedia(replaced).catch(() => {});
+  await savePicture(image, mediaId =>
+    editLibrary((draft, retire) => {
+      const look = draft.assets.find(item => item.id === assetId)?.looks.find(l => l.id === lookId);
+      if (!look) throw new Error(msg('目标造型已不存在', 'The destination look no longer exists.'));
+      const index = view ? look.images.findIndex(item => item.view === view) : -1;
+      if (index >= 0) {
+        retire(look.images[index]);
+        look.images[index] = { mediaId, view };
+      } else look.images.push({ mediaId, view });
+    }),
+  );
 }
 
 /** Records that this asset is now `link.version` of a team asset. */

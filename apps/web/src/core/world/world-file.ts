@@ -39,6 +39,7 @@ export function readWorldFile(cleanLibrary: (raw: unknown) => WorldLibrary, edit
   }
   return {
     library: clean,
+    orphans,
     save: () =>
       saveWorldLibrary(
         JSON.stringify({ worlds: clean.worlds, assets: [...clean.assets, ...orphans] }),
