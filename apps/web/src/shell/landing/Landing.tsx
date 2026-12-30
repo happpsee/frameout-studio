@@ -3,12 +3,12 @@ import { msg, useLocale } from '../../i18n';
 import { useRef } from 'react';
 import Icon from '../../ui/Icon';
 import { useLandingMotion } from './useLandingMotion';
-import { requestExample } from '../misc/examples';
+import type { StudioExample } from '../misc/examples';
 import '../../styles/landing-zh.css';
 import '../../styles/landing-examples.css';
 
 interface LandingProps {
-  onOpenStudio: () => void;
+  onOpenStudio: (example?: StudioExample['id']) => void;
 }
 const ASSETS = '/assets/';
 const inspirationFrames = () => [
@@ -467,10 +467,7 @@ export default function Landing({ onOpenStudio }: LandingProps) {
                 className="showcase-card"
                 key={frame.id}
                 aria-label={msg(`打开示例「${frame.name}」`, `Open the “${frame.name}” example`)}
-                onClick={() => {
-                  requestExample(frame.id);
-                  onOpenStudio();
-                }}
+                onClick={() => onOpenStudio(frame.id)}
               >
                 <span className="showcase-image">
                   <img src={`${ASSETS}${frame.image}`} alt={frame.alt} loading="lazy" />

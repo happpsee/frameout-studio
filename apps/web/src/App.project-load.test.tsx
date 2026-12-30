@@ -11,7 +11,7 @@ import {
 } from './core/project/desktop-storage';
 import { initialState } from './core/project/project';
 import { setServerStorage } from './platform';
-import { requestExample } from './shell/misc/examples';
+import { bindExampleRequest } from './shell/misc/examples';
 
 vi.mock('./shell/lobby/Lobby', () => ({
   default: ({ onOpenProject }: { onOpenProject: (id: string) => void }) => (
@@ -206,7 +206,7 @@ it('keeps a failed example request for its own project and never imports it into
   );
   localStorage.setItem('frameout-project-another', restored);
   render(<App />);
-  requestExample('forest');
+  bindExampleRequest('film', 'forest');
   fireEvent.click(await screen.findByText('打开短片'));
   await screen.findByRole('dialog');
   fireEvent.click(await screen.findByRole('button', { name: '返回项目列表' }));

@@ -1,4 +1,5 @@
 import { JoinInvitation, invitation } from './core/team/JoinInvitation';
+import { creationFailure } from './core/project/new-project';
 import IndexGuard from './core/project/IndexGuard';
 import { msg, useLocale } from './i18n';
 import ProjectLoadFailure from './shell/ProjectLoadFailure';
@@ -30,8 +31,17 @@ const TITLES = {
 };
 
 /** An old address that names no project opens the last one used. */
-function LastProject() {
-  return <Navigate to={`/studio/${defaultProjectId()}`} replace />;
+function LastProject({ onBack }: { onBack: () => void }) {
+  const id = defaultProjectId();
+  if (id) return <Navigate to={`/studio/${id}`} replace />;
+  return (
+    <div role="alert" className="fo-page-status">
+      {creationFailure()}
+      <button type="button" onClick={onBack}>
+        {msg('返回项目列表', 'Back to projects')}
+      </button>
+    </div>
+  );
 }
 
 function Pages({ blocked }: { blocked: boolean }) {
@@ -107,7 +117,7 @@ function Pages({ blocked }: { blocked: boolean }) {
           <Route path="/" element={startsWithIntro ? landing : lobby} />
           <Route path="/intro" element={landing} />
           <Route path="/projects" element={lobby} />
-          <Route path="/studio" element={<LastProject />} />
+          <Route path="/studio" element={<LastProject onBack={showLobby} />} />
           {/* The studio is drawn below, outside the routes, so it can stay mounted while hidden. */}
           <Route path="/studio/:projectId" element={null} />
           <Route path="*" element={<Navigate to="/" replace />} />

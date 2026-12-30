@@ -62,20 +62,10 @@ export const studioExamples = (): readonly StudioExample[] => [
 
 export const findExample = (id: string) => studioExamples().find(example => example.id === id);
 
-// The landing page and the studio are siblings; the request waits here until the studio opens.
-let requested: StudioExample['id'] | null = null;
-export function requestExample(id: StudioExample['id']) {
-  requested = id;
-}
-/** The pending example, left in place for the studio to take. */
-export function peekExampleRequest(): StudioExample | undefined {
-  return requested ? findExample(requested) : undefined;
-}
-// Opening can fail or be cancelled. Only the intended canvas may import the example on retry.
+// Only a successfully created project may receive an example, including after a failed open.
 const pending = new Map<string, StudioExample['id']>();
-export function bindExampleRequest(projectId: string) {
-  if (requested) pending.set(projectId, requested);
-  requested = null;
+export function bindExampleRequest(projectId: string, example: StudioExample['id']) {
+  pending.set(projectId, example);
 }
 export function takeExampleRequest(projectId: string): StudioExample | undefined {
   const id = pending.get(projectId);

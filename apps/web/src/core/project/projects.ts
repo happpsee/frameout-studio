@@ -1,3 +1,4 @@
+import { storageBridge } from '../../platform';
 import type { ProjectWorld } from '../world/cast';
 import { cleanTeam, type Team } from '../team/teams';
 import { readProject } from './read-project';
@@ -247,13 +248,34 @@ export function createProject(
     ...(world && { world }),
     ...(notes && { notes }),
   });
-  void writeStoredValue(projectDataKeys(entry.id).project, JSON.stringify(project))?.catch(
-    () => {},
-  );
-  changeIndex(index => {
-    index.projects.push({ ...entry });
-  });
+  const keys = projectDataKeys(entry.id);
+  const browser = !storageBridge();
+  if (
+    findStored(entry.id) ||
+    (browser &&
+      (readStoredValue(keys.project) !== null || readStoredValue(keys.checkpoints) !== null))
+  )
+    throw new ProjectConflict();
+  const body = JSON.stringify(project);
+  void writeStoredValue(keys.project, body)?.catch(() => {});
+  try {
+    // The in-memory fallback keeps an older workspace readable. It cannot confirm a new project.
+    void appendProject(entry)?.catch(() => {});
+    memoryIndex = null;
+  } catch (error) {
+    if (browser && readStoredValue(keys.project) === body) removeStoredValue(keys.project);
+    throw error;
+  }
+  notifyProjectsChanged();
   return entry;
+}
+
+function appendProject(entry: ProjectSummary) {
+  const index = readIndex().index;
+  return writeStoredValue(
+    PROJECTS_INDEX_KEY,
+    JSON.stringify({ ...index, projects: [...index.projects, entry] }),
+  );
 }
 
 /** Commit an imported project under fresh keys. The library is updated after its data is durable. */
@@ -280,10 +302,8 @@ async function commitImport(state: ProjectState, id: string): Promise<ProjectSum
   try {
     // The normal loader accepts versions inline; the next autosave separates them.
     await writeStoredValue(key, JSON.stringify(serializeProject(state)));
-    const index = readIndex().index;
-    const raw = JSON.stringify({ ...index, projects: [...index.projects, entry] });
     try {
-      await writeStoredValue(PROJECTS_INDEX_KEY, raw);
+      await appendProject(entry);
     } catch (error) {
       if (error instanceof UnconfirmedIndexSave) throw error;
       // Desktop writes update the in-memory value before disk I/O. Remove just our entry
