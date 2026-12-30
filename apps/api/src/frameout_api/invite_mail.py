@@ -88,7 +88,8 @@ class InviteMail:
         url = f"{self.public}/#/join/{token}"
         message.set_content(
             f"你收到了帧外团队「{team}」的邀请。\n\n"
-            f"请在 {self.lifetime_days} 天内打开下方链接，用收件邮箱登录或注册并确认加入。\n\n{url}\n\n"
+            f"请在 {self.lifetime_days} 天内打开下方链接，用收件邮箱登录并确认加入。\n"
+            f"还没有账号且注册入口未开放时，请联系管理员。\n\n{url}\n\n"
             "链接仅供你本人使用。如不认识邀请方，请忽略这封邮件。\n"
         )
         context = ssl.create_default_context()

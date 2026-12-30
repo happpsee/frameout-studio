@@ -5,6 +5,7 @@ import time
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+import pytest
 import requests
 from fastapi.testclient import TestClient
 from joserfc import jwt
@@ -101,6 +102,22 @@ def test_valid_callback_signs_in_and_links_the_identity_once() -> None:
     # A state is used once.
     again = api.post("/oidc/callback", json={"state": state, "code": "c"}, headers=INTERNAL)
     assert again.status_code == 400
+
+
+def test_closed_password_registration_still_admits_new_company_users(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FRAMEOUT_DISABLE_REGISTRATION", "1")
+    fake = FakeIssuer()
+    settings = OidcSettings(ISSUER, "frameout", "secret", "https://studio.test/cb")
+    app = create_app("sqlite://", "internal", oidc=Oidc(settings, adapter=fake))
+    with TestClient(app, headers=INTERNAL) as api:
+        config = api.get("/oidc/config").json()
+        assert config["enabled"] and config["only"] and not config["password_disabled"]
+        state = start(api, fake, sub="new", email="new@corp.test", email_verified=True)
+        signed = api.post("/oidc/callback", json={"state": state, "code": "c"})
+        assert signed.status_code == 200
+        assert signed.json()["account"]["email"] == "new@corp.test"
 
 
 def test_bad_state_or_token_is_refused() -> None:

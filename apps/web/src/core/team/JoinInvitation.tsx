@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { getLocale, msg } from '../../i18n';
 import { SignIn } from '../../shell/settings/AccountSection';
+import type { OidcConfig } from '../../shell/settings/oidc';
 import {
   accountCall,
   accountSnapshot,
@@ -265,6 +266,23 @@ function Review({ token, email }: { token: string; email: string }) {
   );
 }
 
+function signInHint({ only, enabled }: OidcConfig) {
+  if (!only)
+    return msg(
+      '请使用收到邀请的邮箱登录。首次使用帧外，请先注册，再确认加入团队。',
+      'Sign in with the invited email address. New here? Create an account first, then confirm to join.',
+    );
+  if (enabled)
+    return msg(
+      '请使用收到邀请的邮箱登录。首次使用帧外，请用同一邮箱的企业账号登录。',
+      'Sign in with the invited email address. If you’re new to FRAMEOUT, use your company account with that email.',
+    );
+  return msg(
+    '请使用收到邀请的邮箱登录。还没有账号且注册入口未开放时，请联系管理员。',
+    'Sign in with the invited email address. If you don’t have an account and registration is closed, contact your administrator.',
+  );
+}
+
 export function JoinInvitation({ token }: { token: string }) {
   const { signedIn, view } = useSyncExternalStore(subscribeAccount, accountSnapshot);
   return (
@@ -297,12 +315,6 @@ export function JoinInvitation({ token }: { token: string }) {
               </>
             ) : (
               <>
-                <p>
-                  {msg(
-                    '请使用收到邀请的邮箱登录。首次使用帧外，请先注册，再确认加入团队。',
-                    'Sign in with the invited email address. New here? Create an account first, then confirm to join.',
-                  )}
-                </p>
                 {inMemory === token && (
                   <p role="status">
                     {msg(
@@ -311,7 +323,7 @@ export function JoinInvitation({ token }: { token: string }) {
                     )}
                   </p>
                 )}
-                <SignIn />
+                <SignIn hint={signInHint} />
               </>
             )}
             <button type="button" onClick={leave}>

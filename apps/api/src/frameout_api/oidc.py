@@ -52,6 +52,11 @@ def _flag(env: Mapping[str, str], name: str) -> bool:
     return value == "1"
 
 
+def registration_disabled_from_env() -> bool:
+    """A site may close email/password registration without configuring OIDC."""
+    return _flag(os.environ, "FRAMEOUT_DISABLE_REGISTRATION")
+
+
 def oidc_from_env(env: Mapping[str, str] | None = None) -> OidcSettings | None:
     """签发方、客户端 ID、密钥和对外地址都配了才开启。"""
     env = env if env is not None else os.environ
@@ -171,6 +176,7 @@ class CallbackIn(BaseModel):
 class OidcConfig(BaseModel):
     enabled: bool
     name: str
+    # Historical field for password registration. It can be true even with OIDC off.
     only: bool
     password_disabled: bool = False
 
@@ -180,6 +186,8 @@ def oidc_routes(
     oidc: Oidc | None,
     signed: Callable[[User, str], dict[str, Any]],
     on_new_user: Callable[[User], None],
+    *,
+    registration_disabled: bool,
 ) -> APIRouter:
     router = APIRouter(prefix="/oidc")
 
@@ -193,11 +201,11 @@ def oidc_routes(
     @router.get("/config")
     def config() -> OidcConfig:
         if oidc is None:
-            return OidcConfig(enabled=False, name="", only=False)
+            return OidcConfig(enabled=False, name="", only=registration_disabled)
         return OidcConfig(
             enabled=True,
             name=oidc.settings.name,
-            only=oidc.settings.registration_disabled,
+            only=registration_disabled or oidc.settings.registration_disabled,
             password_disabled=oidc.settings.password_disabled,
         )
 

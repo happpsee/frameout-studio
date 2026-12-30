@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from email import message_from_bytes, policy
 from pathlib import Path
 from threading import Thread
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -36,6 +36,20 @@ def config(monkeypatch: pytest.MonkeyPatch) -> None:
     }.items():
         monkeypatch.setenv("FRAMEOUT_SMTP_" + key, value)
     monkeypatch.setenv("FRAMEOUT_PUBLIC_URL", "https://studio.example.test")
+
+
+def test_invite_wording_does_not_promise_password_registration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config(monkeypatch)
+    mail = InviteMail.configured()
+    assert mail
+    with patch("frameout_api.invite_mail.smtplib.SMTP") as smtp:
+        mail.send("member@example.test", "团队", "fixture")
+        message = smtp.return_value.send_message.call_args.args[0]
+    text = message.get_content()
+    assert "还没有账号且注册入口未开放时，请联系管理员。" in text
+    assert "登录或注册" not in text
 
 
 def test_invite_through_loopback_smtp_and_registration(monkeypatch: pytest.MonkeyPatch) -> None:

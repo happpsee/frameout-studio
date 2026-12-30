@@ -182,6 +182,18 @@ curl -H "Authorization: Bearer $FRAMEOUT_TOKEN" "https://$FRAMEOUT_DOMAIN/api/v1
 
 注册、密码登录和企业登录均从签发会话时开始计时，使用中不会自动续期。到期后需重新登录才能访问账号服务。更改配置只影响新会话，已有会话沿用原到期时间。个人 API 令牌和企业代发令牌使用[单独的有效期设置](#设置个人令牌有效期)。
 
+## 关闭邮箱密码注册（可选）
+
+需要控制谁能新建账号时，可单独关闭邮箱密码注册，无需配置企业登录。先创建所需账号，确认管理员和成员都能登录。没有配置企业登录时，关闭注册后新用户需等待管理员重新开放注册。
+
+1. 在 `deploy/.env` 中填入 `FRAMEOUT_DISABLE_REGISTRATION=1`。只接受空值、`0` 和 `1`，其他值会让 `pnpm cloud:check` 和账号服务启动检查失败。
+2. 运行 `pnpm cloud:check`，通过后执行 `docker compose --env-file deploy/.env up -d --build api`，为所有账号服务实例应用同一配置。刷新网页或重新打开桌面应用后，登录表单不再显示「注册新账号」。已有账号仍能登录，已签发的会话和个人 API 令牌继续有效。
+3. 要恢复注册，清空该变量或改为 `0`，重新预检、更新全部账号服务实例并刷新客户端。默认允许邮箱密码注册。已启用的 `FRAMEOUT_OIDC_ONLY` 或 `FRAMEOUT_OIDC_DISABLE_PASSWORD` 会继续限制注册，需按下节单独调整。
+
+关闭期间，新旧团队邀请都不能用来开通邮箱密码注册。已有账号可以照常加入。没有账号的受邀人可用匹配邮箱的企业身份首次登录，或等待恢复注册。邮件邀请的有效期继续计算，过期后需请创建者重发。未启用 SMTP 时，尚未注册的本机邀请会保留到账号创建或邀请被取消。
+
+只启用此开关时，`GET /api/account/oidc/config` 返回 `only: true`，即使 `enabled: false` 也隐藏注册入口。直接提交 `POST /api/account/register` 返回 403 和 `REGISTRATION_DISABLED`。企业登录、首次登录自动创建账号及原有 OIDC 限制保持不变。
+
 ## 企业账号登录（可选）
 
 支持任何符合 OpenID Connect 的身份提供方（授权码 + PKCE）。
