@@ -125,3 +125,13 @@ export function readSpec(body: unknown): RenderSpec {
     burnSubtitles: body.burnSubtitles === true,
   };
 }
+
+/** A project render may release only private copies its shots or audio actually use. */
+export function snapshotFiles(spec: RenderSpec) {
+  const files = new Set<string>();
+  for (const { source } of [...spec.clips, ...(spec.overlays ?? [])]) {
+    if (!('file' in source)) throw invalid('项目渲染需要已保存的素材');
+    files.add(source.file);
+  }
+  return files;
+}
