@@ -4,6 +4,7 @@ import { memo, useEffect, useRef, useState, type KeyboardEvent, type PointerEven
 import { produce } from 'immer';
 import type { AIConfig, Card, ProjectState, UpdateProject } from '../../types';
 import Icon from '../../ui/Icon';
+import { canvasDialogOpen } from '../canvas/useStudioShortcuts';
 import { removeShots, splitShot } from './film-commands';
 import { filmLength, shotStarts } from './sound-clips';
 import { timeLabel } from './time-label';
@@ -154,7 +155,8 @@ function TimelineEditor({
     setPick(null);
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    if ((event.target as Element).closest('input,select,textarea,dialog')) return;
+    if ((event.target as Element).closest('input,select,textarea,dialog') || canvasDialogOpen())
+      return;
     if (event.key === 's' || event.key === 'S') split();
     else if (event.key === 'Delete' || event.key === 'Backspace') remove();
     else return;

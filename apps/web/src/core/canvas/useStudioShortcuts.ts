@@ -2,12 +2,18 @@ import type { RefObject } from 'react';
 import { useHotkeys } from 'react-hotkeys-hook';
 import type { ProjectState, UpdateProject } from '../../types';
 
+// Custom dialogs such as Save to a world can leave focus on their opener.
+export const canvasDialogOpen = () =>
+  [...document.querySelectorAll('dialog[open], [role="dialog"]:not(dialog)')].some(
+    dialog => !dialog.closest('[hidden], dialog:not([open])'),
+  );
+
 /** Shortcuts wait while the user is typing, using the side panel, or a dialog is open. */
 export const busyElsewhere = (event: KeyboardEvent) =>
   Boolean(
     (event.target as Element)?.closest?.(
       '.fo-work-panel,input,textarea,select,[role="combobox"],[role="listbox"],[contenteditable="true"]',
-    ) || document.querySelector('dialog[open]'),
+    ) || canvasDialogOpen(),
   );
 
 /** Keyboard shortcuts of the studio: undo and redo, zoom, fit, tidy, delete, tools, Escape. */

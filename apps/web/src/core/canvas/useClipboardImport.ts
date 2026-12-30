@@ -1,4 +1,5 @@
 import { useEffect, type RefObject } from 'react';
+import { canvasDialogOpen } from './useStudioShortcuts';
 
 type Options = {
   active?: boolean;
@@ -14,7 +15,7 @@ export function useClipboardImport(options: RefObject<Options>) {
   useEffect(() => {
     const paste = (event: ClipboardEvent) => {
       const { active, onFiles } = options.current;
-      if (active === false || document.querySelector('dialog[open]')) return;
+      if (active === false || canvasDialogOpen()) return;
       if ((event.target as Element | null)?.closest?.(editable)) return;
       const files = event.clipboardData?.files;
       if (!files || ![...files].some(isMedia)) return;

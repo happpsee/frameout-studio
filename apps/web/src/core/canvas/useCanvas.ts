@@ -15,6 +15,7 @@ import {
 import { visualOrder } from './canvas-selection';
 import { useMultiSelection } from './useMultiSelection';
 import { useClipboardImport } from './useClipboardImport';
+import { busyElsewhere } from './useStudioShortcuts';
 import { FILM_HEIGHT, FILM_ID, FILM_WIDTH, filmPosition } from './film-node';
 
 type Point = { x: number; y: number };
@@ -239,12 +240,6 @@ export function useCanvas(options: Options) {
   }, []);
 
   const keysOn = options.active !== false;
-  const typing = (event: KeyboardEvent) =>
-    Boolean(
-      (event.target as Element)?.closest?.(
-        'input,textarea,select,[role="combobox"],[contenteditable="true"]',
-      ) || document.querySelector('dialog[open]'),
-    );
   // Space shows the hand; React Flow pans while it is held (panActivationKeyCode).
   useHotkeys('space', event => setSpace(event.type === 'keydown'), {
     enabled: keysOn,
@@ -254,11 +249,12 @@ export function useCanvas(options: Options) {
     enableOnContentEditable: true,
     ignoreEventWhen: event =>
       event.type === 'keydown' &&
-      (typing(event) || Boolean((event.target as Element)?.closest?.('button,a,[role="button"]'))),
+      (busyElsewhere(event) ||
+        Boolean((event.target as Element)?.closest?.('button,a,[role="button"]'))),
   });
   useHotkeys('escape', () => selectionRef.current.clear(), {
     enabled: keysOn,
-    ignoreEventWhen: typing,
+    ignoreEventWhen: busyElsewhere,
   });
   const cancelGesture = useCallback(() => {
     setPanning(false);
@@ -283,7 +279,7 @@ export function useCanvas(options: Options) {
     restoreCamera,
     cancelGesture,
     /** For FlowStage only. */
-    flow: { instance: flow, finishDrag, cameraMoved, cameraRested },
+    flow: { instance: flow, finishDrag, cameraMoved, cameraRested, keysOn },
   };
 }
 export type Canvas = ReturnType<typeof useCanvas>;
