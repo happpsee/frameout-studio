@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
+import { useLocaleWithoutPage } from '../../i18n';
 import { register } from '../../shell/settings/account';
 import FilmShares from '../../shell/settings/FilmShares';
 import ShareFilm from './ShareFilm';
@@ -29,6 +30,7 @@ const film = {
 };
 afterEach(() => {
   cleanup();
+  useLocaleWithoutPage('zh-CN');
   vi.unstubAllGlobals();
 });
 
@@ -85,7 +87,7 @@ it('finds and revokes active links after closing the export dialog', async () =>
   expect(await screen.findByText('暂无有效的分享链接')).toBeTruthy();
 });
 
-async function openWithPolicy(responses: Response[]) {
+async function openWithPolicy(responses: Response[], size = film.blob.size) {
   const user = userEvent.setup();
   const request = vi.fn(async (url: string, init: RequestInit) => {
     if (url.endsWith('/register'))
@@ -95,9 +97,11 @@ async function openWithPolicy(responses: Response[]) {
   });
   vi.stubGlobal('fetch', request);
   await register('test@x.co', 'password', false);
-  render(<ShareFilm {...film} />);
+  const blob = film.blob.slice(0, film.blob.size, 'video/mp4');
+  Object.defineProperty(blob, 'size', { value: size });
+  render(<ShareFilm {...film} blob={blob} />);
   expect(request).toHaveBeenCalledTimes(1);
-  await user.click(screen.getByText('分享成片'));
+  await user.click(screen.getByText(/分享成片|Share film/));
   return { user, request };
 }
 
@@ -172,4 +176,84 @@ it('retains the fields when the server shortens the lifetime and never retries a
   expect((request.mock.calls[2][1].body as FormData).get('expires_in_days')).toBe('7');
   expect(request).toHaveBeenCalledTimes(4);
   expect(request.mock.calls[3][0]).toBe('/api/account/shares/policy');
+});
+
+const mib = 1024 * 1024;
+const policy = (bytes: unknown) =>
+  Response.json({ enabled: true, max_days: null, max_film_bytes: bytes });
+
+it('reports paused sharing before asking someone to re-export an oversized film', async () => {
+  const { request } = await openWithPolicy(
+    [Response.json({ enabled: false, max_days: null, max_film_bytes: mib })],
+    250 * mib + 1,
+  );
+  expect(await screen.findByText(/成片分享暂不可用/)).toBeTruthy();
+  expect(screen.queryByText(/重新导出/)).toBeNull();
+  expect(document.querySelector('img')).toBeNull();
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it.each([0, -1, mib + 1, 251 * mib, 1.25, '1048576', null])(
+  'refuses malformed max_film_bytes=%s before reading images or uploading',
+  async size => {
+    const { request } = await openWithPolicy([policy(size)]);
+    expect(await screen.findByText(/无法读取分享设置/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '上传并生成链接' })).toBeNull();
+    expect(document.querySelector('img')).toBeNull();
+    expect(request).toHaveBeenCalledTimes(2);
+  },
+);
+
+it('applies the old 250 MiB ceiling when a policy predates the size field', async () => {
+  const { request } = await openWithPolicy(
+    [Response.json({ enabled: true, max_days: 7 })],
+    250 * mib + 1,
+  );
+  expect(await screen.findByText(/250 MiB.*重新导出/)).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(document.querySelector('img')).toBeNull();
+});
+
+it('shows the active limit and permits an exact fit', async () => {
+  const { user, request } = await openWithPolicy([policy(mib)], mib);
+  expect(await screen.findByText(/成片上限 1 MiB/)).toBeTruthy();
+  await user.click(screen.getByRole('button', { name: '上传并生成链接' }));
+  await screen.findByRole('link');
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+it('stops a film one byte over the limit before reading images, and allows an explicit refresh', async () => {
+  useLocaleWithoutPage('en');
+  const { user, request } = await openWithPolicy([policy(mib), policy(2 * mib)], mib + 1);
+  expect(await screen.findByText(/1 MiB.*1 B/)).toBeTruthy();
+  expect(document.querySelector('img')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Upload and create link' })).toBeNull();
+  expect(request).toHaveBeenCalledTimes(2);
+  await user.click(screen.getByRole('button', { name: 'Check again' }));
+  expect(await screen.findByText(/Film limit 2 MiB/)).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(request.mock.calls[2][0]).toBe('/api/account/shares/policy');
+});
+
+it('refreshes a lowered limit on 413 without retrying or losing the title', async () => {
+  const { user, request } = await openWithPolicy(
+    [
+      policy(2 * mib),
+      Response.json({ error: { code: 'SHARE_TOO_LARGE' } }, { status: 413 }),
+      policy(mib),
+      policy(2 * mib),
+    ],
+    mib + 1,
+  );
+  const title = await screen.findByLabelText('标题');
+  await user.clear(title);
+  await user.type(title, '初稿');
+  await user.click(screen.getByRole('button', { name: '上传并生成链接' }));
+  expect(await screen.findByText(/1 MiB.*重新导出/)).toBeTruthy();
+  expect(document.querySelector('img')).toBeNull();
+  expect(request).toHaveBeenCalledTimes(4);
+  expect(request.mock.calls[3][0]).toBe('/api/account/shares/policy');
+  await user.click(screen.getByRole('button', { name: '重新检查' }));
+  expect(((await screen.findByLabelText('标题')) as HTMLInputElement).value).toBe('初稿');
+  expect(request).toHaveBeenCalledTimes(5);
 });

@@ -41,6 +41,7 @@ class Link(BaseModel):
 class SharePolicy(BaseModel):
     enabled: bool
     max_days: int | None
+    max_film_bytes: int
 
 
 class Links(BaseModel):
@@ -107,7 +108,9 @@ def share_routes(shares: Shares, signed_in: Callable[..., Any]) -> APIRouter:
 
     @router.get("/shares/policy")
     def policy(_owner: Owner) -> SharePolicy:
-        return SharePolicy(enabled=enabled, max_days=shares.max_days)
+        return SharePolicy(
+            enabled=enabled, max_days=shares.max_days, max_film_bytes=shares.max_film_bytes
+        )
 
     @router.get("/shares")
     def mine(owner: Owner) -> Links:

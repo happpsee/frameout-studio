@@ -20,7 +20,7 @@ it('streams only signed-in multipart uploads from desktop through cloud', async 
     expect(new Headers(init.headers).get('authorization')).toBe('Bearer user');
     expect(new Headers(init.headers).get('x-internal-token')).toBe('internal');
     if (url === accountApi.url + '/shares/policy' && init.method === 'GET')
-      return Response.json({ enabled: true, max_days: 7 });
+      return Response.json({ enabled: true, max_days: 7, max_film_bytes: 50 * 1024 * 1024 });
     if (init.method === 'DELETE') {
       expect(url).toBe(accountApi.url + '/shares/' + token);
       return new Response(null, { status: 204 });
@@ -37,7 +37,11 @@ it('streams only signed-in multipart uploads from desktop through cloud', async 
   const endpoint = desktop + '/api/account/shares';
   const headers = { authorization: 'Bearer user' };
   const policy = await fetch(endpoint + '/policy', { headers });
-  expect(await policy.json()).toEqual({ enabled: true, max_days: 7 });
+  expect(await policy.json()).toEqual({
+    enabled: true,
+    max_days: 7,
+    max_film_bytes: 50 * 1024 * 1024,
+  });
   const body = new FormData();
   body.append('title', '电影');
   body.append('film', new Blob(['movie'], { type: 'video/mp4' }), 'film.mp4');

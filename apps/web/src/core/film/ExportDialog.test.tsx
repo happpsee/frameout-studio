@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ExportDialog from './ExportDialog';
+import { exportSequence } from './export-video';
 
 vi.mock('./export-support', () => ({
   exportSupported: () => true,
@@ -57,6 +58,18 @@ describe('export dialog', () => {
     await user.click(screen.getByRole('button', { name: '开始导出' }));
     const status = await screen.findByRole('status');
     expect(status.textContent).toContain('第1集-预告-成片-20261113-2107.mp4');
+    expect(status.textContent).toContain('1 KiB');
     expect(downloads).toEqual(['第1集-预告-成片-20261113-2107.mp4']);
+  });
+
+  it('uses the same binary units as the film sharing limit', async () => {
+    const user = userEvent.setup();
+    vi.mocked(exportSequence).mockResolvedValueOnce({
+      blob: new Blob([new Uint8Array(1024 * 1024)], { type: 'video/mp4' }),
+      audio: { kind: 'none' },
+    });
+    render(<ExportDialog shots={shots} skipped={0} title="预告" onClose={() => {}} />);
+    await user.click(screen.getByRole('button', { name: '开始导出' }));
+    expect((await screen.findByRole('status')).textContent).toContain('1.0 MiB');
   });
 });

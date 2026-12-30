@@ -5,7 +5,7 @@ import { SignIn } from '../../shell/settings/AccountSection';
 import { ShareActions, type FilmLink } from '../../shell/settings/FilmShares';
 import type { Card } from '../../types';
 import type { ExportShot } from './export-video';
-import { MAX_DAYS, useSharingPolicy } from './sharing-policy';
+import { MAX_DAYS, MIB, useSharingPolicy } from './sharing-policy';
 import './ShareFilm.css';
 
 type Still = { id: string; name: string; src: string };
@@ -129,6 +129,67 @@ function LifetimeField({
   );
 }
 
+function FilmTooLarge({
+  extra,
+  limit,
+  refresh,
+}: {
+  extra: number;
+  limit: number;
+  refresh: () => void;
+}) {
+  const amount =
+    extra < 1024
+      ? extra + ' B'
+      : extra < MIB
+        ? Number((extra / 1024).toFixed(2)) + ' KiB'
+        : Number((extra / MIB).toFixed(2)) + ' MiB';
+  return (
+    <div className="fo-share-actions">
+      <p role="status">
+        {msg(
+          `成片上限 ${limit} MiB，已超出 ${amount}。请缩短成片或降低清晰度后重新导出。`,
+          `The film exceeds the ${limit} MiB limit by ${amount}. Shorten the film or lower the resolution and export again.`,
+        )}
+      </p>
+      <button type="button" onClick={refresh}>
+        {msg('重新检查', 'Check again')}
+      </button>
+    </div>
+  );
+}
+
+function availablePictures(cards: Card[], shots: ExportShot[]) {
+  const images = cards.filter(card => card.kind === 'image' && card.src && !card.missingMedia);
+  const byId = new Map(images.map(card => [card.id, card]));
+  const frames = new Map<string, Still>();
+  for (const { card } of shots) {
+    const still = card.kind === 'image' ? card : byId.get(card.sourceId ?? '');
+    if (still?.src) frames.set(still.id, still);
+    else if (card.poster) frames.set(card.id, { id: card.id, name: card.name, src: card.poster });
+  }
+  for (const card of images) if (card.storyboard) frames.set(card.id, card);
+  return { frames: [...frames.values()], cast: images.filter(card => card.role === 'character') };
+}
+
+function SharingUnavailable({ failed, refresh }: { failed: boolean; refresh: () => void }) {
+  return (
+    <div className="fo-share-actions">
+      <p role="status">
+        {failed
+          ? msg('无法读取分享设置，请重试。', 'Could not load sharing settings. Please retry.')
+          : msg(
+              '成片分享暂不可用，仍可下载成片。',
+              'Film sharing is unavailable. You can still download the film.',
+            )}
+      </p>
+      <button type="button" onClick={refresh}>
+        {msg('重试', 'Retry')}
+      </button>
+    </div>
+  );
+}
+
 function ShareForm({ blob, title, cards, shots }: Film) {
   const { policy, refresh } = useSharingPolicy();
   const [days, setDays] = useState('');
@@ -145,16 +206,6 @@ function ShareForm({ blob, title, cards, shots }: Film) {
   const [link, setLink] = useState<FilmLink | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
-  const images = cards.filter(card => card.kind === 'image' && card.src && !card.missingMedia);
-  const byId = new Map(images.map(card => [card.id, card]));
-  const frames = new Map<string, Still>();
-  for (const { card } of shots) {
-    const still = card.kind === 'image' ? card : byId.get(card.sourceId ?? '');
-    if (still?.src) frames.set(still.id, still);
-    else if (card.poster) frames.set(card.id, { id: card.id, name: card.name, src: card.poster });
-  }
-  for (const card of images) if (card.storyboard) frames.set(card.id, card);
-  const cast = images.filter(card => card.role === 'character');
 
   async function upload() {
     setNote('');
@@ -183,6 +234,14 @@ function ShareForm({ blob, title, cards, shots }: Film) {
           ),
         );
         refresh();
+      } else if (code === 'SHARE_TOO_LARGE') {
+        setNote(
+          msg(
+            '请检查成片和所选图片的大小后再提交。',
+            'Check the film and picture sizes before trying again.',
+          ),
+        );
+        refresh();
       } else setNote(error instanceof Error ? error.message : msg('上传失败', 'Upload failed'));
     } finally {
       setBusy(false);
@@ -208,23 +267,21 @@ function ShareForm({ blob, title, cards, shots }: Film) {
     );
   if (!policy) return <p role="status">{msg('正在检查分享设置…', 'Checking sharing settings…')}</p>;
   if (policy === 'failed' || !policy.enabled)
+    return <SharingUnavailable failed={policy === 'failed'} refresh={refresh} />;
+  const maxFilm = policy.max_film_bytes / MIB;
+  if (blob.size > policy.max_film_bytes)
     return (
-      <div className="fo-share-actions">
-        <p role="status">
-          {policy === 'failed'
-            ? msg('无法读取分享设置，请重试。', 'Could not load sharing settings. Please retry.')
-            : msg(
-                '成片分享暂不可用，仍可下载成片。',
-                'Film sharing is unavailable. You can still download the film.',
-              )}
-        </p>
-        <button type="button" onClick={refresh}>
-          {msg('重试', 'Retry')}
-        </button>
-      </div>
+      <FilmTooLarge extra={blob.size - policy.max_film_bytes} limit={maxFilm} refresh={refresh} />
     );
+  const { frames, cast } = availablePictures(cards, shots);
   return (
     <fieldset className="fo-share-form" disabled={busy}>
+      <p>
+        {msg(
+          `成片上限 ${maxFilm} MiB，每张附图最多 2 MiB。`,
+          `Film limit ${maxFilm} MiB · 2 MiB per picture.`,
+        )}
+      </p>
       <label>
         {msg('标题', 'Title')}
         <input value={name} maxLength={100} onChange={event => setName(event.target.value)} />
@@ -243,7 +300,7 @@ function ShareForm({ blob, title, cards, shots }: Film) {
       )}
       <Pictures
         label={msg('附上分镜图（可选）', 'Storyboards (optional)')}
-        items={[...frames.values()]}
+        items={frames}
         selected={boards}
         change={setBoards}
         max={12}
@@ -274,19 +331,6 @@ function ShareForm({ blob, title, cards, shots }: Film) {
   );
 }
 
-function Publish(props: Film) {
-  if (props.blob.size > 250 * 1024 * 1024)
-    return (
-      <p>
-        {msg(
-          '成片超过 250 MiB，请降低清晰度后重新导出。',
-          'The film exceeds 250 MiB. Export it at a lower resolution.',
-        )}
-      </p>
-    );
-  return <ShareForm {...props} />;
-}
-
 export default function ShareFilm(props: Film) {
   const { signedIn, view } = useSyncExternalStore(subscribeAccount, accountSnapshot);
   const [opened, setOpened] = useState(false);
@@ -300,7 +344,7 @@ export default function ShareFilm(props: Film) {
       <summary>{msg('分享成片', 'Share film')}</summary>
       {opened &&
         (signedIn && view ? (
-          <Publish key={view.email} {...props} />
+          <ShareForm key={view.email} {...props} />
         ) : (
           <div className="fo-account">
             <p>{msg('登录帧外账号后可创建分享链接。', 'Sign in to share your film.')}</p>

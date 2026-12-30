@@ -163,12 +163,13 @@ function checkStorage(app: Env, api: Env) {
     throw new Error('FRAMEOUT_S3_PATH_STYLE 只能填 0 或 1');
 }
 
-function checkDelivery(api: Env) {
+function checkUploads(api: Env) {
   if (!['', '0', '1'].includes(api.FRAMEOUT_DISABLE_TEAM_DELIVERY ?? ''))
     throw new Error('FRAMEOUT_DISABLE_TEAM_DELIVERY 只能留空或填 0、1');
   for (const [key, maximum] of [
     ['FRAMEOUT_TEAM_CLIP_MAX_MIB', 100],
     ['FRAMEOUT_TEAM_CLIP_MAX_SECONDS', 900],
+    ['FRAMEOUT_FILM_SHARE_MAX_MIB', 250],
   ] as const) {
     const value = api[key]?.trim();
     if (value && (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > maximum))
@@ -202,7 +203,7 @@ export function checkIntegrations(app: Env = {}, api: Env = {}) {
   if (creations && (!/^\d+$/.test(creations) || !Number.isSafeInteger(Number(creations))))
     throw new Error('FRAMEOUT_TEAM_CREATION_LIMIT 必须是 0 到 9007199254740991 的整数或留空');
   checkIdentity(api);
-  checkDelivery(api);
+  checkUploads(api);
   checkInvites(api);
   checkStorage(app, api);
   gatewayCatalog(app);
