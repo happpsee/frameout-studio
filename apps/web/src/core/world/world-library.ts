@@ -184,14 +184,13 @@ function settle(next: WorldLibrary) {
 
 export function loadLibrary(): Promise<WorldLibrary> {
   if (library) return Promise.resolve(library);
-  loading ??= loadDesktopKeys([WORLDS_KEY]).then(
-    () => settle(readSaved()),
-    (error: unknown) => {
+  loading ??= loadDesktopKeys([WORLDS_KEY])
+    .then(() => settle(readSaved()))
+    .catch((error: unknown) => {
       // Try again next time rather than staying stuck on one failed read.
       loading = null;
       throw error;
-    },
-  );
+    });
   return loading;
 }
 
