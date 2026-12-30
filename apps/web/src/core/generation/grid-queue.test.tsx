@@ -13,6 +13,7 @@ import type { EngineTask, EngineEvent, ImageTaskInput } from './engine-tasks';
 const fake = vi.hoisted(() => ({
   listener: (_event: EngineEvent) => {},
   add: vi.fn(),
+  addVideo: vi.fn(),
   list: vi.fn(),
   ack: vi.fn(),
   put: vi.fn(),
@@ -26,6 +27,7 @@ vi.mock('../../platform', async original => ({
 vi.mock('./engine-tasks', async original => ({
   ...(await original<typeof import('./engine-tasks')>()),
   addImageTask: fake.add,
+  addVideoTask: fake.addVideo,
   listTasks: fake.list,
   acknowledgeTask: fake.ack,
   taskResult: async () => new Blob(['png'], { type: 'image/png' }),
@@ -177,6 +179,64 @@ it('keeps the placeholder on an inconclusive submit and accepts late evidence af
   await waitFor(() => expect(fake.ack).toHaveBeenCalledOnce());
   expect(project.cards[2].mediaId).toBe('media-0');
   expect(fake.add).toHaveBeenCalledOnce();
+});
+
+it('restores the original cut when the engine rejects a replacement before enqueueing', async () => {
+  const view = mount();
+  const original = project.cards[0];
+  project.sequence = [{ id: 'intro', cardId: original.id, duration: 3 }];
+  fake.add.mockRejectedValueOnce(new Error('no'));
+  await act(async () => {
+    await expect(
+      view.result.current!.run(
+        {
+          replace: original.id,
+          label: 'AI 生成图片',
+          text: '雨',
+          prompt: '雨',
+          references: [],
+          config: { ...defaults('ark'), key: 'test-only' },
+          at: { x: 0, y: 0 },
+        },
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow('no');
+  });
+  expect(project.cards.find(item => item.id === project.sequence[0].cardId)).toEqual(original);
+  expect(fake.add).toHaveBeenCalledOnce();
+});
+
+it('keeps the draft cut until the video queue accepts its replacement', async () => {
+  const view = mount();
+  const source = project.cards[0];
+  project.sequence = [{ id: 'intro', cardId: source.id, duration: 3 }];
+  const run = () =>
+    view.result.current!.runVideo(
+      {
+        text: '雨',
+        prompt: '雨',
+        config: defaults('ark'),
+        at: { x: 0, y: 0 },
+        replace: source.id,
+      },
+      new AbortController().signal,
+    );
+  fake.addVideo.mockRejectedValueOnce(new Error('no')).mockResolvedValueOnce(undefined);
+  await act(async () => {
+    await expect(run()).rejects.toThrow('no');
+    expect(project.cards.find(item => item.id === project.sequence[0].cardId)).toEqual(source);
+    expect(
+      project.selected === null || project.cards.some(item => item.id === project.selected),
+    ).toBe(true);
+    const accepted = run();
+    await Promise.resolve();
+    const input = fake.addVideo.mock.calls[1][0];
+    expect(project.sequence[0].cardId).toBe(input.context.cardId);
+    fake.listener({ type: 'task', task: { ...task(input), kind: 'video' } });
+    await accepted;
+  });
+  expect(project.cards.find(item => item.id === project.sequence[0].cardId)?.kind).toBe('video');
+  expect(fake.addVideo).toHaveBeenCalledTimes(2);
 });
 
 it('does not change the existing rejection path for images outside a grid', async () => {

@@ -7,6 +7,7 @@ import { useWorkflow } from './useWorkflow';
 import { createClient } from '@frameout/shared';
 import { defaults } from '../../shell/settings/preferences';
 import { failedImage } from './failed-image';
+import { draftCard } from '../canvas/card-links';
 
 vi.mock('@frameout/shared', async original => ({
   ...(await original<typeof import('@frameout/shared')>()),
@@ -47,6 +48,40 @@ afterEach(() => {
 });
 
 describe('a shot plan with a failed image', () => {
+  it('keeps a storyboard cut attached while a retry awaits approval and after it completes', async () => {
+    const hook = harness();
+    const frame = draftCard('', { x: 2, y: 5 });
+    act(() => {
+      hook.result.current.generation.setConfig(config);
+      hook.result.current.workspace.update(draft => {
+        draft.cards.push(frame);
+        draft.sequence.push({ id: 'cut', cardId: frame.id, duration: 2 });
+      });
+    });
+    act(() =>
+      hook.result.current.workflow.plan('坏镜头', false, undefined, [
+        { duration: 2, replace: frame.id },
+      ]),
+    );
+    const project = () => hook.result.current.workspace.project;
+    const step = () => project().workflow!.steps[0];
+    await act(async () => hook.result.current.workflow.start());
+    await waitFor(() => expect(step().status).toBe('failed'));
+    act(() => hook.result.current.workflow.retry(step().id));
+    expect(project().cards.some(card => card.id === project().sequence[0].cardId)).toBe(true);
+    expect(client.generateImage).toHaveBeenCalledTimes(1);
+    client.generateImage.mockResolvedValueOnce({
+      src: 'https://media.example/retry.png',
+      provider: 'ark',
+      model: 'model',
+    });
+    await act(async () => hook.result.current.workflow.start());
+    await waitFor(() => expect(step().status).toBe('succeeded'));
+    expect(project().sequence[0].cardId).toBe(step().outputCardId);
+    expect(project().cards).toHaveLength(1);
+    expect(client.generateImage).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps the failed card, shows its reason on the step, and replaces it on retry', async () => {
     const hook = harness();
     act(() => hook.result.current.generation.setConfig(config));

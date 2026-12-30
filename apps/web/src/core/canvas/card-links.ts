@@ -3,6 +3,7 @@ import { editorText as t } from '../editor-text';
 import type { Card, ProjectState } from '../../types';
 import { placeholder, uid } from '../project/project';
 import { referenceCards } from '../generation/consistency';
+import { removeCards } from './canvas-selection';
 
 export interface CardLink {
   id: string;
@@ -44,6 +45,51 @@ export function cardLinks(cards: Card[]): CardLink[] {
 
 /** The label on a card made by dragging a line into empty canvas, until something is generated. */
 export const DRAFT_LABEL = '待生成';
+
+/** Keep the cuts themselves (including trims, audio and subtitle anchors) when a frame changes. */
+function moveCuts(draft: ProjectState, from: string, to: string) {
+  for (const shot of draft.sequence ?? []) if (shot.cardId === from) shot.cardId = to;
+}
+
+/** Editable image references follow a replacement. Leave recorded first frames and takes alone. */
+export function moveFrameLinks(draft: ProjectState, from: string, to: string) {
+  moveCuts(draft, from, to);
+  const redirect = (id: string) => (id === from ? to : id);
+  if (draft.consistency?.references.includes(from))
+    draft.consistency.references = draft.consistency.references.map(redirect);
+  for (const target of draft.cards) {
+    if (target.id === to || !target.referenceIds?.includes(from)) continue;
+    target.referenceIds = target.referenceIds.map(redirect);
+    if (target.linkNames && Object.hasOwn(target.linkNames, from)) {
+      target.linkNames[to] = target.linkNames[from];
+      delete target.linkNames[from];
+    }
+  }
+}
+
+/** Undoing a breakdown also releases its cuts and disconnects unfinished frames using it. */
+export function clearDraftCards(draft: ProjectState, ids: string[]) {
+  const gone = new Set(
+    draft.cards
+      .filter(card => card.label === DRAFT_LABEL && ids.includes(card.id))
+      .map(card => card.id),
+  );
+  if (!gone.size) return;
+  removeCards(draft, [...gone]);
+  for (const target of draft.cards) {
+    if (target.label !== DRAFT_LABEL) continue;
+    for (const id of target.referenceIds ?? [])
+      if (gone.has(id)) removeReference(draft, `${id}>${target.id}:reference`);
+  }
+}
+
+/** A video can take over a cut, but cannot become a shared image reference. */
+export function replaceVideoDraft(draft: ProjectState, from: string, to: string) {
+  if (!draft.cards.some(card => card.id === from && card.label === DRAFT_LABEL)) return;
+  if (!draft.cards.some(card => card.id === to)) return;
+  moveCuts(draft, from, to);
+  clearDraftCards(draft, [from]);
+}
 
 /** Makes `from` one of `to`'s references. False when that would be a no-op or a loop. */
 export function addReference(draft: Pick<ProjectState, 'cards'>, fromId: string, toId: string) {

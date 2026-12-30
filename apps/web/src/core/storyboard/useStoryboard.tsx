@@ -3,6 +3,7 @@
 import { useRef, useState, type RefObject } from 'react';
 import { msg } from '../../i18n';
 import type { AIConfig, ProjectState, UpdateProject } from '../../types';
+import { clearDraftCards } from '../canvas/card-links';
 import { displayProviderError } from '../generation/provider-error-text';
 import type { useWorkflow } from '../generation/useWorkflow';
 import { librarySnapshot, loadLibrary } from '../world/world-library';
@@ -112,11 +113,7 @@ export function useStoryboard(o: {
         workflow={o.workflow}
         busy={o.busy}
         toast={o.toast}
-        onClear={ids =>
-          o.update(draft => {
-            draft.cards = draft.cards.filter(card => !ids.includes(card.id));
-          })
-        }
+        onClear={ids => o.update(draft => clearDraftCards(draft, ids))}
       />
     ),
     dialog: result && (

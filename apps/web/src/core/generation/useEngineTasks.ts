@@ -12,7 +12,8 @@ import { isDesktop } from '../../platform';
 import { PENDING_MEDIA, placeholder, preferenceOnly, uid } from '../project/project';
 import { placeEngineResult, type EngineWorkspace } from './place-engine-result';
 import { gridTargets, type PendingGrid } from '../storyboard/pending-grid';
-import { markImageFailed, placeImageCard } from './failed-image';
+import { discardPlaceholder, markImageFailed, placeImageCard } from './failed-image';
+import { replaceVideoDraft } from '../canvas/card-links';
 import {
   acknowledgeTask,
   addImageTask,
@@ -50,6 +51,7 @@ export interface EngineImageRequest {
 }
 
 export interface EngineVideoRequest {
+  replace?: string;
   name?: string;
   text: string;
   /** With the shared notes. */
@@ -311,6 +313,7 @@ export function useEngineTasks(options: Options) {
     cardId: string,
     add: () => Promise<void | string>,
     signal: AbortSignal,
+    { replaced, accepted }: { replaced?: Card; accepted?: () => void },
   ): Promise<EngineOutcome> {
     const done = new Promise<EngineOutcome>(resolve => waiters.current.set(taskId, { resolve }));
     try {
@@ -322,9 +325,7 @@ export function useEngineTasks(options: Options) {
     } catch (error) {
       // Never reached the engine: nothing was sent or charged, so the placeholder can go.
       waiters.current.delete(taskId);
-      update(draft => {
-        draft.cards = draft.cards.filter(item => item.id !== cardId);
-      }, false);
+      update(draft => discardPlaceholder(draft, cardId, taskId, replaced), false);
       throw error;
     }
     // Stopping only stops this page from waiting; a queued task is also taken off the queue.
@@ -339,6 +340,7 @@ export function useEngineTasks(options: Options) {
     if (signal.aborted) stop();
     else signal.addEventListener('abort', stop, { once: true });
     try {
+      accepted?.();
       return await done;
     } finally {
       signal.removeEventListener('abort', stop);
@@ -350,6 +352,7 @@ export function useEngineTasks(options: Options) {
     const cardId = uid();
     const taskId = uid();
     const card = imagePlaceholder(request, cardId, taskId);
+    const replaced = request.replace ? findCard(options.getProject(), request.replace) : undefined;
     update(draft => placeImageCard(draft, card, request.replace));
     request.onCard?.(cardId);
     return hand(
@@ -366,6 +369,7 @@ export function useEngineTasks(options: Options) {
           ),
         ),
       signal,
+      { replaced },
     );
   }
 
@@ -373,7 +377,7 @@ export function useEngineTasks(options: Options) {
     request: EngineVideoRequest,
     signal: AbortSignal,
   ): Promise<EngineOutcome> {
-    const { config } = request;
+    const { config, replace } = request;
     const preset = PROVIDERS[config.provider];
     const cardId = uid();
     const taskId = uid();
@@ -406,6 +410,11 @@ export function useEngineTasks(options: Options) {
           ...paymentOf(config),
         }),
       signal,
+      {
+        accepted: replace
+          ? () => update(draft => replaceVideoDraft(draft, replace, cardId), false)
+          : undefined,
+      },
     );
   }
 

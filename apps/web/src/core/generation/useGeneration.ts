@@ -36,6 +36,7 @@ import { freeSpot, STEP_X } from '../canvas/canvas-layout';
 import { regeneration } from './regenerate';
 import { takeGroup } from '../film/shot-takes';
 import { failedImageCard, placeImageCard } from './failed-image';
+import { replaceVideoDraft } from '../canvas/card-links';
 import type { EngineOutcome, EngineImageRequest, EngineVideoRequest } from './useEngineTasks';
 import { giveKey } from './engine-tasks';
 import { soundDataUrl } from '../agent/media-data';
@@ -79,7 +80,7 @@ type GenerationRequest = {
   position?: { x: number; y: number };
   /** The card being regenerated: place the new take beside it and keep their history together. */
   near?: Card;
-  /** Id of a failed image card the result takes the place of. */
+  /** Id of the draft or failed image the result takes the place of. */
   replace?: string;
   /** Cards linked into the card being generated from; sent instead of the project's references. */
   references?: Card[];
@@ -683,6 +684,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
             config: generationConfig,
             at: videoSpot,
             name: comparison?.item.name,
+            replace: request?.replace,
             onCard: request?.onCard,
           },
           task.controller.signal,
@@ -720,6 +722,7 @@ export function useGeneration({ getProject, update, toast, openSettings, engine 
       update(draft => {
         draft.cards.push(card);
         draft.selected = id;
+        if (request?.replace) replaceVideoDraft(draft, request.replace, id);
       });
       request?.onCard?.(id);
       sent = true;
