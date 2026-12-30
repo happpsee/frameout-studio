@@ -7,6 +7,12 @@ import { DesktopMediaTooLargeError, putMedia } from '../project/media-store';
 import { uid } from '../project/project';
 import { CARD_CENTER } from './canvas-camera';
 
+// A new take has no original on disk. Its caller keeps the preview until storage succeeds.
+export type ImportNarration = (file: File) => Promise<string | undefined>;
+type ImportRequest =
+  | { files: FileList | File[]; point?: { x: number; y: number }; requireSaved?: false }
+  | { files: [File]; point?: never; requireSaved: true };
+
 /**
  * Turns uploaded, pasted or dropped image, video and sound files into cards on the canvas.
  * `pendingImports` holds the imports still saving their media, so closing can wait for them.
@@ -37,7 +43,7 @@ export function useFileImport({
   }, []);
   const readFiles = useCallback(
     /** Resolves to the new cards' ids; none when nothing was imported. */
-    async (files: FileList | File[], point?: { x: number; y: number }): Promise<string[]> => {
+    async ({ files, point, requireSaved }: ImportRequest): Promise<string[]> => {
       const valid = [...files].filter(file => /^(image|video|audio)\//.test(file.type));
       if (!valid.length) {
         toast(msg('请选择图片、视频或音频文件', 'Choose an image, video or audio file.'));
@@ -82,6 +88,12 @@ export function useFileImport({
         try {
           card.mediaId = await putMedia(file);
         } catch (error) {
+          if (requireSaved) {
+            URL.revokeObjectURL(src);
+            uploadedURLs.current.delete(src);
+            if (error instanceof DesktopMediaTooLargeError) throw error;
+            return [];
+          }
           card.sessionOnly = true;
           if (error instanceof DesktopMediaTooLargeError)
             toast(
@@ -114,9 +126,9 @@ export function useFileImport({
     },
     [projectRef, viewportRef, update, toast],
   );
-  const importFiles = useCallback(
-    (files: FileList | File[], point?: { x: number; y: number }) => {
-      const operation = readFiles(files, point);
+  const track = useCallback(
+    (request: ImportRequest) => {
+      const operation = readFiles(request);
       pendingImports.current.add(operation);
       const clear = () => {
         pendingImports.current.delete(operation);
@@ -126,5 +138,13 @@ export function useFileImport({
     },
     [readFiles],
   );
-  return { importFiles, pendingImports };
+  const importFiles = useCallback(
+    (files: FileList | File[], point?: { x: number; y: number }) => track({ files, point }),
+    [track],
+  );
+  const importNarration = useCallback<ImportNarration>(
+    async file => (await track({ files: [file], requireSaved: true }))[0],
+    [track],
+  );
+  return { importFiles, importNarration, pendingImports };
 }

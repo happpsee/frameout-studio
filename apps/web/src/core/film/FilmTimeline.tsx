@@ -1,3 +1,4 @@
+import type { ImportNarration } from '../canvas/useFileImport';
 import { msg } from '../../i18n';
 import { shotCount } from '../editor-text';
 import { memo, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
@@ -30,7 +31,7 @@ type Props = {
   onPlay: (from: number) => void;
   /** Renders the film and puts it on the canvas as a video card. */
   onToCanvas: () => Promise<unknown>;
-  onImportFiles?: (files: File[]) => Promise<string[]>;
+  onImportNarration?: ImportNarration;
   active?: boolean;
   collapsed?: boolean;
   onToggle?: () => void;
@@ -96,7 +97,7 @@ function TimelineEditor({
   onPreview,
   onPlay,
   onToCanvas,
-  onImportFiles,
+  onImportNarration,
   config,
 }: Props) {
   const [dialog, setDialog] = useState<'review' | 'delivery' | null>(null);
@@ -205,7 +206,7 @@ function TimelineEditor({
           project={saved}
           update={update}
           shotId={pick?.kind === 'shot' ? pick.id : (shotAt?.id ?? '')}
-          onImportFiles={onImportFiles}
+          onImportNarration={onImportNarration}
           onClose={() => setDialog(null)}
         />
       )}

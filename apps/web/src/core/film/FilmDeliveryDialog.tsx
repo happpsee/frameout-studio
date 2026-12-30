@@ -1,3 +1,4 @@
+import type { ImportNarration } from '../canvas/useFileImport';
 import { msg } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import { downloadFile } from '../../ui/download-file';
@@ -17,7 +18,7 @@ type Props = {
   project: ProjectState;
   update: UpdateProject;
   onClose: () => void;
-  onImportFiles?: (files: File[]) => Promise<string[]>;
+  onImportNarration?: ImportNarration;
   shotId: string;
 };
 type Capabilities = { voices: { name: string; locale: string }[]; whisper: boolean; model: string };
@@ -161,13 +162,13 @@ export default function FilmDeliveryDialog({
   project,
   update,
   onClose,
-  onImportFiles,
+  onImportNarration,
   shotId,
 }: Props) {
   const [requestedTab, setTab] = useState<'edit' | 'voice' | 'subtitles'>('edit');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
-  const tab = requestedTab === 'voice' && !onImportFiles ? 'edit' : requestedTab;
+  const tab = requestedTab === 'voice' && !onImportNarration ? 'edit' : requestedTab;
   const { info, refresh } = useCapabilities();
   async function deliver() {
     setBusy(true);
@@ -226,7 +227,7 @@ export default function FilmDeliveryDialog({
               ['subtitles', msg('字幕', 'Subtitles')],
             ] as const
           )
-            .filter(([key]) => key !== 'voice' || onImportFiles)
+            .filter(([key]) => key !== 'voice' || onImportNarration)
             .map(([key, label]) => (
               <button
                 key={key}
@@ -278,11 +279,11 @@ export default function FilmDeliveryDialog({
             <p role="status">{status}</p>
           </section>
         )}
-        {tab === 'voice' && onImportFiles && (
+        {tab === 'voice' && onImportNarration && (
           <Narration
             project={project}
             update={update}
-            importFiles={onImportFiles}
+            importNarration={onImportNarration}
             shotId={shotId}
             voices={info.voices}
           />
