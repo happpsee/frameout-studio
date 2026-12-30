@@ -10,6 +10,8 @@
   padding-bottom: 8px;
 }
 .fo-post button {
+  white-space: normal;
+  overflow-wrap: anywhere;
   padding: 7px 10px;
   border: 1px solid var(--fo-line-2);
   background: var(--fo-field);
@@ -26,6 +28,8 @@
 .fo-post section,
 .fo-post label {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: 8px;
 }
 .fo-post label,

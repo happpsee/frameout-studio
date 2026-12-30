@@ -1,5 +1,6 @@
 // The film as a 剪映 draft: its media files and JSON, ready for the desktop app to put into
 // 剪映's draft folder. Cuts, volumes, fades and subtitles follow the film's timeline.
+import { msg } from '../../i18n';
 import type { Card, ProjectState } from '../../types';
 import { wavBytes } from '../agent/media-data';
 import { readCardMedia } from '../project/project-backup';
@@ -39,7 +40,8 @@ async function probe(blob: Blob, kind: Card['kind']) {
     element.src = url;
     await new Promise((resolve, reject) => {
       element.onloadedmetadata = resolve;
-      element.onerror = () => reject(new Error('读不出素材的时长'));
+      element.onerror = () =>
+        reject(new Error(msg('读不出素材的时长', 'Could not read the media duration.')));
     });
     const video = element as HTMLVideoElement;
     return {
@@ -75,7 +77,9 @@ function pieces(shot: DraftShot, muted: Span[]): DraftShot[] {
 export async function jianyingFiles(project: ProjectState) {
   const plan = filmPlan(project);
   if (plan.skipped || (project.sounds ?? []).some(c => !plan.sounds.some(s => s.clip.id === c.id)))
-    throw new Error('请先补齐时间线中的缺失素材');
+    throw new Error(
+      msg('请先补齐时间线中的缺失素材', 'Restore the missing media on the timeline first.'),
+    );
   const files: { name: string; data: ArrayBuffer }[] = [];
   const add = async (data: Blob, ext: string) => {
     const file = `media/${String(files.length + 1).padStart(4, '0')}.${ext}`;
@@ -88,7 +92,13 @@ export async function jianyingFiles(project: ProjectState) {
     if (known) return known;
     const blob = await readCardMedia(card);
     const ext = EXTENSIONS[blob.type.split(';')[0].toLowerCase()];
-    if (!ext) throw new Error(`剪映不认识「${card.name}」的格式`);
+    if (!ext)
+      throw new Error(
+        msg(
+          `剪映不认识「${card.name}」的格式`,
+          `Jianying does not support the format of “${card.name}”.`,
+        ),
+      );
     const kind = card.kind === 'image' ? 'photo' : card.kind;
     const made = { file: await add(blob, ext), kind, ...(await probe(blob, card.kind)) } as const;
     whole.set(card.id, made);
@@ -163,7 +173,7 @@ export async function jianyingFiles(project: ProjectState) {
     { name: 'draft_info.json', data: text(content) },
     {
       name: 'draft_meta_info.json',
-      data: text(metaInfo(project.title || '帧外成片', content.duration)),
+      data: text(metaInfo(project.title || msg('帧外成片', 'FRAMEOUT film'), content.duration)),
     },
   );
   return files;

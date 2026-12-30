@@ -46,11 +46,11 @@ function Transcription({
     const controller = new AbortController();
     work.current = controller;
     setBusy(true);
-    setStatus('正在提取片段声音…');
+    setStatus(msg('正在提取片段声音…', 'Extracting audio…'));
     try {
       const wav = await speechWav(selected, controller.signal);
       controller.signal.throwIfAborted();
-      setStatus('Whisper 正在本机转写…');
+      setStatus(msg('Whisper 正在本机转写…', 'Whisper is transcribing on this device…'));
       // The desktop bridge has one global job. Only cancel it after handing off our audio.
       controller.signal.addEventListener('abort', () => void speech.cancel().catch(() => {}), {
         once: true,
@@ -58,33 +58,59 @@ function Transcription({
       const output = await speech.transcribe(wav);
       controller.signal.throwIfAborted();
       if (!output.trim()) {
-        setStatus('这段音频没有识别到对白。');
+        setStatus(msg('这段音频没有识别到对白。', 'No speech detected in this clip.'));
         return;
       }
       const cues = fromSrt(output);
       update(d => addTranscript(d, selected, cues));
-      setStatus('已按实际录音时间追加字幕');
+      setStatus(
+        msg('已按实际录音时间追加字幕', 'Subtitles added at the original recording times.'),
+      );
     } catch (e) {
       setStatus(
-        controller.signal.aborted ? '已取消转写' : e instanceof Error ? e.message : '转写失败',
+        controller.signal.aborted
+          ? msg('已取消转写', 'Transcription canceled.')
+          : e instanceof Error
+            ? e.message
+            : msg('转写失败', 'Transcription failed.'),
       );
     } finally {
       work.current = null;
       setBusy(false);
     }
   }
-  if (!speech) return <p>桌面客户端可以使用本机 Whisper 转写音视频。</p>;
+  if (!speech)
+    return (
+      <p>
+        {msg(
+          '桌面客户端可以使用本机 Whisper 转写音视频。',
+          'Use the FRAMEOUT desktop app to transcribe locally with Whisper.',
+        )}
+      </p>
+    );
   if (!info.whisper)
-    return <p>在本机安装 whisper.cpp 的 whisper-cli 后重新打开此面板，即可选择模型并转写。</p>;
+    return (
+      <p>
+        {msg(
+          '在本机安装 whisper.cpp 的 whisper-cli 后重新打开此面板，即可选择模型并转写。',
+          'Install whisper-cli from whisper.cpp and reopen this panel to choose a model.',
+        )}
+      </p>
+    );
+  if (!selected)
+    return (
+      <p>
+        {msg(
+          '请先在时间线上添加视频或音频片段。',
+          'Add a video or audio clip to the timeline to transcribe it.',
+        )}
+      </p>
+    );
   return (
     <section>
       <label>
-        转写片段
-        <select
-          disabled={busy || !choices.length}
-          value={selected?.id ?? ''}
-          onChange={e => setId(e.target.value)}
-        >
+        {msg('转写片段', 'Clip to transcribe')}
+        <select disabled={busy} value={selected?.id ?? ''} onChange={e => setId(e.target.value)}>
           {choices.map(c => (
             <option key={c.id} value={c.id}>
               {c.name}
@@ -97,30 +123,21 @@ function Transcription({
         disabled={busy}
         onClick={() => void speech.chooseModel().then(refresh, e => setStatus(String(e)))}
       >
-        {info.model ? '更换模型 · ' + info.model : '选择 Whisper 模型'}
+        {info.model
+          ? msg('更换模型 · ', 'Change model · ') + info.model
+          : msg('选择 Whisper 模型', 'Choose a Whisper model')}
       </button>
-      <button
-        type="button"
-        disabled={!info.model || !selected}
-        onClick={() => (busy ? cancel() : void run())}
-      >
-        {busy ? '取消转写' : '将录音转成字幕'}
+      <button type="button" disabled={!info.model} onClick={() => (busy ? cancel() : void run())}>
+        {busy
+          ? msg('取消转写', 'Cancel transcription')
+          : msg('将录音转成字幕', 'Transcribe to subtitles')}
       </button>
       <p role="status">{status}</p>
     </section>
   );
 }
 
-export default function FilmDeliveryDialog({
-  project,
-  update,
-  onClose,
-  onImportFiles,
-  shotId,
-}: Props) {
-  const [tab, setTab] = useState<'edit' | 'voice' | 'subtitles'>('edit');
-  const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState('');
+function useCapabilities() {
   const [info, setInfo] = useState<Capabilities>({ voices: [], whisper: false, model: '' });
   const [revision, setRevision] = useState(0);
   useEffect(() => {
@@ -137,15 +154,33 @@ export default function FilmDeliveryDialog({
       live = false;
     };
   }, [revision]);
+  return { info, refresh: () => setRevision(v => v + 1) };
+}
+
+export default function FilmDeliveryDialog({
+  project,
+  update,
+  onClose,
+  onImportFiles,
+  shotId,
+}: Props) {
+  const [requestedTab, setTab] = useState<'edit' | 'voice' | 'subtitles'>('edit');
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('');
+  const tab = requestedTab === 'voice' && !onImportFiles ? 'edit' : requestedTab;
+  const { info, refresh } = useCapabilities();
   async function deliver() {
     setBusy(true);
-    setStatus('正在打包成片素材…');
+    setStatus(msg('正在打包成片素材…', 'Packaging media…'));
     try {
       const blob = await editPackage(project);
-      downloadFile(blob, exportFileName(project.title).replace(/\.mp4$/, '-剪辑.zip'));
-      setStatus('剪辑交接包已开始下载');
+      downloadFile(
+        blob,
+        exportFileName(project.title).replace(/\.mp4$/, msg('-剪辑.zip', '-edit.zip')),
+      );
+      setStatus(msg('剪辑交接包已开始下载', 'Project ZIP download started.'));
     } catch (e) {
-      setStatus(e instanceof Error ? e.message : '打包失败');
+      setStatus(e instanceof Error ? e.message : msg('打包失败', 'Could not package the project.'));
     } finally {
       setBusy(false);
     }
@@ -156,7 +191,10 @@ export default function FilmDeliveryDialog({
     setBusy(true);
     setStatus(msg('正在生成剪映草稿…', 'Making the Jianying draft…'));
     try {
-      const name = await jianying.save(project.title || '帧外成片', await jianyingFiles(project));
+      const name = await jianying.save(
+        project.title || msg('帧外成片', 'FRAMEOUT film'),
+        await jianyingFiles(project),
+      );
       setStatus(
         name
           ? msg(
@@ -180,24 +218,26 @@ export default function FilmDeliveryDialog({
       busy={busy}
     >
       <div className="fo-post">
-        <nav aria-label="后期工具">
+        <nav aria-label={msg('后期工具', 'Post-production')}>
           {(
             [
-              ['edit', '剪辑交付'],
-              ['voice', '镜头旁白'],
-              ['subtitles', '字幕'],
+              ['edit', msg('剪辑交付', 'Editing')],
+              ['voice', msg('镜头旁白', 'Narration')],
+              ['subtitles', msg('字幕', 'Subtitles')],
             ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              aria-pressed={tab === key}
-              disabled={busy}
-              onClick={() => setTab(key)}
-            >
-              {label}
-            </button>
-          ))}
+          )
+            .filter(([key]) => key !== 'voice' || onImportFiles)
+            .map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={tab === key}
+                disabled={busy}
+                onClick={() => setTab(key)}
+              >
+                {label}
+              </button>
+            ))}
         </nav>
         {tab === 'edit' && (
           <section>
@@ -205,7 +245,7 @@ export default function FilmDeliveryDialog({
               {desktopBridge()?.jianying
                 ? msg(
                     '在剪映里收尾：一键放进剪映草稿，视频、配音、音效、配乐、字幕各在各的轨道上，剪点和音量都照成片来。',
-                    'Finish in Jianying: one click puts the film into its drafts, with picture, voices, sounds, music and subtitles on their own tracks.',
+                    'Send the film to Jianying as a draft with separate tracks for video, voices, sound effects, music and subtitles.',
                   )
                 : msg(
                     '放进剪映草稿需要帧外桌面版。',
@@ -221,11 +261,16 @@ export default function FilmDeliveryDialog({
               {msg('放进剪映草稿', 'Send to Jianying')}
             </button>
             <p>
-              也可以用 Shotcut：解压后打开 edit.mlt，画面、音效和配乐都可以继续剪。字幕以 SRT
-              一同交付。
+              {msg(
+                '也可以用 Shotcut：解压后打开 edit.mlt，画面、音效和配乐都可以继续剪。字幕以 SRT 一同交付。',
+                'For Shotcut, extract the ZIP and open edit.mlt to edit the video, sound and music. Import subtitles.srt if included.',
+              )}
             </p>
             <p>
-              剪点按 30 fps 对齐。请在剪辑器中重新设置裁切、调色、淡入淡出和字幕样式，并复核定格。
+              {msg(
+                '剪点按 30 fps 对齐。请在剪辑器中重新设置裁切、调色、淡入淡出和字幕样式，并复核定格。',
+                'Cuts use a 30 fps timeline. Reapply crops, color grading, fades and subtitle styles in the editor, then check freeze frames.',
+              )}
             </p>
             <button type="button" disabled={busy} onClick={() => void deliver()}>
               {msg('下载可编辑工程 ZIP', 'Download editable project ZIP')}
@@ -250,7 +295,7 @@ export default function FilmDeliveryDialog({
               update={update}
               shotId={shotId}
               info={info}
-              refresh={() => setRevision(v => v + 1)}
+              refresh={refresh}
             />
           </>
         )}

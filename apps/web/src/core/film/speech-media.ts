@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import type { Card, ProjectState } from '../../types';
 import { readCardMedia } from '../project/project-backup';
 import { uid } from '../project/project';
@@ -22,7 +23,7 @@ export function speechTargets(project: ProjectState): SpeechTarget[] {
       ? [
           {
             id: 'shot-' + shot.id,
-            name: `镜头 ${i + 1} · ${card.name}`,
+            name: `${msg('镜头', 'Shot')} ${i + 1} · ${card.name}`,
             card,
             from: shot.from ?? 0,
             length: shot.duration,
@@ -41,7 +42,10 @@ export function speechTargets(project: ProjectState): SpeechTarget[] {
         ? [
             {
               id: 'sound-' + clip.id,
-              name: `音轨 · ${card.name}（${soundAt(clip, project.sequence)} 秒）`,
+              name: msg(
+                `音轨 · ${card.name}（${soundAt(clip, project.sequence)} 秒）`,
+                `Audio · ${card.name} (${soundAt(clip, project.sequence)} s)`,
+              ),
               card,
               from: clip.from,
               length: clip.length,
@@ -61,9 +65,16 @@ export async function speechWav(target: SpeechTarget, signal?: AbortSignal) {
   const decoded = await decoder.decodeAudioData(await blob.arrayBuffer());
   signal?.throwIfAborted();
   const duration = Math.min(target.length, decoded.duration - target.from);
-  if (!(duration > 0)) throw new Error('选中的片段没有可转写的音频');
+  if (!(duration > 0))
+    throw new Error(msg('选中的片段没有可转写的音频', 'This clip has no audio to transcribe.'));
   const frames = Math.ceil(duration * 16000);
-  if (frames * 2 + 44 > 100 * 1024 * 1024) throw new Error('请拆分后再转写，每段最多约 54 分钟');
+  if (frames * 2 + 44 > 100 * 1024 * 1024)
+    throw new Error(
+      msg(
+        '请拆分后再转写，每段最多约 54 分钟',
+        'Split the audio into clips of about 54 minutes or less.',
+      ),
+    );
   const context = new OfflineAudioContext(1, frames, 16000);
   const source = context.createBufferSource();
   source.buffer = decoded;
@@ -112,7 +123,7 @@ export function addTranscript(project: ProjectState, target: SpeechTarget, cues:
     current.from !== target.from ||
     current.length !== target.length
   )
-    throw new Error('原片段已修改，请重新转写');
+    throw new Error(msg('原片段已修改，请重新转写', 'This clip has changed. Transcribe it again.'));
   const added = cues.flatMap(cue => {
     const start = Math.max(0, cue.at, -current.at);
     const end = Math.min(cue.at + cue.length, current.length);
@@ -144,9 +155,15 @@ export function placeNarration(
 ) {
   const card = project.cards.find(c => c.id === cardId);
   const shot = project.sequence.find(s => s.id === shotId);
-  if (!card || !shot) throw new Error('原镜头已移除，旁白保留在画布中');
+  if (!card || !shot)
+    throw new Error(
+      msg(
+        '原镜头已移除，旁白保留在画布中',
+        'The shot was removed. The narration is still on the canvas.',
+      ),
+    );
   card.duration = duration;
-  card.label = '镜头旁白';
+  card.label = msg('镜头旁白', 'Shot narration');
   project.sounds = (project.sounds ?? []).filter(s => s.follow?.shotId !== shotId || !s.narration);
   const id = addSound(project, card);
   const sound = project.sounds.find(s => s.id === id)!;

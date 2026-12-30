@@ -1,3 +1,4 @@
+import { getLocale, msg } from '../../i18n';
 import { useEffect, useRef, useState } from 'react';
 import type { ProjectState, UpdateProject } from '../../types';
 import { desktopBridge } from '../../platform';
@@ -37,7 +38,9 @@ function useNarration({ project, update, importFiles, shotId, voices }: Props) {
   );
   const fail = (err: unknown) => {
     if (alive.current) {
-      setStatus(err instanceof Error ? err.message : '未能读取音频');
+      setStatus(
+        err instanceof Error ? err.message : msg('未能读取音频', 'Could not read the audio.'),
+      );
       setPhase('idle');
     }
   };
@@ -46,7 +49,7 @@ function useNarration({ project, update, importFiles, shotId, voices }: Props) {
       await new OfflineAudioContext(1, 1, 22050).decodeAudioData(await blob.arrayBuffer())
     ).duration;
     if (!alive.current) return;
-    if (!(duration > 0)) throw new Error('录音为空');
+    if (!(duration > 0)) throw new Error(msg('录音为空', 'The recording is empty.'));
     const ext = blob.type.includes('wav')
       ? 'wav'
       : blob.type.includes('mp4')
@@ -55,7 +58,7 @@ function useNarration({ project, update, importFiles, shotId, voices }: Props) {
           ? 'ogg'
           : 'webm';
     setTake({
-      file: new File([blob], `旁白.${ext}`, { type: blob.type }),
+      file: new File([blob], msg('旁白', 'Narration') + '.' + ext, { type: blob.type }),
       duration,
       url: URL.createObjectURL(blob),
     });
@@ -86,7 +89,7 @@ function useNarration({ project, update, importFiles, shotId, voices }: Props) {
       };
       rec.onerror = () => {
         rec.stream.getTracks().forEach(t => t.stop());
-        fail(new Error('麦克风录音失败'));
+        fail(new Error(msg('麦克风录音失败', 'Could not record from the microphone.')));
       };
       rec.start();
       setPhase('recording');
@@ -96,7 +99,10 @@ function useNarration({ project, update, importFiles, shotId, voices }: Props) {
     }
   }
   const selectedVoice =
-    voice || voices.find(v => v.locale.startsWith('zh'))?.name || voices[0]?.name || '';
+    voices.find(v => v.name === voice)?.name ||
+    voices.find(v => v.locale.split(/[-_]/)[0].toLowerCase() === getLocale().split('-')[0])?.name ||
+    voices[0]?.name ||
+    '';
   async function synthesize() {
     setPhase('working');
     setStatus('');
@@ -112,12 +118,12 @@ function useNarration({ project, update, importFiles, shotId, voices }: Props) {
     setPhase('working');
     try {
       const [id] = await importFiles([take.file]);
-      if (!id) throw new Error('旁白未能保存');
+      if (!id) throw new Error(msg('旁白未能保存', 'Could not save narration.'));
       update(draft => placeNarration(draft, id, take.duration, target));
       if (alive.current) {
         setTake(undefined);
         setPhase('idle');
-        setStatus('旁白已放入镜头音轨');
+        setStatus(msg('旁白已放入镜头音轨', 'Narration added to the shot.'));
       }
     } catch (e) {
       fail(e);
@@ -161,13 +167,22 @@ export default function Narration(props: Props) {
     synthesize,
     attach,
   } = useNarration(props);
+  if (!project.sequence.length)
+    return (
+      <p>
+        {msg(
+          '请先添加一个镜头，再录制旁白。',
+          'Add a shot to the timeline before recording narration.',
+        )}
+      </p>
+    );
   const canRecord =
     typeof MediaRecorder !== 'undefined' &&
     typeof navigator.mediaDevices?.getUserMedia === 'function';
   return (
     <section>
       <label>
-        配音镜头
+        {msg('配音镜头', 'Shot')}
         <select
           value={target}
           onChange={e => setTarget(e.target.value)}
@@ -180,7 +195,14 @@ export default function Narration(props: Props) {
           ))}
         </select>
       </label>
-      {!canRecord && !voices.length && <p>当前环境没有可用的麦克风或系统音色。</p>}
+      {!canRecord && !voices.length && (
+        <p>
+          {msg(
+            '当前环境没有可用的麦克风或系统音色。',
+            'No microphone or system voice is available.',
+          )}
+        </p>
+      )}
       {canRecord && (
         <button
           type="button"
@@ -190,13 +212,15 @@ export default function Narration(props: Props) {
             else void record();
           }}
         >
-          {phase === 'recording' ? '停止录音' : '用麦克风录旁白'}
+          {phase === 'recording'
+            ? msg('停止录音', 'Stop recording')
+            : msg('用麦克风录旁白', 'Record narration')}
         </button>
       )}
       {voices.length > 0 && (
         <>
           <label>
-            解说词
+            {msg('解说词', 'Script')}
             <textarea
               maxLength={4000}
               rows={3}
@@ -205,7 +229,7 @@ export default function Narration(props: Props) {
             />
           </label>
           <label>
-            系统音色
+            {msg('系统音色', 'System voice')}
             <select value={selectedVoice} onChange={e => setVoice(e.target.value)}>
               {voices.map(v => (
                 <option key={v.name} value={v.name}>
@@ -215,7 +239,7 @@ export default function Narration(props: Props) {
             </select>
           </label>
           <label>
-            语速
+            {msg('语速', 'Speech rate')}
             <input
               type="number"
               min={90}
@@ -229,26 +253,35 @@ export default function Narration(props: Props) {
             disabled={!text.trim() || phase !== 'idle'}
             onClick={() => void synthesize()}
           >
-            合成旁白
+            {msg('合成旁白', 'Generate narration')}
           </button>
         </>
       )}
       {take && (
         <>
-          <audio controls src={take.url} />
+          <audio aria-label={msg('试听旁白', 'Preview narration')} controls src={take.url} />
           <button
             type="button"
             disabled={phase !== 'idle' || !target}
             onClick={() => void attach()}
           >
-            使用此版旁白
+            {msg('使用此版旁白', 'Use this take')}
           </button>
-          <small>替换这一镜的旁白，原录音保留在画布。</small>
+          <small>
+            {msg(
+              '替换这一镜的旁白，原录音保留在画布。',
+              'This replaces narration for this shot. The original recording stays on the canvas.',
+            )}
+          </small>
         </>
       )}
       <p role="status">
         {status ||
-          (phase === 'working' ? '正在处理声音…' : phase === 'recording' ? '正在录音…' : '')}
+          (phase === 'working'
+            ? msg('正在处理声音…', 'Processing audio…')
+            : phase === 'recording'
+              ? msg('正在录音…', 'Recording…')
+              : '')}
       </p>
     </section>
   );

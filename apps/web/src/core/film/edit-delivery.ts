@@ -1,3 +1,4 @@
+import { msg } from '../../i18n';
 import type { Card, ProjectState } from '../../types';
 import { readCardMedia } from '../project/project-backup';
 import { packFiles } from './delivery-zip';
@@ -17,7 +18,7 @@ const prop = (name: string, value: string | number) =>
   `<property name="${name}">${xml(String(value))}</property>`;
 const frame = (seconds: number) => Math.round(30 * seconds);
 type Edit = { card: Card; start: number; end: number; from: number; volume: number };
-type Lane = { name: string; audio: boolean; edits: Edit[] };
+type Lane = { music?: boolean; name: string; audio: boolean; edits: Edit[] };
 type Span = { start: number; end: number };
 
 // Split a shot's original sound where a replacing clip mutes it. Times are output-frame positions.
@@ -35,8 +36,8 @@ function audible(shot: Edit, muted: Span[]): Edit[] {
 }
 
 function tracks(plan: FilmPlan) {
-  const picture: Lane = { name: '画面', audio: false, edits: [] };
-  const source: Lane = { name: '原声', audio: true, edits: [] };
+  const picture: Lane = { name: msg('画面', 'Picture'), audio: false, edits: [] };
+  const source: Lane = { name: msg('原声', 'Original audio'), audio: true, edits: [] };
   const overlay: Lane[] = [];
   const muted = plan.sounds
     .filter(s => s.clip.mode === 'replace')
@@ -59,14 +60,14 @@ function tracks(plan: FilmPlan) {
     const start = frame(Math.max(0, clip.at));
     const end = Math.min(frames, frame(clip.at + clip.length));
     if (end <= start) continue;
+    const music = clip.id.startsWith('music-');
     let lane = overlay.find(
-      track =>
-        track.name.startsWith(clip.id.startsWith('music-') ? '配乐' : '声音') &&
-        track.edits[track.edits.length - 1].end <= start,
+      track => track.music === music && track.edits[track.edits.length - 1].end <= start,
     );
     if (!lane) {
       lane = {
-        name: (clip.id.startsWith('music-') ? '配乐' : '声音') + ' ' + (overlay.length + 1),
+        music,
+        name: (music ? msg('配乐', 'Music') : msg('声音', 'Sound')) + ' ' + (overlay.length + 1),
         audio: true,
         edits: [],
       };
@@ -92,7 +93,8 @@ export function editXml(
   size: { width: number; height: number },
 ) {
   const { lanes, frames } = tracks(plan);
-  if (!frames || plan.skipped) throw new Error('请先补齐成片中的镜头素材');
+  if (!frames || plan.skipped)
+    throw new Error(msg('请先补齐成片中的镜头素材', 'Restore the missing shots before exporting.'));
   const producers: string[] = [];
   const playlists: string[] = [];
   const mix: string[] = [];
@@ -103,7 +105,10 @@ export function editXml(
     for (const edit of lane.edits) {
       const id = 'p' + producers.length;
       const resource = paths.get(edit.card.id);
-      if (!resource) throw new Error('缺少素材「' + edit.card.name + '」');
+      if (!resource)
+        throw new Error(
+          msg(`缺少素材「${edit.card.name}」`, `Missing media for “${edit.card.name}”.`),
+        );
       const properties = [
         prop('resource', resource),
         prop('shotcut:caption', edit.card.name),
@@ -173,7 +178,9 @@ export async function editPackage(project: ProjectState) {
     (project.sounds ?? []).some(clip => !plan.sounds.some(s => s.clip.id === clip.id)) ||
     (project.music && !project.cards.some(c => c.id === project.music!.cardId && !c.missingMedia))
   )
-    throw new Error('请先补齐时间线中的缺失素材');
+    throw new Error(
+      msg('请先补齐时间线中的缺失素材', 'Restore the missing media on the timeline first.'),
+    );
   const files: { name: string; data: Blob }[] = [];
   const paths = new Map<string, string>();
   for (const { card } of [...plan.shots, ...plan.sounds]) {
