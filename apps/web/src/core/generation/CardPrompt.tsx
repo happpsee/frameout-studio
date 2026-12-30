@@ -118,7 +118,11 @@ function useCardOptimizer(
  */
 export default function CardPrompt(props: Props) {
   const { card, plan, busy } = props;
-  const [text, setText] = useState(() => shotDescription(plan.text, card.storyboard));
+  // Follow saved shot edits (including undo/redo) until the user types a private draft.
+  const description = shotDescription(plan.text, card.storyboard);
+  const [draft, setDraft] = useState<string | null>(null);
+  const text = draft ?? description;
+  const setText = (value: string) => setDraft(value === description ? null : value);
   const names = mentionNames(props.references.cards, card);
   const mentions = useMentions(text, setText, names, props.references.cards);
   const run = (action: PromptAction) => runPrompt(props, text, action);
@@ -155,7 +159,7 @@ export default function CardPrompt(props: Props) {
           disabled={busy}
           onSave={(shot, description) => {
             props.onSaveShot(shot, description);
-            setText(description);
+            setDraft(null);
           }}
         />
       )}
