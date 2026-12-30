@@ -8,7 +8,6 @@ import { mergeIndex, parseProjectIndex } from './merge-index';
 import { notifyProjectsChanged } from './projects';
 import { browserMedia, encodeMedia } from './media-store';
 import { readProject } from './read-project';
-import { copyTemporaryResults } from './upload-temporary';
 import {
   CHECKPOINTS_STORAGE_KEY,
   PROJECT_STORAGE_KEY,
@@ -170,6 +169,16 @@ export async function uploadBrowserProjects(
     const title = displayTitle(entry);
     const source = readSource(entry.id, where === 'legacy', title);
     const media = await readMedia(source.state, entry, uploaded, title);
+    // Keep backup readers and temporary media handling out of the initial settings bundle.
+    const { copyTemporaryResults } = await import('./upload-temporary').catch(cause => {
+      throw new Error(
+        msg(
+          '无法加载上传组件，请刷新页面后重试。',
+          'Could not load the uploader. Reload the page and try again.',
+        ),
+        { cause },
+      );
+    });
     checkSession();
     await copyTemporaryResults(source, entry, media, !!selected?.has(entry.id), title);
     const { project, checkpoints } = source;
