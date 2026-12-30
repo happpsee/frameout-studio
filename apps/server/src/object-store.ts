@@ -15,6 +15,7 @@ export interface ObjectStore {
   put(key: string, file: string, mime: string): Promise<void>;
   /** A link valid for ten minutes, or null when the object is not there (yet). */
   link(key: string): Promise<string | null>;
+  /** May be retried when a previous delete already removed the object. */
   remove(key: string): Promise<void>;
 }
 
@@ -64,7 +65,12 @@ export function createObjectStore(client: S3Client, bucket: string, prefix: stri
       });
     },
     async remove(key) {
-      await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: Key(key) }));
+      try {
+        await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: Key(key) }));
+      } catch (error) {
+        // A generic 404 can also mean a missing bucket or a misconfigured endpoint.
+        if (!(error instanceof Error && error.name === 'NoSuchKey')) throw error;
+      }
     },
   };
 }

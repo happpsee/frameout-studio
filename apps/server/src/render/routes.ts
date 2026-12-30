@@ -7,7 +7,12 @@ import { sendResult } from '../object-store.ts';
 import type { Render, Renders } from './renders.ts';
 import { readSpec } from './spec.ts';
 
-const STATUS: Record<string, number> = { NOT_FOUND: 404, NOT_FINISHED: 409, INVALID_TASK: 400 };
+const STATUS: Record<string, number> = {
+  NOT_FOUND: 404,
+  NOT_FINISHED: 409,
+  INVALID_TASK: 400,
+  RENDER_DELETE_FAILED: 503,
+};
 const MEDIA = /^(image|video|audio)\/[\w.+-]+$/;
 
 const handle =

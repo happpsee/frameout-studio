@@ -38,6 +38,7 @@ export class Renders {
   readonly #dir: string;
   readonly #files: string;
   readonly #renders = new Map<string, Render>();
+  readonly #deleting = new Map<string, Promise<void>>();
   readonly #taskFile: TaskFile;
   readonly #store: ObjectStore | null;
   readonly #finished: (render: Render) => void;
@@ -148,10 +149,27 @@ export class Renders {
     const render = this.get(caller, id);
     if (render.status === 'queued' || render.status === 'running')
       throw new EngineError('NOT_FINISHED', '渲染还没有结束');
-    this.#renders.delete(id);
-    await fs.rm(path.join(this.#dir, `${id}.json`), { force: true });
-    await fs.rm(this.output(render), { force: true });
-    await this.#store?.remove(`renders/${id}.mp4`).catch(() => {});
+    const pending = this.#deleting.get(id);
+    if (pending) return pending;
+    const deletion = this.#deleteResult(render).finally(() => this.#deleting.delete(id));
+    this.#deleting.set(id, deletion);
+    return deletion;
+  }
+
+  async #deleteResult(render: Render) {
+    const { id } = render;
+    try {
+      // Keep the download if S3 is unavailable, and the record until both copies are gone.
+      await this.#store?.remove(`renders/${id}.mp4`);
+      await fs.rm(this.output(render), { force: true });
+      await fs.rm(path.join(this.#dir, `${id}.json`), { force: true });
+      this.#renders.delete(id);
+    } catch {
+      throw new EngineError(
+        'RENDER_DELETE_FAILED',
+        '渲染删除未完成，请检查存储后用同一渲染 ID 重试',
+      );
+    }
   }
 
   /** Resolves once everything queued so far has run; for tests. */

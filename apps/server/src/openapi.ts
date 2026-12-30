@@ -145,7 +145,16 @@ export const OPENAPI = {
       },
       delete: {
         summary: '删除渲染和成片',
-        responses: { 204: { description: '已删除' }, 409: error },
+        responses: {
+          204: { description: '已删除渲染记录和成片' },
+          404: { ...error, description: 'NOT_FOUND，找不到当前调用方的渲染记录' },
+          409: { ...error, description: 'NOT_FINISHED，渲染还没有结束' },
+          503: {
+            ...error,
+            description:
+              'RENDER_DELETE_FAILED，记录仍保留，成片可能已部分清理。请用同一渲染 ID 重试删除。',
+          },
+        },
       },
     },
     '/renders/{id}/result': {

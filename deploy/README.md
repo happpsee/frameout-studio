@@ -322,6 +322,14 @@ curl -H "Authorization: Bearer $FRAMEOUT_TOKEN" "https://$FRAMEOUT_DOMAIN/api/v1
 
 服务端按提交时的项目快照合成镜头、原声、混入或替换音轨、循环配乐和字幕。成片需有 1 到 200 个镜头，含配乐循环最多 256 个音轨片段。项目版本已变化或成片素材未保存到服务器时返回 409。成功入队返回 202 和渲染 ID。用同一账号的个人令牌查询 `GET /api/v1/renders/{id}`，成功后从 `GET /api/v1/renders/{id}/result` 下载 MP4。
 
+### 删除渲染记录和成片
+
+对已结束的项目渲染或直接提交的渲染，用原调用方的令牌请求 `DELETE /api/v1/renders/{id}`。删除范围包括渲染记录和输出的 MP4，原项目、上传素材和生成任务保留。启用 S3 时，需允许删除 `FRAMEOUT_S3_PREFIX` 下 `renders/` 目录中的对象。
+
+- `204` 表示删除完成。服务器先清理已配置的对象存储中的成片，再删除本机 MP4，最后移除渲染记录。
+- `404 NOT_FOUND` 表示当前调用方找不到该渲染记录，包括此前已成功删除的情况。`409 NOT_FINISHED` 表示任务仍在排队或渲染，请等任务结束。
+- `503 RENDER_DELETE_FAILED` 表示存储清理未完成。记录仍可查询，部分文件可能已删除，成片未必还能下载。检查原桶、前缀、删除权限和本机文件系统后，使用相同 ID 重试 `DELETE`。请保留原存储配置，以免遗漏远端副本。无需重新渲染。
+
 ## 发布后验收
 
 用 `docker compose --env-file deploy/.env ps` 查看状态。Compose 等待数据库接受 TCP 连接，再依次启动账号服务、Web 服务和 Caddy。账号镜像带内部令牌请求本机 `/ready`，确认可以查询账号表。Web 镜像请求本机 `/api/ready`，确认它也能通过账号服务完成查询。两项检查都需要 HTTP 200 和 `status: ok`。使用预构建镜像时请一起更新 app 和 api，检查命令来自各自的镜像。
