@@ -1028,6 +1028,7 @@ function StudioContent({
               </div>
             </main>
             <FilmTimeline
+              active={isActive}
               onImportFiles={importFiles}
               collapsed={desktop && !timelineOpen}
               onToggle={desktop ? toggleTimeline : undefined}

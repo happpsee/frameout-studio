@@ -173,6 +173,7 @@ export async function heardLines(wav: ArrayBuffer, signal?: AbortSignal) {
     method: 'POST',
     headers: { 'Content-Type': 'audio/wav', 'X-Frameout-Voice-Key': key },
     body: wav,
+    redirect: 'error',
     credentials: 'omit',
     signal,
   });

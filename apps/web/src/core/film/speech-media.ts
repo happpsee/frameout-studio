@@ -54,10 +54,12 @@ export function speechTargets(project: ProjectState): SpeechTarget[] {
   ];
 }
 
-export async function speechWav(target: SpeechTarget) {
-  const blob = await readCardMedia(target.card);
+export async function speechWav(target: SpeechTarget, signal?: AbortSignal) {
+  const blob = await readCardMedia(target.card, signal);
+  signal?.throwIfAborted();
   const decoder = new OfflineAudioContext(1, 1, 16000);
   const decoded = await decoder.decodeAudioData(await blob.arrayBuffer());
+  signal?.throwIfAborted();
   const duration = Math.min(target.length, decoded.duration - target.from);
   if (!(duration > 0)) throw new Error('选中的片段没有可转写的音频');
   const frames = Math.ceil(duration * 16000);
@@ -68,6 +70,7 @@ export async function speechWav(target: SpeechTarget) {
   source.connect(context.destination);
   source.start(0, target.from, duration);
   const buffer = await context.startRendering();
+  signal?.throwIfAborted();
   return pcmWav(buffer.getChannelData(0));
 }
 
@@ -104,6 +107,8 @@ export function addTranscript(project: ProjectState, target: SpeechTarget, cues:
   if (
     !current ||
     current.card.id !== target.card.id ||
+    current.card.mediaId !== target.card.mediaId ||
+    current.card.src !== target.card.src ||
     current.from !== target.from ||
     current.length !== target.length
   )

@@ -14,6 +14,7 @@ import { OwnSoundLane, PictureLane, SoundClipsLane, type TimelinePick } from './
 import { Inspector, TimelineTools } from './TimelinePanels';
 import { useTimelineGestures, type Recipe } from './useTimelineGestures';
 import FilmDeliveryDialog from './FilmDeliveryDialog';
+import SpeechReview from './SpeechReview';
 import EditAssistant from './EditAssistant';
 import './FilmTimeline.css';
 
@@ -30,6 +31,7 @@ type Props = {
   /** Renders the film and puts it on the canvas as a video card. */
   onToCanvas: () => Promise<unknown>;
   onImportFiles?: (files: File[]) => Promise<string[]>;
+  active?: boolean;
   collapsed?: boolean;
   onToggle?: () => void;
 };
@@ -88,6 +90,7 @@ export default memo(function FilmTimeline(props: Props) {
 
 function TimelineEditor({
   project: saved,
+  active = true,
   update,
   toast,
   onPreview,
@@ -96,6 +99,10 @@ function TimelineEditor({
   onImportFiles,
   config,
 }: Props) {
+  const [review, setReview] = useState(false);
+  useEffect(() => {
+    if (!active) setReview(false);
+  }, [active]);
   const [deliveryOpen, setDeliveryOpen] = useState(false);
   const [pick, setPick] = useState<TimelinePick>(null);
   const [playhead, setPlayhead] = useState(0);
@@ -191,6 +198,9 @@ function TimelineEditor({
         onToCanvas={onToCanvas}
       />
       <EditAssistant project={saved} update={update} config={config} toast={toast} />
+      {active && review && (
+        <SpeechReview project={saved} update={update} onClose={() => setReview(false)} />
+      )}
       {deliveryOpen && (
         <FilmDeliveryDialog
           project={saved}
@@ -211,6 +221,7 @@ function TimelineEditor({
             pick={pick}
             gestures={gestures}
             onSeek={seek}
+            onRecognize={() => setReview(true)}
             onPick={setPick}
             onOpen={onPreview}
             commit={commit}
@@ -237,6 +248,7 @@ function TimelineCanvas({
   playhead,
   pick,
   gestures,
+  onRecognize,
   onSeek,
   onPick,
   onOpen,
@@ -250,6 +262,7 @@ function TimelineCanvas({
   playhead: number;
   pick: TimelinePick;
   gestures: ReturnType<typeof useTimelineGestures>;
+  onRecognize: () => void;
   onSeek: (event: PointerEvent) => void;
   onPick: (pick: TimelinePick) => void;
   onOpen: (card: Card) => void;
@@ -310,6 +323,7 @@ function TimelineCanvas({
         onPick={onPick}
       />
       <SubtitleHeader
+        onRecognize={onRecognize}
         project={project}
         playhead={playhead}
         commit={commit}
