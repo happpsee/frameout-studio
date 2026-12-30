@@ -5,6 +5,7 @@ import {
   CHECKPOINTS_STORAGE_KEY,
   PROJECT_STORAGE_KEY,
   PROJECTS_INDEX_KEY as index,
+  ProjectConflict,
   UnconfirmedIndexSave,
   loadDesktopStorage,
 } from './desktop-storage';
@@ -173,6 +174,29 @@ it('names the failed project and resends unacknowledged media on the next upload
   expect(files.size).toBe(0);
   await expect(uploadBrowserProjects()).resolves.toBe(1);
   expect(files.get(picture)).toEqual(await media.encodeMedia(image()));
+});
+
+it('uses conditional creation for media and the exact pair, never replacing a conflicting server file', async () => {
+  const { write, read, files } = await host();
+  const create = vi
+    .fn<() => Promise<void>>()
+    .mockResolvedValue(undefined)
+    .mockRejectedValueOnce(new ProjectConflict('同名文件'));
+  setServerStorage({ read, write, create, versionedIndex: true });
+  const body = JSON.stringify(canvas(picture));
+  const history = JSON.stringify(snapshots(picture));
+  localStorage.setItem(main, body);
+  localStorage.setItem(versions, history);
+  await expect(uploadBrowserProjects()).rejects.toThrow(/纸飞机.*同名文件/);
+  expect(write).not.toHaveBeenCalled();
+  expect(files.size).toBe(0);
+  await expect(uploadBrowserProjects()).resolves.toBe(1);
+  expect(create.mock.calls).toEqual([
+    [picture, await media.encodeMedia(image())],
+    [picture, await media.encodeMedia(image())],
+    [main, new TextEncoder().encode(body).buffer, new TextEncoder().encode(history).buffer],
+  ]);
+  expect(write.mock.calls.map(([key]) => key)).toEqual([index]);
 });
 
 it('keeps the index verification warning if the server might have accepted the project', async () => {

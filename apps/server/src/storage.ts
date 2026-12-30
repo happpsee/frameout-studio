@@ -7,6 +7,7 @@ import path from 'node:path';
 import express, { type Router } from 'express';
 import {
   parseProjectIndex,
+  queue,
   relatedProjectFile,
   STORAGE_REVISION,
   RELATED_REVISION,
@@ -21,6 +22,7 @@ const INDEX = 'frameout-projects-v1';
 const WORLDS = 'frameout-worlds-v1';
 const libraryKey = (key: string) => key === INDEX || key === WORLDS;
 const KEY = /^[\w.:-]{1,160}$/;
+const MEDIA = /^media-[\w-]{1,115}$/;
 // A little over the page's largest media file (100 MB).
 const LIMIT = '110mb';
 
@@ -141,12 +143,61 @@ async function inTrash(file: string, key: string): Promise<boolean> {
   return projects.some(entry => entry.id === id && entry.deletedAt !== undefined);
 }
 
+// Migration is independent of any open editor's revisions. Replaying an acknowledged or
+// interrupted upload may reuse exact bytes, but must never change a pre-existing file.
+async function createCopy(
+  root: string,
+  user: number,
+  key: string,
+  bytes: Buffer,
+  boundary: unknown,
+) {
+  const invalid = () => new RelayError(400, 'INVALID_REQUEST', '上传的项目或素材格式无效');
+  const conflict = () => new RelayError(409, 'VERSION_CONFLICT', '服务器上已有不同的项目或素材');
+  if (!bytes.length) throw invalid();
+  const file = storedFile(root, user, key);
+  if (MEDIA.test(key)) {
+    if (boundary !== undefined) throw invalid();
+    return queue(file, async () => {
+      const current = await readStored(file);
+      if (!current) await writeStored(file, bytes);
+      else if (!current.equals(bytes)) throw conflict();
+    });
+  }
+  const id = /^frameout-project-([a-z0-9]{1,40})$/.exec(key)?.[1];
+  if (!id || typeof boundary !== 'string' || !/^[1-9]\d*$/.test(boundary)) throw invalid();
+  const size = Number(boundary);
+  if (size > bytes.length) throw invalid();
+  const canvas = bytes.subarray(0, size);
+  const versions = bytes.subarray(size);
+  const peer = storedFile(root, user, `frameout-checkpoints-${id}`);
+  await inProjectTurn(root, user, async () => {
+    const index = await readStoredIndex(storedFile(root, user, INDEX));
+    const listed = index.projects.find(row => row.id === id);
+    if (listed?.deletedAt !== undefined || listed?.storage === 'legacy') throw conflict();
+    const current = await readStored(file);
+    const history = await readStored(peer);
+    if (history && (!versions.length || !history.equals(versions))) throw conflict();
+    if (current) {
+      if (!current.equals(canvas) || (!history && versions.length)) throw conflict();
+      return;
+    }
+    if (listed) throw conflict();
+    // Write the canvas last. A retry can finish a matching, interrupted history write.
+    if (!history && versions.length) await writeStored(peer, versions);
+    await writeStored(file, canvas);
+  });
+}
+
 export function storageRoutes(settings: Settings, fetchImpl: FetchImpl): Router {
   const router = express.Router();
   const root = settings.storageDirectory;
   const enabled = Boolean(root && settings.accountApi);
   // Whether the page should keep a signed-in person's work here.
-  router.get('/', (_req, res) => void res.json({ enabled }));
+  router.get('/', (_req, res) => {
+    if (enabled) res.set('x-frameout-create', '1');
+    res.json({ enabled });
+  });
   if (!enabled) return router;
   const who = whoIs(settings, fetchImpl);
 
@@ -185,6 +236,18 @@ export function storageRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
       const problem = unavailable();
       send(res, failure(problem.status, problem.code, problem.message));
     });
+  });
+  // Both parts share the ordinary upload limit. Keep this route distinct from PUT so
+  // an older server cannot interpret a conditional creation as an unconditional replace.
+  router.post('/:key/create', express.raw({ type: () => true, limit: LIMIT }), async (req, res) => {
+    try {
+      const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      await createCopy(root!, res.locals.user as number, req.params.key, bytes, req.query.canvas);
+      res.status(204).end();
+    } catch (error) {
+      if (!(error instanceof RelayError)) throw error;
+      send(res, failure(error.status, error.code, error.message));
+    }
   });
   // An empty body removes the value, as on the desktop.
   router.put('/:key', express.raw({ type: () => true, limit: LIMIT }), async (req, res) => {
@@ -242,6 +305,7 @@ export function storageRoutes(settings: Settings, fetchImpl: FetchImpl): Router 
       if (versioned) res.set(STORAGE_REVISION, await revisionOf(file));
       res.status(204).end();
     };
+    if (MEDIA.test(req.params.key)) return queue(file, commit);
     if (!versioned) return commit();
     try {
       await inProjectTurn(root!, user, commit);
