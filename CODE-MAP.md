@@ -108,6 +108,8 @@ flowchart TB
 | 进不了项目大厅 | [列表读取与重试](apps/web/src/core/project/IndexGuard.tsx) → [索引校验](packages/shared/src/project-index.ts) | 空文件、损坏或高版本列表会阻止写入。可下载列表原件，修复后重试。原件只含目录信息，画布和素材须另外备份。 |
 | 浏览器新建项目失败 | [新建入口](apps/web/src/core/project/new-project.ts) → [正文与列表写入](apps/web/src/core/project/projects.ts) → [示例与项目绑定](apps/web/src/shell/misc/examples.ts) | 先检查权限和空间。列表拒写时只清理本次新建且未被改动的正文。示例只会写入成功创建的目标项目。 |
 | 直接打开项目链接时等待很久 | [路由判断](apps/web/src/shell/useProjectRoute.ts) → [编辑器下载](apps/web/src/shell/pages.tsx)和[项目读取](apps/web/src/core/project/projects.ts) | 自托管项目可边下载编辑器边读取文件。浏览器本地项目等编辑器就绪再读，避免遗漏下载期间另一页保存的修改。 |
+| 编辑器迟迟没有加载完成 | [加载页](apps/web/src/shell/pages.tsx) → [返回项目列表](apps/web/src/shell/useProjectRoute.ts) | 点击「返回项目列表」可立即离开。大厅无需等待编辑器专用样式重试，仍会等待共用样式。编辑器稍后下载完成也不会在后台打开该项目。 |
+| 导入结构 JSON 后提示缺少原文件 | [导出窗口](apps/web/src/core/project/ProjectBackupDialog.tsx) → [临时素材占位](apps/web/src/core/project/project-layout.ts) → [解析结构文件](apps/web/src/core/project/backup-format.ts) → [恢复时核对引用](apps/web/src/core/project/project-backup.ts) | 结构文件保留临时卡片的位置、剪点、音轨和历史引用，不带临时链接。恢复时需补回原文件。原素材仍可读取时，可选「下载完整备份」一起保存。 |
 | 切换项目时按浏览器后退 | [转场取消](apps/web/src/shell/useProjectRoute.ts) → [历史导航测试](apps/web/src/shell/useProjectRoute.test.tsx) | 在转场结束前返回，旧计时器应立即取消。等待一秒，确认地址和画布仍是返回的项目。 |
 | 列表正常，单个项目打不开 | [路由预读](apps/web/src/shell/useProjectRoute.ts) → [检查画布和版本记录](apps/web/src/core/project/read-project.ts) → [返回或重试](apps/web/src/shell/ProjectLoadFailure.tsx) | 在编辑器开始自动保存前停止加载，避免空画布覆盖原文件。 |
 | 桌面改名后列表保存失败 | [写入队列](apps/web/src/core/project/desktop-storage.ts) → [重试提示](apps/web/src/core/project/IndexFailure.tsx) → [关闭前检查](apps/web/src/App.tsx) | 先完成当前画布的保存，再检查列表和其他项目。只改变最近访问记录时，按最后一次成功写入的列表判断，避免误报。 |
@@ -130,8 +132,8 @@ flowchart LR
     API -->|存取媒体| Bucket["私有对象存储"]
 ```
 
-1. [导出对话框](apps/web/src/core/film/ExportDialog.tsx)在浏览器完成编码。展开分享时先读可用状态和天数上限，点击上传后才发送成片、所选图片、标题、简介和有效期。
-2. [Express 代理](apps/server/src/share-proxy.ts)把上传流交给账号服务。[分享记录](apps/api/src/frameout_api/shares.py)保存到期时间和私有文件位置。[自托管说明](deploy/README.md#成片分享)列出全站暂停、最长天数和反向代理设置。
+1. [导出对话框](apps/web/src/core/film/ExportDialog.tsx)在浏览器完成编码。展开[分享面板](apps/web/src/core/film/ShareFilm.tsx)时先读[分享策略](apps/web/src/core/film/sharing-policy.ts)。站点暂停分享时先显示暂停提示。启用时，`max_film_bytes` 决定成片上限，`max_days` 限定新链接的最长有效期，用户可指定更短的天数。点击上传后才发送成片和所选图片。
+2. [Express 代理](apps/server/src/share-proxy.ts)把上传流交给账号服务。[分享记录](apps/api/src/frameout_api/shares.py)保存到期时间和私有文件位置。[自托管说明](deploy/README.md#成片分享)列出全站暂停、最长天数和反向代理设置。[成片大小配置](deploy/README.md#限制新分享的-mp4-大小) `FRAMEOUT_FILM_SHARE_MAX_MIB` 只限制新分享的 MP4，范围为 1 至 250 MiB，留空为 250 MiB。每张附图仍限 2 MiB，整个表单仍限 300 MiB。
 3. 访客打开 `/s/{token}` 时，先看[播放页](apps/api/src/frameout_api/share_page.py)。拖动播放进度时会请求 `/s/{token}/0`。每次请求都由[分享路由](apps/api/src/frameout_api/share_routes.py)重新判断可见性，再从[私有存储](apps/api/src/frameout_api/video_store.py)读取所需字节。撤回、过期或暂停后，新请求返回 404。仅到期不会清除文件，作者可撤回清理。
 
 ## 排查桌面生成任务
@@ -198,7 +200,7 @@ flowchart LR
 
 先查 `GET /api/v1/openapi.json` 中的 `paths["/files"].post.requestBody["x-max-bytes"]`，再核对[站点设置](deploy/README.md#限制引擎-api-单文件上传大小)。`FRAMEOUT_API_FILE_LIMIT_MB` 仅限制 `POST /api/v1/files`，范围为 1 至 500 MiB，留空为 500 MiB。项目素材、成片分享与本机 Agent 各有自己的限制。
 
-[引擎鉴权](apps/server/src/public-api.ts)通过后，[上传入口](apps/server/src/render/routes.ts)检查声明长度和实际读取的字节数，压缩请求还要核对解压后的大小。恰好达到上限可以保存。收到 `BODY_TOO_LARGE` 时，缩小文件后再传。若 413 来自反向代理，需另外检查代理限制。
+[引擎鉴权](apps/server/src/public-api.ts)通过后，[上传入口](apps/server/src/render/routes.ts)检查声明长度和实际读取的字节数，压缩请求还要核对解压后的大小。恰好达到上限可以保存。收到 `BODY_TOO_LARGE` 时，缩小文件后再传。如果 17 MiB 的素材也被拒绝且应用限额足够，核对[随附代理配置](deploy/Caddyfile)和[更新步骤](deploy/README.md#升级-caddy-上传配置)。旧配置会套用普通请求的 16 MiB 上限。新版对引擎文件、项目素材和工作台二进制存储写入分别设置 500、100 和 110 MiB 上限。其他反向代理也要逐层核对。
 
 ## 用测试跟一遍
 
@@ -322,6 +324,16 @@ pnpm --filter @frameout/server exec vitest run --maxWorkers=2 src/invite-domains
 pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/App.startup.test.tsx src/shell/useProjectRoute.test.tsx
 pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/film/narration-save.test.tsx
 pnpm --filter @frameout/server exec vitest run --maxWorkers=2 src/api-file-limit.test.ts
+```
+
+以下命令分别验证加载失败后返回、结构导出与恢复、入口代理限制和成片分享。分享测试使用模拟对象存储。
+
+```sh
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/App.editor-loading.test.tsx src/shell/pages.test.tsx
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/project/ProjectBackupDialog.test.tsx
+pnpm --filter @frameout/server exec vitest run --maxWorkers=2 src/caddy-limits.test.ts src/share-limit.test.ts
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/film/ShareFilm.test.tsx
+(cd apps/api && uv run pytest -q tests/test_share_size.py)
 ```
 
 提交前按[贡献指南](CONTRIBUTING.md)运行 `pnpm check`。
