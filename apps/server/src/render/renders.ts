@@ -61,18 +61,22 @@ export class Renders {
   async start() {
     await fs.mkdir(this.#dir, { recursive: true, mode: 0o700 });
     await fs.mkdir(this.#files, { recursive: true, mode: 0o700 });
+    const waiting: Render[] = [];
     for (const entry of await fs.readdir(this.#dir, { withFileTypes: true })) {
       if (!entry.isFile()) continue;
       const render = await loadRender(this.#dir, entry.name);
       if (!render) continue;
       this.#renders.set(render.id, render);
-      if (render.status === 'queued') this.#enqueue(render.id);
+      if (render.status === 'queued') waiting.push(render);
       else if (render.status === 'running')
         await this.#finish(render, {
           code: 'RESTART_INTERRUPTED',
           message: '服务重启，渲染中断，请重新提交',
         });
     }
+    // Filenames are random. Resume older requests first, including across callers.
+    waiting.sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+    for (const render of waiting) this.#enqueue(render.id);
   }
 
   async saveFile(caller: string, mime: string, bytes: Buffer) {
