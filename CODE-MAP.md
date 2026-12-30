@@ -46,6 +46,21 @@ flowchart TB
 - **桌面端**通过 [Electron 预加载桥接](apps/desktop/src/preload.ts) 读写[本机文件](apps/desktop/src/storage.ts)。桌面端连接账号服务后仍使用本机项目目录。
 - **自托管 Web** 在登录且服务端启用存储时，使用 [服务器存储适配器](apps/web/src/core/project/server-storage.ts) 访问 [Express 存储接口](apps/server/src/storage.ts)。首次登录前已有的本机项目可由用户[主动复制](apps/web/src/core/project/upload-local.ts)。退出登录后，页面重新显示本机项目。
 
+### 把本机项目复制到自托管账号
+
+1. 从账号设置的[浏览器项目选择器](apps/web/src/shell/settings/UploadBrowserProjects.tsx)开始。未选中、已删除或服务器上已有的项目会跳过。点停止后，当前项目会先处理完。上传成功后[项目大厅订阅](apps/web/src/core/project/projects.ts)会收到通知，编辑页保留原位置。
+2. [复制流程](apps/web/src/core/project/upload-local.ts)按[正常打开项目的规则](apps/web/src/core/project/read-project.ts)检查画布和版本。有内联版本时，独立版本文件不参与迁移。只读取有效卡片与封面引用的[本机素材](apps/web/src/core/project/media-store.ts)。缺少素材时，补回原件再重试，也可以先取消勾选该项目。
+3. [客户端](apps/web/src/core/project/server-create.ts)按服务能力选择写入方式。新[存储接口](apps/server/src/storage.ts)分别核对素材和整组画布、历史版本。同 ID 同内容可以重试，不同内容返回 409。文件完成后才保存[项目列表](apps/web/src/core/project/server-index.ts)。旧服务端和反向代理的限制见[部署说明](deploy/README.md#浏览器项目迁移)。
+
+### 备份报错时怎么查
+
+[工程打包](apps/web/src/core/project/project-backup.ts)会把当前画布和历史版本引用的素材一起写入文件。导出前及恢复写入前，[格式校验](apps/web/src/core/project/backup-format.ts)检查卡片、脚本、镜头、版本和素材关联。旧版 JSON 可能缺少媒体文件，导入时会保留占位和已有剪辑。
+
+| 现象 | 从哪里查 |
+| --- | --- |
+| 脚本超出容量 | [助手](apps/web/src/core/assistant/AssistantPanel.tsx)和[整部分集](apps/web/src/core/world/BookPlan.tsx)在建卡前检查[单卡长度与剩余卡位](apps/web/src/core/canvas/notes.ts)。手动修改和 [Agent 操作](apps/web/src/core/agent/edit-project.ts)也检查长度。 |
+| 分镜替换后找不到镜头 | 从[撤销拆分](apps/web/src/core/storyboard/useStoryboard.tsx)、[图片替换](apps/web/src/core/generation/failed-image.ts)或[桌面入队](apps/web/src/core/generation/useEngineTasks.ts)追到[画布引用和时间线](apps/web/src/core/canvas/card-links.ts)。镜头 ID 保持不变，换成新卡片 ID。撤销时只移除所选草稿对应的镜头。 |
+
 ### 打不开或保存不了项目
 
 | 现象 | 先查哪里 | 数据如何保留 |
@@ -116,7 +131,7 @@ flowchart LR
 | 桌面 Agent | 操作桌面应用当前打开的工程 | [本机插件](apps/mcp/src/index.ts) → [Agent 通道](apps/server/src/agent/bridge.ts) → [页面命令](apps/web/src/core/agent/agent-bridge.ts) |
 | 远程 MCP | 个人令牌所属账号在服务器上的项目和任务 | [请求鉴权](apps/server/src/mcp.ts) → [HTTP 工具](apps/mcp/src/http.ts) → [引擎 API](apps/server/src/public-api.ts) |
 
-[Express 的路由注册](apps/server/src/app.ts) 决定当前运行模式有哪些可用入口。排查部署配置时，对照 [Compose](compose.yaml)、[配置示例](deploy/.env.example) 和 [预检脚本](tools/check-cloud.mts)。`pnpm cloud:check` 只检查配置，不启动服务。
+[Express 的路由注册](apps/server/src/app.ts) 决定当前运行模式有哪些可用入口。排查部署配置时，对照 [Compose](compose.yaml)、[配置示例](deploy/.env.example) 和 [预检脚本](tools/check-cloud.mts)。[存储预检](tools/cloud-integrations.mts)还检查 S3 桶名中的空白、区域格式和端点主机名。`pnpm cloud:check` 只检查配置，不启动服务。
 
 ## 用测试跟一遍
 
@@ -165,3 +180,13 @@ pnpm --filter @frameout/server exec vitest run --maxWorkers=2 src/account-pricin
 ```
 
 提交前按[贡献指南](CONTRIBUTING.md)运行 `pnpm check`。
+
+本机迁移、备份还原、脚本录入、分镜替换及企业签发的回归测试可分别运行。测试使用临时文件、模拟生成结果和本地数据库。
+
+```bash
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/shell/settings/UploadBrowserProjects.test.tsx src/core/project/upload-local.test.ts src/core/project/server-create.test.ts src/core/project/index-saves.test.ts
+pnpm --filter @frameout/server exec vitest run src/storage-create.test.ts
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/project/project-backup.test.ts src/core/project/backup-export.test.ts src/core/project/backup-restore.test.ts src/core/assistant/AssistantPanel.test.tsx src/core/canvas/useNotes.test.ts src/core/canvas/notes.test.ts src/core/agent/edit-project.test.ts
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/storyboard/draft-cuts.test.tsx src/core/storyboard/model-comparison.test.tsx src/core/generation/useGeneration.flow.test.tsx src/core/generation/useWorkflow.failed.test.tsx
+(cd apps/api && uv run pytest -q tests/test_enterprise_issues.py)
+```
