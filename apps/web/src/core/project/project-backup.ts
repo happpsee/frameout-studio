@@ -130,6 +130,16 @@ function countMedia(project: ProjectState) {
   return keys.size;
 }
 
+// A card can have different pictures in different versions. Only the exact image ID can
+// move an annotation. Older backups may have kept the original ID without a matching file.
+function remapCritiques(copy: ProjectState, resolve: (id: string) => string | undefined) {
+  for (const turn of copy.director?.turns ?? []) {
+    for (const region of turn.regions ?? []) {
+      if (region.mediaId) region.mediaId = resolve(region.mediaId) ?? region.mediaId;
+    }
+  }
+}
+
 /** Makes a self-contained file, including media reachable only from a previous version. */
 export async function createProjectBackup(
   project: ProjectState,
@@ -201,6 +211,10 @@ export async function createProjectBackup(
   signal?.throwIfAborted();
   report('packing');
   const manifest: Manifest = { project: serializeProject(packed), media };
+  remapCritiques(manifest.project, id => {
+    // A dangling reference from imported JSON must not collide with a new archive slot.
+    return refs.get('stored:' + id) ?? (id.startsWith('asset-') ? 'unavailable-' + id : undefined);
+  });
   try {
     portableProject(manifest, project);
   } catch (cause) {
@@ -261,6 +275,7 @@ export async function importProjectBackup(file: Blob, options: RestoreOptions = 
     }
   }
   const fresh: string[] = [];
+  const images = new Map<string, string>();
   let missingMedia = 0;
   let completed = 0;
   let committing = false;
@@ -282,6 +297,7 @@ export async function importProjectBackup(file: Blob, options: RestoreOptions = 
         // A write already in progress must finish so rollback also knows its fresh ID.
         id = await putMedia(blob, pending => fresh.push(pending));
         fresh.push(id);
+        if (state.director && card.kind === 'image') images.set(source, id);
         signal?.throwIfAborted();
       } else {
         id = 'media-missing-' + randomId();
@@ -291,6 +307,7 @@ export async function importProjectBackup(file: Blob, options: RestoreOptions = 
       completed++;
     }
     signal?.throwIfAborted();
+    remapCritiques(state, id => images.get(id));
     // From this point the new project can own the media. Only a failed commit may undo it.
     committing = true;
     onProgress?.({ phase: 'committing' });
