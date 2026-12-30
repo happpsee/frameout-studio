@@ -42,6 +42,21 @@ const invalid = (message: string) => new RelayError(400, 'INVALID_REQUEST', mess
 const unavailable = () =>
   new RelayError(409, 'MEDIA_UNAVAILABLE', '请先完成生成并将成片素材保存到服务器');
 
+// Browser storage preserves Blob.type, including MediaRecorder codec lists.
+// Check the complete, length-prefixed value before staging only its base type.
+function storedMime(value: string) {
+  const match = /^(?:image|video|audio)\/[\w.+-]+/i.exec(value);
+  if (!match || /[^ -~]/.test(value)) throw unavailable();
+  const parameter = /^ *; *[\w.+-]+ *= *(?:"(?:[^"\\]|\\.)*"|[\w.+,-]+)/;
+  let rest = value.slice(match[0].length);
+  while (rest) {
+    const field = parameter.exec(rest);
+    if (!field) throw unavailable();
+    rest = rest.slice(field[0].length);
+  }
+  return match[0].toLowerCase();
+}
+
 function stage({ user, root, renders, caller }: Options) {
   const files = new Map<string, string>();
   const source = async (card: Card) => {
@@ -52,8 +67,7 @@ function stage({ user, root, renders, caller }: Options) {
     const bytes = await readStored(storedFile(root, user, key));
     if (!bytes?.length || bytes.length <= bytes[0] + 1) throw unavailable();
     const offset = bytes[0] + 1;
-    const mime = bytes.toString('utf8', 1, offset);
-    if (!/^(image|video|audio)\/[\w.+-]+$/.test(mime)) throw unavailable();
+    const mime = storedMime(bytes.toString('utf8', 1, offset));
     const { id } = await renders.saveFile(caller, mime, bytes.subarray(offset));
     files.set(key, id);
     return { file: id };

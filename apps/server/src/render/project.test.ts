@@ -196,3 +196,123 @@ it.skipIf(!available)(
   },
   30000,
 );
+
+// The studio stores MediaRecorder's full Blob.type, while /media strips parameters.
+async function storeType(root: string, original: string, next: string) {
+  const dir = path.join(root, 'storage/users/1');
+  for (const name of await fs.readdir(dir)) {
+    if (!name.startsWith('media-')) continue;
+    const file = path.join(dir, name);
+    const data = await fs.readFile(file);
+    if (data.toString('utf8', 1, data[0] + 1) !== original) continue;
+    const type = Buffer.from(next);
+    await fs.writeFile(
+      file,
+      Buffer.concat([Buffer.of(type.length), type, data.subarray(data[0] + 1)]),
+    );
+    return;
+  }
+  throw new Error('Fixture media missing');
+}
+
+it('rejects malformed and non-media type headers before enqueueing', async () => {
+  const { root, call, upload, edit, render, close } = await setup();
+  try {
+    const picture = await upload('image/png', Buffer.of(1));
+    await edit(picture.version, [{ op: 'set_film', shots: [{ cardId: picture.cardId }] }]);
+    let previous = 'image/png';
+    for (const invalid of [
+      'text/html;codecs=opus',
+      'audio/webm;bad',
+      'audio/webm;codecs=opus\r\n',
+      'audio/webm;codecs="unfinished',
+      'audio/webm;codecs=\0',
+    ]) {
+      await storeType(root, previous, invalid);
+      previous = invalid;
+      expect((await call(render, {})).status).toBe(409);
+    }
+    expect(await (await call('/renders')).json()).toEqual({ renders: [] });
+    expect(await fs.readdir(path.join(root, 'tasks/files'))).toEqual([]);
+  } finally {
+    await close();
+  }
+});
+
+it.skipIf(!available)(
+  'renders Opus narration stored with MediaRecorder codec parameters',
+  async () => {
+    const { root, call, upload, edit, render, close } = await setup();
+    try {
+      const image = await upload(
+        'image/png',
+        execFileSync(FFMPEG, [
+          '-v',
+          'error',
+          '-f',
+          'lavfi',
+          '-i',
+          'color=black:s=160x160:d=0.04',
+          '-c:v',
+          'png',
+          '-f',
+          'image2pipe',
+          '-',
+        ]),
+      );
+      const opus = execFileSync(FFMPEG, [
+        '-v',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=660:duration=0.8',
+        '-c:a',
+        'libopus',
+        '-f',
+        'webm',
+        '-',
+      ]);
+      const sound = await upload('audio/webm', opus);
+      await storeType(root, 'audio/webm', 'audio/webm;codecs=opus');
+      await storeType(root, 'image/png', 'image/png; name="still;01.png"');
+      const { version } = await edit(sound.version, [
+        { op: 'set_film', shots: [{ cardId: image.cardId, seconds: 1 }] },
+        { op: 'add_sound', cardId: sound.cardId, at: 0, length: 0.8, mode: 'mix' },
+      ]);
+      const made = await call(render, { version, width: 320, height: 180 });
+      expect(made.status).toBe(202);
+      const { id } = (await made.json()) as { id: string };
+      const job = '/renders/' + id;
+      await expect
+        .poll(async () => ((await (await call(job)).json()) as { status: string }).status, {
+          timeout: 20000,
+        })
+        .toBe('succeeded');
+      const file = path.join(root, 'voice.mp4');
+      await fs.writeFile(file, Buffer.from(await (await call(job + '/result')).arrayBuffer()));
+      const pcm = execFileSync(FFMPEG, [
+        '-v',
+        'error',
+        '-i',
+        file,
+        '-ac',
+        '1',
+        '-ar',
+        '8000',
+        '-f',
+        's16le',
+        '-',
+      ]);
+      expect(
+        Array.from({ length: 800 }, (_, i) => Math.abs(pcm.readInt16LE(2 * (i + 1600)))).some(
+          n => n > 100,
+        ),
+      ).toBe(true);
+      expect(await fs.readdir(path.join(root, 'tasks/files'))).toEqual([]);
+    } finally {
+      await close();
+    }
+  },
+  30000,
+);
