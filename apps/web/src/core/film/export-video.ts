@@ -1,5 +1,6 @@
 import { msg } from '../../i18n';
 import { editorText as t } from '../editor-text';
+import { waitForVideo, type VideoFailure } from '../video-event';
 import {
   ALL_FORMATS,
   BlobSource,
@@ -174,38 +175,35 @@ function soundOverlays(
   });
 }
 
-function once(target: EventTarget, type: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const done = () => {
-      target.removeEventListener('error', fail);
-      resolve();
-    };
-    const fail = () => {
-      target.removeEventListener(type, done);
-      reject(new Undecodable());
-    };
-    target.addEventListener(type, done, { once: true });
-    target.addEventListener('error', fail, { once: true });
-  });
+const cancelled = () => new DOMException(t('已取消导出'), 'AbortError');
+
+function videoFailure(reason: VideoFailure) {
+  if (reason === 'cancelled') return cancelled();
+  if (reason === 'timeout')
+    return new ExportError(
+      msg('导出时读取视频超时，请重试', 'Video decoding timed out during export. Please retry.'),
+    );
+  return new Undecodable();
 }
 
 /** Seeks a <video> element to each time; slower than WebCodecs but plays whatever the preview plays. */
-async function* elementFrames(blob: Blob, times: number[]): AsyncGenerator<HTMLVideoElement> {
-  const url = URL.createObjectURL(blob);
+async function* elementFrames(
+  blob: Blob,
+  times: number[],
+  signal?: AbortSignal,
+): AsyncGenerator<HTMLVideoElement> {
+  if (signal?.aborted) throw cancelled();
   const video = document.createElement('video');
   video.muted = true;
   video.playsInline = true;
   video.preload = 'auto';
+  const url = URL.createObjectURL(blob);
   try {
-    const loaded = once(video, 'loadeddata');
-    video.src = url;
-    await loaded;
+    await waitForVideo(video, { src: url }, videoFailure, signal);
     for (const time of times) {
-      if (Math.abs(video.currentTime - time) > 0.0005) {
-        const seeked = once(video, 'seeked');
-        video.currentTime = time;
-        await seeked;
-      }
+      if (Math.abs(video.currentTime - time) > 0.0005)
+        await waitForVideo(video, { currentTime: time }, videoFailure, signal);
+      if (signal?.aborted) throw cancelled();
       yield video;
     }
   } finally {
@@ -275,10 +273,10 @@ function frameWriter({
     context.drawImage(image, rect.x, rect.y, rect.width, rect.height);
   };
   const add = async () => {
-    if (signal?.aborted)
-      throw new DOMException(msg('已取消导出', 'Export cancelled'), 'AbortError');
+    if (signal?.aborted) throw cancelled();
     drawSubtitles(context, subtitlesAt(subtitles, written / fps), width, height);
     await source.add(written / fps, 1 / fps);
+    if (signal?.aborted) throw cancelled();
     written++;
     if (written % 10 === 0 || written === total) onProgress?.(written / total);
   };
@@ -299,7 +297,7 @@ function frameWriter({
     // From where the shot starts in its clip; past the clip's end the last frame is held, as in the preview.
     const clipTimes = times.map(time => Math.min(item.shot.from + time, item.last));
     if (!item.track) {
-      for await (const video of elementFrames(item.blob, clipTimes)) {
+      for await (const video of elementFrames(item.blob, clipTimes, signal)) {
         draw(
           video,
           { width: video.videoWidth, height: video.videoHeight },
@@ -333,6 +331,7 @@ export async function exportSequence(
   shots: ExportShot[],
   { width, height, fps = 30, signal, onProgress, sounds = [], subtitles = [] }: ExportOptions,
 ): Promise<ExportResult> {
+  if (signal?.aborted) throw cancelled();
   if (!shots.length) throw new ExportError(t('成片里还没有可导出的镜头'));
   if (!exportSupported())
     throw new ExportError(t('当前浏览器不支持视频编码，请使用最新版 Chrome、Edge 或桌面版'));
@@ -370,7 +369,7 @@ export async function exportSequence(
   };
   if (signal?.aborted) {
     release();
-    throw new DOMException(t('已取消导出'), 'AbortError');
+    throw cancelled();
   }
   if (unreadable.length || undecodable.length) {
     release();
