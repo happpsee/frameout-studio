@@ -40,6 +40,12 @@ flowchart TB
 | 发布和比对团队资产 | [资产库](apps/web/src/core/team/TeamLibrary.tsx) · [版本对比](apps/web/src/core/team/TeamVersionDialog.tsx) | [发布与下载](apps/web/src/core/team/team-library.ts) → [资产接口](apps/api/src/frameout_api/library_routes.py) → [版本和图片权限](apps/api/src/frameout_api/team_library.py) |
 | 查调用额度和付费来源 | [项目付款设置](apps/web/src/core/team/ProjectPayment.tsx) | [账单刷新与转入确认](apps/web/src/core/team/TeamWallet.tsx) · [团队钱包](apps/api/src/frameout_api/wallet.py) · [引擎调用限额](apps/server/src/api-usage.ts) |
 
+## 从时间线追到本机导出
+
+- **缩略图一直空白**。从[镜头轨道](apps/web/src/core/film/TimelineLanes.tsx)和[裁剪窗口](apps/web/src/core/canvas/TrimDialog.tsx)追到[素材缓存](apps/web/src/core/film/timeline-media.ts)。同一卡片的相同地址共享读取。最后一个使用者卸载后释放缩略图，跳过排队中的旧请求。单次[加载和定位](apps/web/src/core/video-event.ts)最多等 15 秒，失败后重新打开可以重试。
+- **跳过镜头后声音错位**。先看[播放计划](apps/web/src/core/film/film-plan.ts)中的 `skipped`，再查每段声音和字幕的 `follow.shotId`。预览和本机导出都按可播放的镜头重新定位。跟随缺失镜头的内容会一起跳过，独立轨道的绝对时间不变。找回素材后，原剪辑仍在。
+- **取消导出后仍在等视频**。从[导出操作](apps/web/src/core/film/useFilmExport.ts)跟踪 `AbortSignal` 到[编码与后备解码](apps/web/src/core/film/export-video.ts)。浏览器用视频元素取帧时，取消会中止事件等待，并释放临时地址。
+
 ## 同一个项目可能保存在哪里
 
 - **本机浏览器**使用浏览器存储保存项目，素材进入 IndexedDB。清除站点数据前先[备份工程](apps/web/src/core/project/project-backup.ts)。
@@ -49,8 +55,9 @@ flowchart TB
 ### 把本机项目复制到自托管账号
 
 1. 从账号设置的[浏览器项目选择器](apps/web/src/shell/settings/UploadBrowserProjects.tsx)开始。未选中、已删除或服务器上已有的项目会跳过。点停止后，当前项目会先处理完。上传成功后[项目大厅订阅](apps/web/src/core/project/projects.ts)会收到通知，编辑页保留原位置。
-2. [复制流程](apps/web/src/core/project/upload-local.ts)按[正常打开项目的规则](apps/web/src/core/project/read-project.ts)检查画布和版本。有内联版本时，独立版本文件不参与迁移。只读取有效卡片与封面引用的[本机素材](apps/web/src/core/project/media-store.ts)。缺少素材时，补回原件再重试，也可以先取消勾选该项目。
-3. [客户端](apps/web/src/core/project/server-create.ts)按服务能力选择写入方式。新[存储接口](apps/server/src/storage.ts)分别核对素材和整组画布、历史版本。同 ID 同内容可以重试，不同内容返回 409。文件完成后才保存[项目列表](apps/web/src/core/project/server-index.ts)。旧服务端和反向代理的限制见[部署说明](deploy/README.md#浏览器项目迁移)。
+2. [复制流程](apps/web/src/core/project/upload-local.ts)按[正常打开项目的规则](apps/web/src/core/project/read-project.ts)检查画布和版本。有内联版本时，独立版本文件不参与迁移。先读取有效卡片与封面引用的[本机素材](apps/web/src/core/project/media-store.ts)。缺少素材时，补回原件再重试，也可以先取消勾选该项目。
+3. 点击上传后，[临时生成结果](apps/web/src/core/project/upload-temporary.ts)按项目去重，当前画布和历史版本共用同一份文件。[下载](apps/web/src/core/project/media-source.ts)需允许浏览器跨域直连 HTTPS，每个文件最多 100 MiB。链接失效时该项目会在首次写入前停下，本机原件保留。
+4. [客户端](apps/web/src/core/project/server-create.ts)按服务能力选择写入方式。新[存储接口](apps/server/src/storage.ts)分别核对素材和整组画布、历史版本。同 ID 同内容可以重试，不同内容返回 409。文件完成后才保存[项目列表](apps/web/src/core/project/server-index.ts)。旧服务端和反向代理的限制见[部署说明](deploy/README.md#浏览器项目迁移)。
 
 ### 备份报错时怎么查
 
@@ -58,6 +65,8 @@ flowchart TB
 
 | 现象 | 从哪里查 |
 | --- | --- |
+| 参考图或备注与版本不符 | [保存和恢复](apps/web/src/core/project/project.ts)按每个版本自己的卡片解析 `consistency`。检查当前画布和历史版本时应分别核对引用。 |
+| 点评文字存在但图片上没有框 | [标注组件](apps/web/src/core/director/RegionNotes.tsx)核对原图的素材 ID。[备份恢复](apps/web/src/core/project/project-backup.ts)随图片转换引用。旧包没有映射时保留点评文字，避免同一张卡片换图后错标。 |
 | 脚本超出容量 | [助手](apps/web/src/core/assistant/AssistantPanel.tsx)和[整部分集](apps/web/src/core/world/BookPlan.tsx)在建卡前检查[单卡长度与剩余卡位](apps/web/src/core/canvas/notes.ts)。手动修改和 [Agent 操作](apps/web/src/core/agent/edit-project.ts)也检查长度。 |
 | 分镜替换后找不到镜头 | 从[撤销拆分](apps/web/src/core/storyboard/useStoryboard.tsx)、[图片替换](apps/web/src/core/generation/failed-image.ts)或[桌面入队](apps/web/src/core/generation/useEngineTasks.ts)追到[画布引用和时间线](apps/web/src/core/canvas/card-links.ts)。镜头 ID 保持不变，换成新卡片 ID。撤销时只移除所选草稿对应的镜头。 |
 
@@ -128,10 +137,10 @@ flowchart LR
 | --- | --- | --- |
 | Web 企业登录 | 登录回调由站点接收，账号服务完成身份绑定 | [Express 回调](apps/server/src/oidc.ts) → [FastAPI OIDC](apps/api/src/frameout_api/oidc.py) |
 | 个人令牌 | 自助和代发共用数量与有效期限制，支持按请求编号核对和撤销企业代发 | [个人令牌](apps/api/src/frameout_api/api_tokens.py) · [代发与撤销](apps/api/src/frameout_api/enterprise_tokens.py) |
-| 桌面 Agent | 操作桌面应用当前打开的工程 | [本机插件](apps/mcp/src/index.ts) → [Agent 通道](apps/server/src/agent/bridge.ts) → [页面命令](apps/web/src/core/agent/agent-bridge.ts) |
+| 桌面 Agent | 操作桌面应用当前打开的工程 | [本机插件](apps/mcp/src/index.ts) → [Agent 通道](apps/server/src/agent/bridge.ts) → [接收命令](apps/web/src/core/agent/agent-bridge.ts) → [当前项目](apps/web/src/core/agent/useAgentCommands.ts) → [按需加载的命令](apps/web/src/core/agent/project-commands.ts) |
 | 远程 MCP | 个人令牌所属账号在服务器上的项目和任务 | [请求鉴权](apps/server/src/mcp.ts) → [HTTP 工具](apps/mcp/src/http.ts) → [引擎 API](apps/server/src/public-api.ts) |
 
-[Express 的路由注册](apps/server/src/app.ts) 决定当前运行模式有哪些可用入口。排查部署配置时，对照 [Compose](compose.yaml)、[配置示例](deploy/.env.example) 和 [预检脚本](tools/check-cloud.mts)。[存储预检](tools/cloud-integrations.mts)还检查 S3 桶名中的空白、区域格式和端点主机名。`pnpm cloud:check` 只检查配置，不启动服务。
+[Express 的路由注册](apps/server/src/app.ts) 决定当前运行模式有哪些可用入口。排查部署配置时，对照 [Compose](compose.yaml)、[配置示例](deploy/.env.example) 和 [预检脚本](tools/check-cloud.mts)。[引擎令牌](apps/server/src/engine-config.ts)按调用方归集，同一名字可以轮换多枚令牌，同一枚不能分给多个名字。邮件邀请的主机和端口分开配置。两项都由[集成预检](tools/cloud-integrations.mts)核对，预检还检查 S3 桶名中的空白、区域格式和端点主机名。`pnpm cloud:check` 只检查配置，不启动服务。
 
 ## 用测试跟一遍
 
@@ -181,8 +190,6 @@ pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/generation/a
 pnpm --filter @frameout/server exec vitest run --maxWorkers=2 src/account-pricing.test.ts src/account-price.test.ts src/account.test.ts src/engine/routes.test.ts src/voice-billing.test.ts src/markup.test.ts
 ```
 
-提交前按[贡献指南](CONTRIBUTING.md)运行 `pnpm check`。
-
 本机迁移、备份还原、脚本录入、分镜替换及企业签发的回归测试可分别运行。测试使用临时文件、模拟生成结果和本地数据库。
 
 ```bash
@@ -192,3 +199,14 @@ pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/project/proj
 pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/storyboard/draft-cuts.test.tsx src/core/storyboard/model-comparison.test.tsx src/core/generation/useGeneration.flow.test.tsx src/core/generation/useWorkflow.failed.test.tsx
 (cd apps/api && uv run pytest -q tests/test_enterprise_issues.py)
 ```
+
+排查版本恢复、临时素材、浏览器取帧和桌面命令时，可以直接运行对应的测试。最后一组检查引擎令牌归属和 SMTP 配置，不访问邮件服务器。
+
+```bash
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/project/useWorkspace.test.tsx src/core/project/backup-critique.test.tsx src/core/project/upload-temporary.test.ts
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/film/film-plan.test.ts src/core/film/timeline-media.test.ts src/core/film/timeline-lifetime.test.tsx src/core/film/export-fallback.test.ts
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/agent/useAgentCommands.test.ts src/core/agent/media-view.test.ts src/core/agent/video-check.test.ts
+pnpm --filter @frameout/server exec vitest run src/engine-config.test.ts src/smtp-host.test.ts
+```
+
+提交前按[贡献指南](CONTRIBUTING.md)运行 `pnpm check`。
