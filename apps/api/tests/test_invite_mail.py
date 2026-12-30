@@ -129,6 +129,73 @@ def test_smtp_is_opt_in_and_no_cleartext_on_remote(monkeypatch: pytest.MonkeyPat
     assert InviteMail.configured() is None
 
 
+def test_smtp_address_at_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    config(monkeypatch)
+    monkeypatch.setenv("FRAMEOUT_SMTP_TLS", "starttls")
+    monkeypatch.setenv("FRAMEOUT_SMTP_HOST", "private-value:587")
+    with pytest.raises(ValueError, match="FRAMEOUT_SMTP_HOST") as err:
+        create_app("sqlite://", "internal")
+    assert "FRAMEOUT_SMTP_PORT" in str(err.value)
+    assert "private-value" not in str(err.value)
+
+
+def test_smtp_host_and_separate_port(monkeypatch: pytest.MonkeyPatch) -> None:
+    config(monkeypatch)
+    for host in [
+        "smtp",
+        "mx-1.internal.",
+        "192.0.2.1",
+        "2001:db8::1",
+        "::ffff:192.0.2.1",
+        "fe80::1%en_0",
+    ]:
+        monkeypatch.setenv("FRAMEOUT_SMTP_HOST", host)
+        for mode, value, port in [
+            ("starttls", "", 587),
+            ("ssl", "", 465),
+            ("ssl", " 002525 ", 2525),
+        ]:
+            monkeypatch.setenv("FRAMEOUT_SMTP_TLS", mode)
+            monkeypatch.setenv("FRAMEOUT_SMTP_PORT", value)
+            mail = InviteMail.configured()
+            assert mail and mail.host == host and mail.port == port
+
+
+def test_smtp_rejects_combined_addresses_and_url_parts(monkeypatch: pytest.MonkeyPatch) -> None:
+    config(monkeypatch)
+    monkeypatch.setenv("FRAMEOUT_SMTP_TLS", "ssl")
+    monkeypatch.setenv("FRAMEOUT_SMTP_PORT", "465")
+    for host in [
+        "private-value:587",
+        "private-value:",
+        "192.0.2.1:465",
+        "[2001:db8::1]",
+        "[2001:db8::1]:465",
+        "fe80::1%en0:587",
+        "smtp://private-value",
+        "private-value@mx",
+        "mx?private-value",
+        "mx#private-value",
+        "mx/private-value",
+        "mx private-value",
+        "mx\\private-value",
+    ]:
+        monkeypatch.setenv("FRAMEOUT_SMTP_HOST", host)
+        with pytest.raises(ValueError, match="FRAMEOUT_SMTP_HOST") as err:
+            InviteMail.configured()
+        assert "FRAMEOUT_SMTP_PORT" in str(err.value)
+        assert host not in str(err.value) and "private-value" not in str(err.value)
+
+
+def test_smtp_rejects_invalid_ports_without_echoing_input(monkeypatch: pytest.MonkeyPatch) -> None:
+    config(monkeypatch)
+    for port in ["private-value", "0", "65536", "+587", "1_000"]:
+        monkeypatch.setenv("FRAMEOUT_SMTP_PORT", port)
+        with pytest.raises(ValueError, match="FRAMEOUT_SMTP_PORT") as err:
+            InviteMail.configured()
+        assert "private-value" not in str(err.value)
+
+
 @pytest.mark.parametrize("value", ["0", "-1", "+1", "1.2", "1e0", "8", "２", "private-value"])
 def test_invalid_invite_days_fail_at_startup_without_smtp(
     value: str, monkeypatch: pytest.MonkeyPatch

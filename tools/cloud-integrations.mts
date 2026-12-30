@@ -1,4 +1,5 @@
 // Only report variable names. Even malformed input can contain credentials.
+import { isIPv6 } from 'node:net';
 import { readApiLimits, readApiTokens } from '../apps/server/src/engine-config.ts';
 import { gatewayCatalog } from '../packages/shared/src/manifest/catalog.ts';
 
@@ -34,6 +35,16 @@ function checkIdentity(api: Env) {
     throw new Error('FRAMEOUT_TOKEN_OPERATOR 需为独立的运维令牌，请用 openssl rand -hex 32 生成');
 }
 
+// smtplib receives the host and port separately. Keep this in sync with invite_mail.py.
+function smtpHost(host: string) {
+  if (/[\s/@\\?#[\]]/.test(host)) return false;
+  if (!host.includes(':')) return !host.includes('%');
+  const [address, zone, extra] = host.split('%');
+  return (
+    isIPv6(address) && extra === undefined && (zone === undefined || /^[a-z0-9_.-]+$/i.test(zone))
+  );
+}
+
 function checkInvites(api: Env) {
   const members = api.FRAMEOUT_TEAM_MEMBER_LIMIT?.trim();
   if (members && (!/^\d+$/.test(members) || Number(members) < 1 || Number(members) > 50))
@@ -46,15 +57,18 @@ function checkInvites(api: Env) {
   const user = api.FRAMEOUT_SMTP_USER;
   const password = api.FRAMEOUT_SMTP_PASSWORD;
   const tls = api.FRAMEOUT_SMTP_TLS ?? 'starttls';
-  const port = api.FRAMEOUT_SMTP_PORT;
+  const port = api.FRAMEOUT_SMTP_PORT?.trim();
   if (!host && !sender && !user && !password && !port && tls === 'starttls') return;
-  if (!host || /[\s/@]/.test(host)) throw new Error('请填写 FRAMEOUT_SMTP_HOST 主机名或 IP');
+  if (!host || !smtpHost(host))
+    throw new Error(
+      'FRAMEOUT_SMTP_HOST 只填主机名或不带方括号的 IP，端口请填入 FRAMEOUT_SMTP_PORT',
+    );
   if (!sender || !/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z0-9-]+$/.test(sender))
     throw new Error('FRAMEOUT_SMTP_FROM 需为发件邮箱地址');
   if (Boolean(user) !== Boolean(password))
     throw new Error('请同时填写 FRAMEOUT_SMTP_USER 和 FRAMEOUT_SMTP_PASSWORD 或全部留空');
   if (port && (!/^\d+$/.test(port) || Number(port) < 1 || Number(port) > 65535))
-    throw new Error('FRAMEOUT_SMTP_PORT 需为 1 到 65535 的整数');
+    throw new Error('FRAMEOUT_SMTP_PORT 必须是 1 到 65535 的整数或留空');
   const local = tls === 'local' && ['localhost', '127.0.0.1'].includes(host) && !user;
   if (!local && tls !== 'ssl' && tls !== 'starttls')
     throw new Error('FRAMEOUT_SMTP_TLS 需为 starttls 或 ssl，local 仅供免认证的本机回环测试');
