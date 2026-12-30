@@ -12,22 +12,15 @@ import {
   loadDesktopStorage,
 } from './core/project/desktop-storage';
 import { createProject, findProject, listProjects, projectDataKeys } from './core/project/projects';
-import { requestExample } from './shell/misc/examples';
 import type { ProjectState } from './types';
 
 vi.mock('./shell/landing/Landing', () => ({
-  default: ({ onOpenStudio }: { onOpenStudio: () => void }) => (
+  default: ({ onOpenStudio }: { onOpenStudio: (example?: 'forest') => void }) => (
     <section aria-label="产品介绍">
       <button type="button" onClick={() => onOpenStudio()}>
         进入画布
       </button>
-      <button
-        type="button"
-        onClick={() => {
-          requestExample('forest');
-          onOpenStudio();
-        }}
-      >
+      <button type="button" onClick={() => onOpenStudio('forest')}>
         打开示例
       </button>
     </section>

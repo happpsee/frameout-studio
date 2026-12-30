@@ -1,10 +1,10 @@
 import IndexFailure from '../../core/project/IndexFailure';
 import { msg } from '../../i18n';
 import { useCallback, useEffect, useState } from 'react';
-import { studioExamples, type StudioExample, requestExample } from '../misc/examples';
+import { creationFailure, createForOpen } from '../../core/project/new-project';
+import { studioExamples, type StudioExample, bindExampleRequest } from '../misc/examples';
 import {
   type ProjectSummary,
-  createProject,
   deleteProject,
   listDeletedProjects,
   listProjects,
@@ -84,11 +84,14 @@ export default function Lobby({ onOpenProject, onShowIntro, onOpenReview }: Lobb
       ? matches.filter(project => projectStage(project) === filter)
       : matches;
 
-  const create = (title?: string, team?: Team) =>
-    onOpenProject(createProject(title, undefined, team).id);
-  const startExample = (example: StudioExample) => {
-    requestExample(example.id);
-    create(example.name);
+  const [exampleFailed, setExampleFailed] = useState(false);
+  const create = (example?: StudioExample, team?: Team) => {
+    const id = createForOpen(example?.name, undefined, team);
+    setExampleFailed(!id && !!example);
+    if (!id) return false;
+    if (example) bindExampleRequest(id, example.id);
+    onOpenProject(id);
+    return true;
   };
   const closeDialog = () => setPending(null);
 
@@ -107,6 +110,11 @@ export default function Lobby({ onOpenProject, onShowIntro, onOpenReview }: Lobb
         onSection={setSection}
       />
       <IndexFailure />
+      {exampleFailed && inProjects && !projects.length && (
+        <div className="fo-save-conflict" role="alert">
+          {creationFailure()}
+        </div>
+      )}
       {section === 'teams' ? (
         <TeamsPage />
       ) : section === 'worlds' ? (
@@ -165,11 +173,7 @@ export default function Lobby({ onOpenProject, onShowIntro, onOpenReview }: Lobb
               ))}
               {!projects.length &&
                 studioExamples().map(example => (
-                  <ExampleCard
-                    key={example.id}
-                    example={example}
-                    onOpen={() => startExample(example)}
-                  />
+                  <ExampleCard key={example.id} example={example} onOpen={() => create(example)} />
                 ))}
             </ul>
           )}

@@ -5,7 +5,7 @@ import WorldRecovery from './WorldRecovery';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { msg } from '../../i18n';
 import Icon from '../../ui/Icon';
-import { createProject } from '../project/projects';
+import { creationFailure, createForOpen } from '../project/new-project';
 import AssetDetail from './AssetDetail';
 import { useMediaUrl } from './useMediaUrl';
 import { useLibraryProblem, useWorldLibrary } from './useWorldLibrary';
@@ -114,6 +114,7 @@ function Episodes({
   refresh: () => void;
   onOpenProject: (id: string) => void;
 }) {
+  const [failed, setFailed] = useState(false);
   const [planning, setPlanning] = useState(false);
   const next = () => {
     if (!projects) return;
@@ -121,7 +122,9 @@ function Episodes({
       `${world.name} · 第 ${projects.length + 1} 集`,
       `${world.name} · Part ${projects.length + 1}`,
     );
-    onOpenProject(createProject(title, { id: world.id, cast: latestCast(projects) }).id);
+    const id = createForOpen(title, { id: world.id, cast: latestCast(projects) });
+    setFailed(!id);
+    if (id) onOpenProject(id);
   };
   return (
     <div
@@ -137,6 +140,7 @@ function Episodes({
           )}
         </span>
       )}
+      {failed && <span role="alert">{creationFailure()}</span>}
       {projects?.map(project => (
         <button key={project.id} type="button" onClick={() => onOpenProject(project.id)}>
           {project.title}

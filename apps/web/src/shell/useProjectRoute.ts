@@ -8,11 +8,12 @@ import {
 } from '../core/project/desktop-storage';
 import { preloadLobby, preloadStudio, useStudioReady } from './pages';
 import { storageBridge } from '../platform';
-import { bindExampleRequest, peekExampleRequest } from './misc/examples';
+import { projectIndexProblem, unavailableStorageMessage } from '../core/project/index-problem';
+import { creationFailure, createForOpen } from '../core/project/new-project';
+import { bindExampleRequest, findExample, type StudioExample } from './misc/examples';
 import type { ProjectState } from '../types';
 import type { LoadFailure } from './ProjectLoadFailure';
 import {
-  createProject,
   findProject,
   lastOpenedProjectId,
   listProjects,
@@ -42,8 +43,8 @@ const curtainAllowed = () =>
 
 const introSeen = () => readStoredValue(DESKTOP_INTRO_KEY) === 'seen';
 export function markIntroSeen() {
-  if (introSeen()) return;
   try {
+    if (introSeen()) return;
     void writeStoredValue(DESKTOP_INTRO_KEY, 'seen')?.catch(() => {});
   } catch {
     /* Only decides what the next visit opens with. */
@@ -56,8 +57,8 @@ function openable(id: string): boolean {
 }
 
 /** The project an old `#/studio` address meant: the last one opened, else the newest, else a new one. */
-export function defaultProjectId(): string {
-  return lastOpenedProjectId() ?? listProjects()[0]?.id ?? createProject().id;
+export function defaultProjectId() {
+  return lastOpenedProjectId() ?? listProjects()[0]?.id ?? createForOpen();
 }
 
 /** Addresses were once written without the slash (`#studio/abc`); keep those links working. */
@@ -79,6 +80,49 @@ function useNotice() {
     return () => clearTimeout(timer);
   }, [notice]);
   return [notice, setNotice] as const;
+}
+
+function useIntro(
+  go: (target: string) => void,
+  openProject: (id: string) => void,
+  setNotice: (text: string) => void,
+) {
+  const returnTo = useRef<string | null>(null);
+  const showLobby = useCallback(() => go('/projects'), [go]);
+  const showIntro = useCallback(
+    (from: string | null = null) => {
+      returnTo.current = from;
+      go('/intro');
+    },
+    [go],
+  );
+  /** "打开创作画布" and the example tiles on the introduction. */
+  const leaveIntro = useCallback(
+    (exampleId?: StudioExample['id']) => {
+      markIntroSeen();
+      const problem = projectIndexProblem();
+      if (problem)
+        return setNotice(
+          problem === 'unavailable' ? unavailableStorageMessage() : creationFailure(),
+        );
+      const back = returnTo.current;
+      returnTo.current = null;
+      const example = exampleId && findExample(exampleId);
+      if (!example && back && openable(back)) return openProject(back);
+      if (!example && listProjects().length) return showLobby();
+      const id = createForOpen(example?.name);
+      if (!id) {
+        setNotice(creationFailure());
+        if (!projectIndexProblem()) showLobby();
+        return;
+      }
+      if (example) bindExampleRequest(id, example.id);
+      openProject(id);
+    },
+    [openProject, showLobby, setNotice],
+  );
+
+  return { showLobby, showIntro, leaveIntro };
 }
 
 /**
@@ -104,7 +148,6 @@ export function useProjectRoute(blocked: boolean) {
   here.current = { pathname, view, studioId };
   const opening = useRef<AbortController | null>(null);
   const beforeLeave = useRef<(() => boolean) | null>(null);
-  const returnTo = useRef<string | null>(null);
   const scroll = useRef(0);
   const [phase, setPhase] = useState<CurtainPhase>('idle');
   const target = useRef<string | null>(null);
@@ -148,33 +191,15 @@ export function useProjectRoute(blocked: boolean) {
         go('/projects');
         return;
       }
-      bindExampleRequest(id);
       // Load the editor in parallel with project files and the page transition.
+      setNotice('');
       void preloadStudio();
       go(`/studio/${id}`);
     },
     [go, setNotice],
   );
 
-  const showLobby = useCallback(() => go('/projects'), [go]);
-  const showIntro = useCallback(
-    (from: string | null = null) => {
-      returnTo.current = from;
-      go('/intro');
-    },
-    [go],
-  );
-  /** "打开创作画布" and the example tiles on the introduction. */
-  const leaveIntro = useCallback(() => {
-    markIntroSeen();
-    const back = returnTo.current;
-    returnTo.current = null;
-    const example = peekExampleRequest();
-    if (example) openProject(createProject(example.name).id);
-    else if (back && openable(back)) openProject(back);
-    else if (!listProjects().length) openProject(createProject().id);
-    else showLobby();
-  }, [openProject, showLobby]);
+  const { showLobby, showIntro, leaveIntro } = useIntro(go, openProject, setNotice);
 
   // Every entry point, including old URLs and browser history, must read before autosave mounts.
   useEffect(() => {

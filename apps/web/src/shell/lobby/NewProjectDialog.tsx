@@ -2,6 +2,7 @@
 // way the canvas is theirs alone; a team project can also use that team's asset library.
 import { type FormEvent, useState, useSyncExternalStore } from 'react';
 import { msg } from '../../i18n';
+import { creationFailure } from '../../core/project/new-project';
 import TeamReadStatus from '../../core/team/TeamReadStatus';
 import { subscribeTeams, teamListSnapshot, type Team } from '../../core/team/teams';
 import { accountSnapshot, subscribeAccount } from '../settings/account';
@@ -11,9 +12,10 @@ import { PERSONAL, type Owner } from './ProjectOwners';
 export default function NewProjectDialog(props: {
   /** Where the list is looking: that is the first choice. */
   initial: Owner;
-  onCreate: (team: Team | undefined) => void;
+  onCreate: (team: Team | undefined) => boolean | void;
   onClose: () => void;
 }) {
+  const [failed, setFailed] = useState(false);
   const { signedIn, sessionId } = useSyncExternalStore(subscribeAccount, accountSnapshot);
   // Only the teams the user is in now, not ones an old project names.
   const { teams, status } = useSyncExternalStore(subscribeTeams, teamListSnapshot);
@@ -24,7 +26,7 @@ export default function NewProjectDialog(props: {
       : PERSONAL;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    props.onCreate(teams.find(team => team.id === owner));
+    if (props.onCreate(teams.find(team => team.id === owner)) === false) return setFailed(true);
     props.onClose();
   };
   const choice = (value: Owner, title: string, detail: string) => (
@@ -80,6 +82,11 @@ export default function NewProjectDialog(props: {
             )
           )}
         </fieldset>
+        {failed && (
+          <p className="fo-save-conflict" role="alert">
+            {creationFailure()}
+          </p>
+        )}
         <div className="fo-lobby-dialog-actions">
           <button type="button" className="fo-lobby-secondary" onClick={props.onClose}>
             {msg('取消', 'Cancel')}
