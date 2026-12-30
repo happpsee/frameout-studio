@@ -223,7 +223,9 @@ export function useProjectRoute(blocked: boolean) {
       return;
     }
     if (!entry || entry.deletedAt !== undefined) return unavailable();
-    if (waitingForEditor) return void preloadStudio();
+    // Direct links skip openProject. Start the shared download alongside file I/O.
+    void preloadStudio();
+    if (waitingForEditor) return;
 
     const controller = new AbortController();
     opening.current = controller;

@@ -11,6 +11,7 @@ import {
 } from './core/project/desktop-storage';
 import { initialState } from './core/project/project';
 import { setServerStorage } from './platform';
+import * as pages from './shell/pages';
 import { bindExampleRequest } from './shell/misc/examples';
 
 vi.mock('./shell/lobby/Lobby', () => ({
@@ -135,6 +136,32 @@ it('never saves a blank canvas over a missing desktop file and retries without r
   files.set(key, restored);
   fireEvent.click(await screen.findByRole('button', { name: '重试' }));
   expect(await screen.findByText('镜头位置 743')).toBeTruthy();
+});
+
+it('starts loading the editor while a direct server link is still reading the project', async () => {
+  const { read, write } = device(true);
+  await loadDesktopStorage();
+  let finish!: (value: ArrayBuffer) => void;
+  read.mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        finish = resolve;
+      }),
+  );
+  history.replaceState(null, '', '/#/studio/film');
+  const preload = vi.spyOn(pages, 'preloadStudio');
+  try {
+    render(<App />);
+    await waitFor(() => expect(read).toHaveBeenCalledWith(key));
+    expect(preload).toHaveBeenCalled();
+    expect(screen.queryByRole('main')).toBeNull();
+    expect(write).not.toHaveBeenCalled();
+    await act(async () => finish(new TextEncoder().encode(restored).buffer));
+    expect(await screen.findByText('镜头位置 743')).toBeTruthy();
+    expect(read.mock.calls.filter(([name]) => name === key)).toHaveLength(1);
+  } finally {
+    preload.mockRestore();
+  }
 });
 
 it('loads the server project for an old studio link instead of opening an empty workspace', async () => {
