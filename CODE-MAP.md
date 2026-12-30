@@ -57,6 +57,22 @@ flowchart TB
 - **有旁白的项目无法渲染**。从[录音器](apps/web/src/core/film/Narration.tsx)到[项目渲染](apps/server/src/render/project.ts)核对保存的媒体类型。浏览器可能写入 `audio/webm;codecs=opus`。服务端验证完整类型后按基础类型暂存，原文件不变。
 - **连续短镜头少了尾镜**。[浏览器](apps/web/src/core/film/export-geometry.ts)和[服务端 FFmpeg](apps/server/src/render/ffmpeg.ts)共用[累计帧边界](packages/shared/src/cut-frames.ts)。例如 40 个 0.55 秒的镜头按 30 fps 导出，第 21 镜在 11 秒处开始，总计 660 帧。每镜至少一帧，极低帧率下总时长可能增加。
 
+### 字幕与剪辑交接
+
+| 现象 | 先查哪里 | 怎么验证 |
+| --- | --- | --- |
+| SRT 时间和原工程不同 | [字幕导入导出](apps/web/src/core/film/SubtitleExchange.tsx) → [播放计划](apps/web/src/core/film/film-plan.ts) | 成片跳过缺失或未完成的镜头，后续跟随镜头的字幕会提前。自由字幕保留绝对时间，超出成片的部分会截掉。补素材时可另存完整时间线。 |
+| 字幕导入提示编码或分段错误 | [SRT 解析](apps/web/src/core/film/srt.ts) | 使用 UTF-8 或带字节序标记的 UTF-16。相邻时间码之间请留一个空行。整份通过后才追加，关闭弹窗会忽略迟到的文件。 |
+| 离开项目时仍在录音 | [工作台](apps/web/src/core/Studio.tsx) → [时间线](apps/web/src/core/film/FilmTimeline.tsx) → [录音器](apps/web/src/core/film/Narration.tsx) | 退出项目时面板关闭，录音轨结束。授权稍后返回时也会释放音轨。检查本机 Whisper 时要区分读取素材和桌面转写两个阶段。 |
+| 精剪重复创建工程 | [精剪连接与同步](apps/web/src/core/fine-cut/FineCut.tsx) → [MediaKit 代理](apps/server/src/mediakit.ts) | 同一工作区使用同一连接时复用进行中的创建请求。关闭会停止素材传输，已经提交的创建仍可能成功。若创建响应丢失，先在服务商处确认工程。 |
+| 精剪里仍是旧对白 | [素材列表](apps/web/src/core/fine-cut/film-materials.ts) → [同步测试](apps/web/src/core/fine-cut/fine-cut.test.ts) | 新版字幕 ID 根据整份 SRT 生成。首次打开旧工程时可能多上传一份字幕，原素材保留。核对素材列表和实际使用的字幕轨。 |
+
+### 企业渲染的重启和清理
+
+1. [应用启动](apps/server/src/app.ts)后，[公开 API](apps/server/src/public-api.ts)等待生成任务加载完成。[渲染队列](apps/server/src/render/renders.ts)按提交时间恢复待处理作业。重启前正在运行的作业会标为 `RESTART_INTERRUPTED`，不会自动重跑。
+2. 若少了一条记录，先检查 [JSON 读取与校验](apps/server/src/render/record.ts)。损坏记录会留在原目录并跳过，其余记录仍可查询。遇到 `RENDER_STORAGE` 时检查目录权限和磁盘空间，先保留现场再处理。旧项目里无法判定用途的未引用文件会保留。
+3. [删除渲染](apps/server/src/render/routes.ts)依次清理对象存储、本地 MP4 和记录。收到 `503 RENDER_DELETE_FAILED` 时部分文件可能已删除，按[删除指南](deploy/README.md#删除渲染记录和成片)检查原存储，再用同一 ID 重试。
+
 ## 同一个项目可能保存在哪里
 
 - **本机浏览器**使用浏览器存储保存项目，素材进入 IndexedDB。清除站点数据前先[备份工程](apps/web/src/core/project/project-backup.ts)。
@@ -86,6 +102,7 @@ flowchart TB
 | 现象 | 先查哪里 | 数据如何保留 |
 | --- | --- | --- |
 | 进不了项目大厅 | [列表读取与重试](apps/web/src/core/project/IndexGuard.tsx) → [索引校验](packages/shared/src/project-index.ts) | 空文件、损坏或高版本列表会阻止写入。可下载列表原件，修复后重试。原件只含目录信息，画布和素材须另外备份。 |
+| 浏览器新建项目失败 | [新建入口](apps/web/src/core/project/new-project.ts) → [正文与列表写入](apps/web/src/core/project/projects.ts) → [示例与项目绑定](apps/web/src/shell/misc/examples.ts) | 先检查权限和空间。列表拒写时只清理本次新建且未被改动的正文。示例只会写入成功创建的目标项目。 |
 | 列表正常，单个项目打不开 | [路由预读](apps/web/src/shell/useProjectRoute.ts) → [检查画布和版本记录](apps/web/src/core/project/read-project.ts) → [返回或重试](apps/web/src/shell/ProjectLoadFailure.tsx) | 在编辑器开始自动保存前停止加载，避免空画布覆盖原文件。 |
 | 桌面改名后列表保存失败 | [写入队列](apps/web/src/core/project/desktop-storage.ts) → [重试提示](apps/web/src/core/project/IndexFailure.tsx) → [关闭前检查](apps/web/src/App.tsx) | 先完成当前画布的保存，再检查列表和其他项目。只改变最近访问记录时，按最后一次成功写入的列表判断，避免误报。 |
 | 整部导入在中途失败 | [分集预览](apps/web/src/core/world/BookPlan.tsx) → [逐集保存](apps/web/src/core/world/episode-save.ts) → [本机写入](apps/web/src/core/project/projects.ts)或[服务器创建](apps/web/src/core/project/server-create.ts) | 本集正文和列表都写入后才继续。保留弹窗可重试剩余剧集，关闭前可复制未确认的原文。遇到列表冲突请先核对项目大厅。 |
@@ -155,8 +172,9 @@ flowchart LR
 
 | 入口 | 身份与数据范围 | 实现 |
 | --- | --- | --- |
-| 邮箱密码注册 | [关闭注册](deploy/README.md#关闭邮箱密码注册可选)可独立于企业登录。已有账号仍能登录，企业首次登录仍可创建账号 | [登录表单](apps/web/src/shell/settings/AccountSection.tsx) → [站点策略](apps/api/src/frameout_api/oidc.py) → [注册校验](apps/api/src/frameout_api/main.py) |
+| 邮箱密码注册 | [关闭注册](deploy/README.md#关闭邮箱密码注册可选)可独立于企业登录。只关闭此入口时，企业首次登录仍可创建账号 | [登录表单](apps/web/src/shell/settings/AccountSection.tsx) → [站点策略](apps/api/src/frameout_api/oidc.py) → [注册校验](apps/api/src/frameout_api/main.py) |
 | Web 企业登录 | 登录回调由站点接收，账号服务完成身份绑定 | [Express 回调](apps/server/src/oidc.ts) → [FastAPI OIDC](apps/api/src/frameout_api/oidc.py) |
+| 企业登录暂停自动开户 | [开户策略](deploy/README.md#暂停企业登录自动创建账号)由 `FRAMEOUT_OIDC_DISABLE_PROVISIONING` 控制。设为 1 后已绑定用户仍可登录，已验证邮箱仍可关联已有账号。新账号会收到 `OIDC_PROVISIONING_DISABLED`，邀请保留 | [账号关联](apps/api/src/frameout_api/store.py) → [回调提示](apps/web/src/shell/settings/account.ts) → [邀请页](apps/web/src/core/team/JoinInvitation.tsx) |
 | 个人令牌 | 自助和代发共用数量与有效期限制。通过 `issue-once` 代发的令牌可[按请求编号核对和撤销](deploy/README.md#按请求编号代发与核对)。SQLite 升级前请先读[编号迁移说明](deploy/README.md#企业后台代发个人令牌) | [个人令牌](apps/api/src/frameout_api/api_tokens.py) · [代发与撤销](apps/api/src/frameout_api/enterprise_tokens.py) |
 | 桌面 Agent | 操作桌面应用当前打开的工程 | [本机插件](apps/mcp/src/index.ts) → [Agent 通道](apps/server/src/agent/bridge.ts) → [接收命令](apps/web/src/core/agent/agent-bridge.ts) → [当前项目](apps/web/src/core/agent/useAgentCommands.ts) → [按需加载的命令](apps/web/src/core/agent/project-commands.ts) |
 | 远程 MCP | 个人令牌所属账号在服务器上的项目和任务 | [请求鉴权](apps/server/src/mcp.ts) → [HTTP 工具](apps/mcp/src/http.ts) → [引擎 API](apps/server/src/public-api.ts) |
@@ -251,6 +269,22 @@ pnpm --filter @frameout/server exec vitest run --maxWorkers=2 src/transcribe.tes
 pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/team/TeamCreation.test.tsx
 pnpm --filter @frameout/server exec vitest run --maxWorkers=2 src/team-creation-limit.test.ts
 (cd apps/api && uv run pytest -q tests/test_team_creation.py tests/test_team_creation_limit.py)
+```
+
+核对创建失败、声音交付和精剪同步时，以下测试会模拟存储拒写、录音授权和远程编辑器。
+
+```sh
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/App.project-create.test.tsx src/App.project-load.test.tsx
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/film/SubtitleExchange.test.tsx src/core/film/subtitle-import.test.tsx src/core/film/delivery-lifetime.test.tsx
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/fine-cut/FineCut.test.tsx src/core/fine-cut/fine-cut.test.ts
+```
+
+验证重启、成片清理和暂停企业开户时，使用临时目录、模拟对象存储和本地身份提供方测试数据。
+
+```sh
+pnpm --filter @frameout/server exec vitest run --maxWorkers=2 src/render/recovery.test.ts src/render/restore-order.test.ts src/render/remove.test.ts src/object-store.test.ts
+pnpm --filter @frameout/server exec vitest run --maxWorkers=2 src/oidc-provisioning.test.ts src/oidc.test.ts
+(cd apps/api && uv run pytest -q tests/test_oidc_provisioning.py)
 ```
 
 提交前按[贡献指南](CONTRIBUTING.md)运行 `pnpm check`。
