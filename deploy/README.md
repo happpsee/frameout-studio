@@ -129,13 +129,15 @@ Caddy 镜像也需要服务器能够拉取；无法拉取时，可在同架构�
 
 ## 引擎 API 生成限额（可选）
 
+静态令牌在 `FRAMEOUT_API_TOKENS` 中按 `名字:令牌` 填写，多项用英文逗号分隔。每项只用一个英文冒号，令牌至少 24 位。同一令牌只能分配给一个调用方，否则 `pnpm cloud:check` 和应用启动都会报错。轮换时可用同一个名字同时配置新旧令牌，待调用方切换后再移除旧令牌。
+
 向其他系统开放 `/api/v1/images` 和 `/api/v1/videos` 时，生成费用由服务器配置的服务商 Key 承担。可以在 `deploy/.env` 按调用方设置限额。修改后重新执行 `docker compose --env-file deploy/.env up -d`。
 
 ```dotenv
 FRAMEOUT_API_LIMITS='{"*":{"concurrent":2,"daily":50},"studio":{"daily":100},"user:7":{"daily":0}}'
 ```
 
-- `*` 给每个调用方独立的默认额度。`studio` 对应 `FRAMEOUT_API_TOKENS` 里的名字，同名令牌共用额度，轮换令牌时保留原名即可。个人令牌按账号 `user:<用户 ID>` 计算。单独设置的字段覆盖默认值。
+- `*` 给每个调用方独立的默认额度。`studio` 对应 `FRAMEOUT_API_TOKENS` 里的名字，同名令牌共用额度。个人令牌按账号 `user:<用户 ID>` 计算。单独设置的字段覆盖默认值。
 - `concurrent` 统计所有排队和执行中的任务，跨天仍占名额。`daily` 统计当天受理的任务数，UTC 每日零点重置。示例中 studio 最多同时有 2 个任务，每天能提交 100 次，账号 7 禁止提交。两项均为非负整数，未配置的项不限。配置格式错误会阻止启动。
 - 图片和视频共用额度。每个已受理的任务计一次，失败、中断、取消、删除不退次数。查任务、下载结果、上传素材、渲染及未受理的请求均不计次。次数不能直接换算为服务商账单。
 - 超限返回 HTTP 429，`error.code` 为 `CONCURRENCY_LIMIT_EXCEEDED` 或 `DAILY_LIMIT_EXCEEDED`。请求不会入队或发给服务商。核对用量失败返回 HTTP 503 和 `USAGE_UNAVAILABLE`。
