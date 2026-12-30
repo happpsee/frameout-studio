@@ -54,3 +54,60 @@ describe('记住的 API Key', () => {
     assert.throws(() => secrets.write('openai', 'has space'), TypeError);
   });
 });
+
+test('Mac 启动空配置或清理未保存项时不访问系统钥匙串', async () => {
+  const dir = directory();
+  const store = fakeSafeStorage();
+  let checks = 0;
+  store.isEncryptionAvailable = () => {
+    checks++;
+    return false;
+  };
+  const secrets = createSecrets(dir, store, 'darwin');
+  assert.strictEqual(await secrets.available(), true);
+  assert.deepStrictEqual(await secrets.read(), {});
+  await secrets.write('frameout-account', null);
+  assert.strictEqual(checks, 0);
+  assert.throws(() => secrets.write('ark', 'fixture'), /本机加密存储不可用/);
+  assert.ok(checks > 0);
+  assert.strictEqual(fs.existsSync(path.join(dir, 'api-keys.data')), false);
+});
+
+test('已有文件或 Windows 仍使用实际加密可用性', async () => {
+  const dir = directory();
+  assert.strictEqual(await createSecrets(dir, fakeSafeStorage(false), 'win32').available(), false);
+  const secrets = createSecrets(dir, fakeSafeStorage(), 'darwin');
+  await secrets.write('ark', 'fixture');
+  const locked = createSecrets(dir, fakeSafeStorage(false), 'darwin');
+  assert.strictEqual(await locked.available(), false);
+  assert.deepStrictEqual(await locked.read(), {});
+  await assert.rejects(locked.write('ark', null), /本机加密存储不可用/);
+  assert.deepStrictEqual(await secrets.read(), { ark: 'fixture' });
+});
+
+test('旧凭据内容损坏或无法解密时，写入和删除均不覆盖原件', async () => {
+  const dir = directory();
+  const file = path.join(dir, 'api-keys.data');
+  fs.mkdirSync(dir);
+  const store = fakeSafeStorage();
+  const secrets = createSecrets(dir, store, 'darwin');
+  for (const raw of [
+    Buffer.alloc(0),
+    Buffer.from('invalid'),
+    store.encryptString('[]'),
+    store.encryptString('{"ark":42}'),
+    store.encryptString('{"unknown":"fixture"}'),
+  ]) {
+    fs.writeFileSync(file, raw);
+    await assert.rejects(secrets.write('ark', 'fixture'), /读取/);
+    await assert.rejects(secrets.write('ark', null), /读取/);
+    assert.deepStrictEqual(fs.readFileSync(file), raw);
+  }
+});
+
+test('首次保存与取消记住按操作顺序执行', async () => {
+  const dir = directory();
+  const secrets = createSecrets(dir, fakeSafeStorage(), 'darwin');
+  await Promise.all([secrets.write('ark', 'fixture'), secrets.write('ark', null)]);
+  assert.deepStrictEqual(await secrets.read(), {});
+});

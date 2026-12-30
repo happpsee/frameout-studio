@@ -224,7 +224,7 @@ function UploadBrowserProjects() {
 }
 
 export default function AccountSection() {
-  const { view, sources, accountVideo, signedIn } = useSyncExternalStore(
+  const { view, sources, accountVideo, signedIn, rememberFailed } = useSyncExternalStore(
     subscribeAccount,
     accountSnapshot,
   );
@@ -255,6 +255,14 @@ export default function AccountSection() {
         </div>
       ) : (
         <SignIn />
+      )}
+      {signedIn && rememberFailed && (
+        <small role="alert">
+          {msg(
+            '已登录，但未能在本机保存登录状态。下次启动时请重新登录。',
+            'You’re signed in, but this device couldn’t save your session. Sign in again next time.',
+          )}
+        </small>
       )}
       {signedIn && view && <TopUp />}
       {signedIn && view && <FilmShares key={view.email} />}

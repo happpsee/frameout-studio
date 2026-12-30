@@ -49,6 +49,8 @@ pnpm build:desktop
 
 On macOS, open the resulting `帧外.app`. On Windows x64, run `FRAMEOUT.exe` in `apps/desktop/release/帧外-win32-x64/`. Keep all files in that directory together. You can also download the `FRAMEOUT-windows-x64` artifact from a successful [Windows desktop build](https://github.com/happpsee/frameout-studio/actions/workflows/windows-desktop.yml) and extract it before running the app. Windows stores your projects in `%APPDATA%\FRAMEOUT\` and protects remembered keys with DPAPI.
 
+On a Mac with no saved credentials, the app waits until you ask it to remember a key or sign-in before checking Keychain access. A profile with saved credentials may prompt for access at startup. If the app cannot read the existing credentials, it leaves the file unchanged.
+
 ## Production and review
 
 - Open **Shot plan** to split a script into episodes and shots, edit lighting, grading, camera angle and movement, transitions, sound, music mood and dialogue delivery, compare drafts, or reuse a generation workflow. You can check inputs and set an estimated batch budget before submitting.
