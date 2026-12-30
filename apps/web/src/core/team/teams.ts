@@ -28,6 +28,7 @@ export interface TeamInvite {
   expiresAt?: string | null;
   resendAt?: string | null;
   expired?: boolean;
+  domainBlocked?: boolean;
 }
 export interface TeamDetail extends MyTeam {
   members: TeamMember[];
@@ -58,6 +59,7 @@ type RawDetail = RawTeam & {
     expires_at?: string | null;
     resend_at?: string | null;
     expired?: boolean;
+    domain_blocked?: boolean;
   }[];
 };
 /** Absent on servers which predate per-membership checks. */
@@ -107,6 +109,7 @@ function detail(raw: RawDetail, expected?: string): TeamDetail {
             expiresAt: invite.expires_at,
             resendAt: invite.resend_at,
             expired: invite.expired,
+            domainBlocked: invite.domain_blocked === true,
           }))
         : [],
     mailInvites: raw.mail_invites === true,

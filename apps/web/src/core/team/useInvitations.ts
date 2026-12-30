@@ -24,6 +24,7 @@ export function secondsLeft(invite: TeamInvite) {
 export const full = ({ memberLimit, members, reserved }: TeamDetail) =>
   memberLimit != null && reserved != null && members.length + reserved >= memberLimit;
 export function blocked(team: TeamDetail, invite?: TeamInvite) {
+  if (invite?.domainBlocked) return true;
   if (team.memberLimit != null && team.members.length >= team.memberLimit) return true;
   if ((!invite || invite.expired) && full(team)) return true;
   if (!invite) return false;
@@ -34,6 +35,11 @@ export function blocked(team: TeamDetail, invite?: TeamInvite) {
 function failure(error: unknown) {
   const { code } = (error ?? {}) as { code?: string };
   switch (code) {
+    case 'INVITE_DOMAIN_BLOCKED':
+      return msg(
+        '此邮箱域名不在团队邀请范围内，请联系管理员。',
+        'This email domain is not allowed for team invitations. Contact your administrator.',
+      );
     case 'INVITE_CHANGED':
       return msg('邀请已变更，请核对后再试。', 'The invitation changed. Review it and try again.');
     case 'INVITE_MAIL_FAILED':

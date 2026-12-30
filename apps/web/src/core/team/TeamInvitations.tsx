@@ -19,11 +19,13 @@ function promptText(team: TeamDetail) {
 
 function InviteStatus({ team, invite }: { team: TeamDetail; invite: TeamInvite }) {
   const mailed = hasLink(team, invite);
-  const state = !mailed
-    ? msg('等待注册', 'Awaiting signup')
-    : invite.expired
-      ? msg('已过期', 'Expired')
-      : msg('等待确认', 'Awaiting acceptance');
+  const state = invite.domainBlocked
+    ? msg('域名受限 · 不占名额', 'Domain blocked · No seat reserved')
+    : !mailed
+      ? msg('等待注册', 'Awaiting signup')
+      : invite.expired
+        ? msg('已过期', 'Expired')
+        : msg('等待确认', 'Awaiting acceptance');
   const date =
     invite.expiresAt &&
     new Date(invite.expiresAt).toLocaleString(getLocale(), {
@@ -34,10 +36,16 @@ function InviteStatus({ team, invite }: { team: TeamDetail; invite: TeamInvite }
     <div className="fo-invitation-address">
       <span>{invite.email}</span>
       <small>
-        <span className={invite.expired ? 'is-expired' : undefined}>{state}</span>
+        <span className={invite.expired || invite.domainBlocked ? 'is-expired' : undefined}>
+          {state}
+        </span>
         {date && (
           <time dateTime={invite.expiresAt ?? undefined}>
-            {invite.expired ? date : msg(date + ' 到期', 'Expires ' + date)}
+            {invite.expired
+              ? invite.domainBlocked
+                ? msg(date + ' 已过期', 'Expired ' + date)
+                : date
+              : msg(date + ' 到期', 'Expires ' + date)}
           </time>
         )}
       </small>
@@ -59,7 +67,7 @@ function Pending({
   const cooldown = secondsLeft(invite);
   const local = !hasLink(team, invite);
   const disabled = busy || blocked(team, invite);
-  const confirming = asking?.id === invite.id && team.mailInvites;
+  const confirming = asking?.id === invite.id && team.mailInvites && !invite.domainBlocked;
   return (
     <li>
       <InviteStatus team={team} invite={invite} />
@@ -87,7 +95,7 @@ function Pending({
         </div>
       ) : (
         <div className="fo-invitation-actions">
-          {team.mailInvites && (
+          {team.mailInvites && !invite.domainBlocked && (
             <button
               type="button"
               disabled={disabled}
@@ -124,7 +132,8 @@ export default function TeamInvitations({ team, onChange }: Props) {
   const { members, memberLimit, reserved, invites } = team;
   const { email, setEmail, busy, error, refresh, ready, submit } = controls;
   const [, tick] = useState(0);
-  const waiting = team.mailInvites && invites.some(invite => secondsLeft(invite) > 0);
+  const allowed = invites.filter(invite => !invite.domainBlocked);
+  const waiting = team.mailInvites && allowed.some(invite => secondsLeft(invite) > 0);
   useEffect(() => {
     if (!waiting) return;
     const timer = window.setInterval(() => tick(n => n + 1), 1000);
@@ -178,7 +187,7 @@ export default function TeamInvitations({ team, onChange }: Props) {
         </button>
       </form>
       <p>{promptText(team)}</p>
-      {!team.mailInvites && invites.some(invite => !hasLink(team, invite)) && (
+      {!team.mailInvites && allowed.some(invite => !hasLink(team, invite)) && (
         <p>
           {msg(
             '对方已注册但没能加入时，腾出名额后可重新输入同一邮箱邀请。',
@@ -186,7 +195,7 @@ export default function TeamInvitations({ team, onChange }: Props) {
           )}
         </p>
       )}
-      {!team.mailInvites && invites.some(invite => hasLink(team, invite)) && (
+      {!team.mailInvites && allowed.some(invite => hasLink(team, invite)) && (
         <p>
           {msg(
             '邮件邀请已停用。已发链接仍需对方确认，你只能取消邀请。',
