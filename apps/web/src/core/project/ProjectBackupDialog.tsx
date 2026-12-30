@@ -2,13 +2,15 @@ import { msg } from '../../i18n';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { ProjectState } from '../../types';
 import ArchiveDialog from './ArchiveDialog';
-import { displayProjectTitle, serializeProject } from './project';
+import { displayProjectTitle } from './project';
+import { projectLayout } from './project-layout';
 import { downloadProjectBackup, type BackupProgress } from './project-backup';
 import './backup-progress.css';
 
 function downloadLayout(project: ProjectState) {
+  const { layout, placeholders } = projectLayout(project);
   const data = JSON.stringify(
-    { ...serializeProject(project), exportedAt: new Date().toISOString() },
+    { ...layout, exportedAt: new Date().toISOString() },
     (key, value) => (/^(?:key|apiKey|authorization)$/i.test(key) ? undefined : value),
     2,
   );
@@ -18,6 +20,11 @@ function downloadLayout(project: ProjectState) {
   link.download = `${project.title || 'frameout'}-项目.json`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  if (!placeholders) return msg('项目结构已开始下载。', 'Project JSON download started.');
+  return msg(
+    `项目结构已开始下载。已为 ${placeholders} 个临时素材保留位置和剪辑。要保留原文件，请下载完整备份。`,
+    `Project JSON download started. Edits are preserved with placeholders for ${placeholders} temporary ${placeholders === 1 ? 'file' : 'files'}. Download a complete backup to keep the media.`,
+  );
 }
 
 type Format = 'backup' | 'json';
@@ -115,18 +122,12 @@ export default function ProjectBackupDialog({
     try {
       const project = await getProject();
       signal.throwIfAborted();
+      let message: string;
       if (format === 'backup') {
         await downloadProjectBackup(project, { signal, onProgress: showProgress });
-      } else downloadLayout(project);
-      if (!signal.aborted)
-        setState({
-          status: 'saved',
-          format,
-          message:
-            format === 'backup'
-              ? msg('备份文件已开始下载。', 'Backup download started.')
-              : msg('项目结构已开始下载。', 'Project JSON download started.'),
-        });
+        message = msg('备份文件已开始下载。', 'Backup download started.');
+      } else message = downloadLayout(project);
+      if (!signal.aborted) setState({ status: 'saved', format, message });
     } catch (cause) {
       if (!signal.aborted)
         setState({
