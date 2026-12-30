@@ -1,5 +1,6 @@
 // Only report variable names. Even malformed input can contain credentials.
 import { readApiLimits, readApiTokens } from '../apps/server/src/engine-config.ts';
+import { gatewayCatalog } from '../packages/shared/src/manifest/catalog.ts';
 
 type Env = Record<string, string | undefined>;
 
@@ -129,6 +130,7 @@ export function checkIntegrations(app: Env = {}, api: Env = {}) {
   checkDelivery(api);
   checkInvites(api);
   checkStorage(app, api);
+  gatewayCatalog(app);
   readApiLimits(app.FRAMEOUT_API_LIMITS);
   readApiTokens(app.FRAMEOUT_API_TOKENS);
 }

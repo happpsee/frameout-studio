@@ -23,6 +23,20 @@ export function operatorUrl(value: unknown): string | null {
   return url.href.replace(/\/+$/, '');
 }
 
+/** Shared by startup and Compose preflight, which cannot read the container's manifest directory. */
+export function gatewayCatalog(env: Record<string, string | undefined>): Catalog {
+  const catalog = officialCatalog();
+  for (const provider of Object.keys(OFFICIAL_BASE_URLS) as OfficialProvider[]) {
+    if (provider === 'fal' || provider === 'imagineart') continue;
+    const name = `FRAMEOUT_${provider.toUpperCase()}_BASE_URL`;
+    if (!env[name]) continue;
+    const url = operatorUrl(env[name]);
+    if (!url) throw new Error(`${name} 必须是完整的 http(s) 地址，不能带账号、查询参数或 #`);
+    catalog.baseUrls[provider] = url;
+  }
+  return catalog;
+}
+
 /** The operator's video service at this base URL, if there is one. */
 export function customVideo(catalog: Catalog, baseUrl: unknown): CustomVideoManifest | null {
   const asked = typeof baseUrl === 'string' ? baseUrl.replace(/\/+$/, '') : '';

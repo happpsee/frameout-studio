@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { checkPlan } from '../../../tools/check-cloud.mts';
+import { catalogFromEnv } from './manifests.ts';
 
 function plan() {
   const volume = (source: string, target: string) => ({ type: 'volume', source, target });
@@ -81,6 +82,41 @@ function configure(api = {}, app = {}) {
   Object.assign(p.services.app.environment, app);
   return () => checkPlan(p);
 }
+
+it.each(['ark', 'dashscope', 'kling', 'minimax', 'vidu', 'openai', 'deepseek'] as const)(
+  'checks the %s gateway like startup without printing the supplied address',
+  provider => {
+    const name = `FRAMEOUT_${provider.toUpperCase()}_BASE_URL`;
+    for (const url of ['http://gateway.internal:8080/v1', 'https://gateway.example.test/v1']) {
+      const env = { [name]: url + '/' };
+      expect(configure({}, env)).not.toThrow();
+      expect(catalogFromEnv(env).baseUrls[provider]).toBe(url);
+    }
+    for (const address of [
+      'gateway.internal/private-value',
+      'ftp://gateway.internal/private-value',
+      'https://user:private-value@gateway.internal',
+      'https://gateway.internal/v1?token=private-value',
+      'https://gateway.internal/v1#private-value',
+    ]) {
+      const env = { [name]: address };
+      for (const check of [configure({}, env), () => catalogFromEnv(env)]) {
+        expect(check).toThrow(name);
+        expect(check).not.toThrow(/gateway\.internal|private-value/);
+      }
+    }
+  },
+);
+
+it('skips empty or unsupported gateways and never opens the container manifest path', () => {
+  const env = {
+    FRAMEOUT_ARK_BASE_URL: '',
+    FRAMEOUT_FAL_BASE_URL: 'ignored',
+    FRAMEOUT_IMAGINEART_BASE_URL: 'ignored',
+  };
+  expect(catalogFromEnv(env)).toEqual(catalogFromEnv({}));
+  expect(configure({}, { ...env, FRAMEOUT_MANIFESTS_DIR: import.meta.filename })).not.toThrow();
+});
 
 it('allows all optional services off, instance roles, static keys and authenticated mail', () => {
   const disabled = { FRAMEOUT_S3_PREFIX: 'frameout/', FRAMEOUT_S3_PATH_STYLE: '1' };
