@@ -12,7 +12,7 @@ import {
   WORLDS_KEY,
   ProjectConflict,
 } from './desktop-storage';
-import { serverCreate } from './server-create';
+import { sameBytes, serverCreate } from './server-create';
 import { serverIndex } from './server-index';
 const STORAGE_PATH = '/api/storage';
 const SESSION_KEY = 'frameout-account-session';
@@ -69,16 +69,37 @@ function storageFor(token: string, canCreate: boolean) {
       request[STORAGE_REVISION] = revisions.get(key) ?? 'missing';
       request[RELATED_REVISION] = revisions.get(peer) ?? 'missing';
     }
-    const answer = await send(key, data, request);
-    if ((world || peer) && answer.status === 409) {
-      // An edit already queued in this tab belongs to the same stale view.
-      conflicts.add(key);
-      if (peer) conflicts.add(peer);
-      throw conflict();
+    const versionedEdit =
+      peer && data.byteLength > 0 && (canCreate || revisions.has(key) || revisions.has(peer));
+    let answer: Response | undefined;
+    try {
+      answer = await send(key, data, request);
+      if (!answer.ok) throw new Error(`storage ${answer.status}`);
+      const revision = answer.headers.get(STORAGE_REVISION);
+      if (versionedEdit && !revision) throw new Error('Missing project revision');
+      if ((world || peer) && revision) revisions.set(key, revision);
+    } catch (error) {
+      if ((world || peer) && answer?.status === 409) {
+        // An edit already queued in this tab belongs to the same stale view.
+        conflicts.add(key);
+        if (peer) conflicts.add(peer);
+        throw conflict();
+      }
+      if (!versionedEdit || (answer && !answer.ok && answer.status < 500)) throw error;
+      // A lost reply can hide a successful PUT. Check once inside the pair's queue before
+      // allowing a fallback or the next edit. Never replace a queued draft or adopt its peer.
+      const saved = await readForCache(key, AbortSignal.timeout(15_000)).catch(() => null);
+      if (
+        !saved?.complete ||
+        !saved.revision ||
+        saved.revision === 'missing' ||
+        saved.revision === request[STORAGE_REVISION] ||
+        !saved.bytes ||
+        !sameBytes(saved.bytes, data)
+      )
+        throw error;
+      saved.accept();
     }
-    if (!answer.ok) throw new Error(`storage ${answer.status}`);
-    const revision = answer.headers.get(STORAGE_REVISION);
-    if ((world || peer) && revision) revisions.set(key, revision);
   }
   async function readForCache(key: string, signal?: AbortSignal) {
     const answer = await fetch(`${STORAGE_PATH}/${encodeURIComponent(key)}`, {
@@ -98,6 +119,7 @@ function storageFor(token: string, canCreate: boolean) {
       };
     };
     return {
+      complete: answer.status === 200 && !answer.headers.has('content-range'),
       bytes,
       revision,
       snapshot,

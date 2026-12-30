@@ -24,7 +24,7 @@ function check(answer: Response) {
   return answer.headers.get(STORAGE_REVISION);
 }
 
-function equal(left: ArrayBuffer, right: ArrayBuffer) {
+export function sameBytes(left: ArrayBuffer, right: ArrayBuffer) {
   if (left.byteLength !== right.byteLength) return false;
   const a = new Uint8Array(left);
   const b = new Uint8Array(right);
@@ -61,11 +61,11 @@ export function serverCreate(supported: boolean, read: (key: string) => Promise<
     // Older hosts can only compare before PUT. A revision-aware host can still refuse
     // a race on either project file. Never downgrade after an error on the new endpoint.
     const current = await read(key);
-    if (current.bytes && !equal(current.bytes, data)) throw conflict();
+    if (current.bytes && !sameBytes(current.bytes, data)) throw conflict();
     const request: Record<string, string> = { [STORAGE_REVISION]: 'missing' };
     if (peer) {
       const history = await read(peer);
-      if (history.bytes && (!versions || !equal(history.bytes, versions))) throw conflict();
+      if (history.bytes && (!versions || !sameBytes(history.bytes, versions))) throw conflict();
       if (current.bytes && versions && !history.bytes) throw conflict();
       request[RELATED_REVISION] = history.bytes ? (history.revision ?? 'missing') : 'missing';
       if (!history.bytes && versions) {
