@@ -126,3 +126,38 @@ it('carries the project and actor through the quote to its team hold', async () 
   });
   expect(synth).toHaveBeenCalledTimes(1);
 });
+
+it('withholds an unusable voice rate locally and when forwarding a cloud quote', async () => {
+  const markup = Number.MAX_VALUE;
+  const upstream = vi.fn();
+  const synth = vi.fn();
+  const billing = voiceBilling({ ...cloud, markup }, upstream);
+  expect(await billing.price()).toEqual({ markup: null });
+  expect(await billing.charge(line, 1, auth, synth)).toMatchObject({ status: 503 });
+  expect(upstream).not.toHaveBeenCalled();
+  expect(synth).not.toHaveBeenCalled();
+
+  const remote = vi.fn().mockResolvedValueOnce(Response.json({ markup }));
+  const desktop = voiceBilling(createSettings({ cloudUrl: 'https://cloud.example' }), remote);
+  expect(await desktop.price()).toEqual({ markup: null });
+});
+
+it('rejects a stale voice quote before any hold and charges the exact corrected amount once', async () => {
+  const backend = vi.fn().mockResolvedValueOnce(hold()).mockResolvedValueOnce(Response.json({}));
+  const synth = vi.fn(async () => Buffer.from('ok'));
+  const billing = voiceBilling({ ...cloud, markup: 2.24 }, backend);
+  const phrase = { ...line, text: '字'.repeat(312) + 'a' };
+  expect(await billing.charge(phrase, 22, auth, synth)).toMatchObject({ status: 409 });
+  expect(backend).not.toHaveBeenCalled();
+  expect(await billing.charge(phrase, 21, auth, synth)).toEqual(Buffer.from('ok'));
+  expect(JSON.parse(backend.mock.calls[0][1].body).amount_fen).toBe(21);
+  expect(backend).toHaveBeenCalledTimes(2);
+  expect(synth).toHaveBeenCalledOnce();
+});
+
+it('checks the longest allowed line when deciding whether a rate can be published', async () => {
+  const largest = Math.floor(Number.MAX_SAFE_INTEGER / 18);
+  const price = (markup: number) => voiceBilling({ ...cloud, markup }, vi.fn()).price();
+  expect(await price(largest)).toEqual({ markup: largest });
+  expect(await price(largest + 1)).toEqual({ markup: null });
+});

@@ -1,4 +1,11 @@
-export { isVoice3, billedCharacters, voiceYuan, voiceFen } from './voice.ts';
+export {
+  isVoice3,
+  billedCharacters,
+  voiceYuan,
+  voiceFen,
+  MAX_VOICE_TEXT,
+  validVoiceMarkup,
+} from './voice.ts';
 export { isAppLocale, LOCALE_KEY, systemLocale, type AppLocale } from './locale.ts';
 export { UNKNOWN_MESSAGE } from './ai-error.ts';
 export { AIError, createClient, PROVIDERS, validateBaseUrl } from './ai-client.ts';
@@ -44,6 +51,7 @@ export {
   type ApiErrorBody,
   type RelayEnvelope,
 } from './relay.ts';
+export { accountPriceFen } from './account-price.ts';
 export { imagePrice, videoPrice } from './pricing.ts';
 export {
   authorizationFor,

@@ -1,3 +1,4 @@
+import { validVoiceMarkup } from '@frameout/shared';
 import { useProjectBilling } from '../team/ProjectPayment';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { accountSnapshot, subscribeAccount } from '../../shell/settings/account';
@@ -12,9 +13,7 @@ function quote() {
   })
     .then(async response => {
       const { markup } = (await response.json()) as { markup: unknown };
-      return response.ok && typeof markup === 'number' && Number.isFinite(markup) && markup >= 1
-        ? markup
-        : null;
+      return response.ok && validVoiceMarkup(markup) ? markup : null;
     })
     .catch(() => null)
     .finally(() => {
