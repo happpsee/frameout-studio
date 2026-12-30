@@ -8,6 +8,7 @@ import { mergeIndex, parseProjectIndex } from './merge-index';
 import { notifyProjectsChanged } from './projects';
 import { browserMedia, encodeMedia } from './media-store';
 import { readProject } from './read-project';
+import { copyTemporaryResults } from './upload-temporary';
 import {
   CHECKPOINTS_STORAGE_KEY,
   PROJECT_STORAGE_KEY,
@@ -167,8 +168,11 @@ export async function uploadBrowserProjects(
     checkSession();
     progress?.(done, todo.length);
     const title = displayTitle(entry);
-    const { state, project, checkpoints } = readSource(entry.id, where === 'legacy', title);
-    const media = await readMedia(state, entry, uploaded, title);
+    const source = readSource(entry.id, where === 'legacy', title);
+    const media = await readMedia(source.state, entry, uploaded, title);
+    checkSession();
+    await copyTemporaryResults(source, entry, media, !!selected?.has(entry.id), title);
+    const { project, checkpoints } = source;
     checkSession();
     try {
       for (const [id, blob] of media) {

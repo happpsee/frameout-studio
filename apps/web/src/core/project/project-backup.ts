@@ -17,6 +17,7 @@ import { msg } from '../../i18n';
 import type { Card, ProjectState, WorkspaceSnapshot } from '../../types';
 import { DRAFT_LABEL } from '../canvas/card-links';
 import { discardImportedMedia, getMedia, putMedia } from './media-store';
+import { fetchMediaSource, MEDIA_TIMEOUT } from './media-source';
 import { MISSING_MEDIA, serializeProject } from './project';
 import { UnconfirmedIndexSave } from './desktop-storage';
 import { saveImportedProject } from './projects';
@@ -32,11 +33,7 @@ async function sourceBlob(src: string, timeoutMs: number, signal?: AbortSignal):
   if (!/^(?:blob:|data:(?:image|audio|video)\/|https:\/\/|\/?assets\/)/i.test(src)) throw damaged();
   const timeout = AbortSignal.timeout(timeoutMs);
   async function read(signal: AbortSignal) {
-    const response = await fetch(src, {
-      credentials: 'omit',
-      referrerPolicy: 'no-referrer',
-      signal,
-    });
+    const response = await fetchMediaSource(src, signal);
     if (!response.ok) throw damaged();
     return response.blob();
   }
@@ -64,7 +61,7 @@ export async function readCardMedia(card: Card, signal?: AbortSignal): Promise<B
       : null;
     signal?.throwIfAborted();
     if (!blob && card.src && !card.missingMedia && card.src !== MISSING_MEDIA)
-      blob = await sourceBlob(card.src, 90_000, signal);
+      blob = await sourceBlob(card.src, MEDIA_TIMEOUT, signal);
     signal?.throwIfAborted();
     if (blob?.size && blob.type.startsWith(card.kind + '/') && MIME.test(blob.type)) return blob;
   } catch (error) {
@@ -270,7 +267,7 @@ export async function importProjectBackup(file: Blob, options: RestoreOptions = 
       onProgress?.({ phase: 'restoring', completed, total: sources.size, name: card.name });
       signal?.throwIfAborted();
       const blob = !card.mediaId
-        ? await sourceBlob(source, 90_000, signal)
+        ? await sourceBlob(source, MEDIA_TIMEOUT, signal)
         : blobs
           ? blobs.get(source)
           : isStoredId(source)
