@@ -12,7 +12,7 @@ import type {
 import { restoreWorkflow } from '../generation/workflow';
 import { normalizeConsistency, validRole } from '../generation/consistency';
 import { restoreNotes } from '../canvas/notes';
-import { clamp, MAX_ZOOM, MIN_ZOOM } from '../canvas/canvas-camera';
+import { clamp, emptyCanvasCamera, MAX_ZOOM, MIN_ZOOM } from '../canvas/canvas-camera';
 import { randomId } from './random-id';
 import { restoreSounds } from '../film/sound-clips';
 import { MIN_SHOT } from '../film/film-commands';
@@ -56,7 +56,7 @@ export function initialState(): ProjectState {
   return {
     version: 1,
     title: DEFAULT_PROJECT_TITLE,
-    camera: { x: 70, y: 20, zoom: 0.8 },
+    camera: emptyCanvasCamera(),
     selected: null,
     sequence: [],
     cards: [],

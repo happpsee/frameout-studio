@@ -863,6 +863,57 @@
   color: var(--fo-text-7);
   margin: 10px 0 20px;
 }
+
+@media (min-width: 541px) {
+  .fo-studio:not(.is-desktop) .fo-canvas-empty > .fo-primary-button {
+    margin-right: 12px;
+  }
+}
+
+/* The empty film starts at (70, 68) and is 176px wide at 80% zoom. Keep all three actions beside it. */
+@media (max-width: 1100px) {
+  .fo-studio:not(.is-desktop) .fo-canvas-empty {
+    left: 260px;
+    width: min(580px, calc(100% - 272px));
+    transform: translateY(-50%);
+    white-space: normal;
+  }
+
+  .fo-studio:not(.is-desktop) .fo-canvas-empty > span {
+    font-size: clamp(24px, calc((100vw - 280px) / 11), 52px);
+  }
+}
+
+@media (max-width: 760px) {
+  .fo-studio:not(.is-desktop) .fo-viewport:has(> .fo-canvas-empty) .fo-canvas-intro {
+    top: 8px;
+    left: 60px;
+    flex-wrap: wrap;
+    gap: 2px 6px;
+  }
+}
+
+@media (max-width: 540px) {
+  .fo-studio:not(.is-desktop) .fo-canvas-empty {
+    top: 68px;
+    transform: none;
+    display: grid;
+    gap: 6px;
+  }
+
+  .fo-studio:not(.is-desktop) .fo-canvas-empty > :is(span, p) {
+    display: none;
+  }
+
+  .fo-studio:not(.is-desktop) .fo-canvas-empty button {
+    min-width: 0;
+    padding: 8px 0;
+    text-align: center;
+    font-size: var(--fo-t-xs);
+    margin: 0;
+  }
+}
+
 .fo-studio dialog {
   color: var(--fo-paper);
   background: var(--fo-panel);

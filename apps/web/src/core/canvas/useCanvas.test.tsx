@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useCallback, useRef, useState } from 'react';
+import { initialState } from '../project/project';
 import { useCanvas } from './useCanvas';
 import type { ProjectState, UpdateProject } from '../../types';
 
@@ -70,6 +71,13 @@ const threeCards: ProjectState['cards'] = [
   { id: 'two', x: 400, y: 20, name: 'two', src: '/b.png', kind: 'image' },
   { id: 'three', x: 10, y: 400, name: 'three', src: '/c.png', kind: 'image' },
 ];
+it('fitting an empty canvas returns to the same clear view as a new project', () => {
+  const { getByTestId } = render(<Harness cards={[]} />);
+  Object.defineProperty(getByTestId('viewport'), 'clientWidth', { value: 1280 });
+  act(() => latestCanvas().fit(false));
+  expect(latestCanvas().camera).toEqual(initialState().camera);
+});
+
 describe('drag', () => {
   it('saves every moved card in one history entry when the drag ends', () => {
     render(<Harness cards={threeCards} />);

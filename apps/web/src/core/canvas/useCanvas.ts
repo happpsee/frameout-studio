@@ -4,7 +4,14 @@ import type { ReactFlowInstance } from '@xyflow/react';
 import { TEMPLATE_TYPE, type TemplateDrop } from '../generation/template-drop';
 import type { Camera, ProjectState, UpdateProject } from '../../types';
 import { NOTE_HEIGHT, NOTE_WIDTH } from './notes';
-import { CARD_HEIGHT, CARD_WIDTH, clamp, MAX_ZOOM, MIN_ZOOM } from './canvas-camera';
+import {
+  CARD_HEIGHT,
+  CARD_WIDTH,
+  clamp,
+  emptyCanvasCamera,
+  MAX_ZOOM,
+  MIN_ZOOM,
+} from './canvas-camera';
 import { visualOrder } from './canvas-selection';
 import { useMultiSelection } from './useMultiSelection';
 import { useClipboardImport } from './useClipboardImport';
@@ -102,7 +109,7 @@ export function useCanvas(options: Options) {
           ? [{ ...film, right: film.x + FILM_WIDTH, bottom: film.y + FILM_HEIGHT }]
           : []),
       ];
-      if (!boxes.length) return go({ x: 60, y: 20, zoom: 0.8 }, animate);
+      if (!boxes.length) return go(emptyCanvasCamera(), animate);
       const left = Math.min(...boxes.map(box => box.x));
       const top = Math.min(...boxes.map(box => box.y));
       const width = Math.max(...boxes.map(box => box.right)) - left;
