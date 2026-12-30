@@ -7,7 +7,7 @@ import {
   writeStoredValue,
 } from '../core/project/desktop-storage';
 import { preloadLobby, preloadStudio, useStudioReady } from './pages';
-import { storageBridge } from '../platform';
+import { isDesktop, storageBridge } from '../platform';
 import { projectIndexProblem, unavailableStorageMessage } from '../core/project/index-problem';
 import { creationFailure, createForOpen } from '../core/project/new-project';
 import { bindExampleRequest, findExample, type StudioExample } from './misc/examples';
@@ -153,6 +153,22 @@ export function useProjectRoute(blocked: boolean) {
   const target = useRef<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
 
+  const cancelCover = useCallback(() => {
+    if (target.current === null) return;
+    clearTimeout(timer.current);
+    target.current = null;
+    setPhase('idle');
+  }, []);
+  useEffect(() => {
+    // HashRouter may defer rendering Back/Forward until after the timer fires.
+    // Cancel on the same history event, while the previous target is still pending.
+    if (!isDesktop()) window.addEventListener('popstate', cancelCover);
+    return () => {
+      window.removeEventListener('popstate', cancelCover);
+      clearTimeout(timer.current);
+    };
+  }, [cancelCover]);
+
   const go = useCallback(
     (to: string) => {
       setFailure(undefined);
@@ -164,7 +180,10 @@ export function useProjectRoute(blocked: boolean) {
         opening.current.abort();
         return void navigate(to, { replace: true });
       }
-      if (!curtainAllowed()) return void navigate(to);
+      if (!curtainAllowed()) {
+        cancelCover();
+        return void navigate(to);
+      }
       // Already covering: the latest destination wins when the curtain has closed.
       const covering = target.current !== null;
       target.current = to;
@@ -179,9 +198,8 @@ export function useProjectRoute(blocked: boolean) {
         timer.current = window.setTimeout(() => setPhase('idle'), UNCOVER_MS);
       }, COVER_MS);
     },
-    [navigate],
+    [navigate, cancelCover],
   );
-  useEffect(() => () => clearTimeout(timer.current), []);
 
   const openProject = useCallback(
     (id: string) => {
