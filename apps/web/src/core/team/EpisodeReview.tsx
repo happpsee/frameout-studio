@@ -15,7 +15,7 @@ import type { Notice } from './TeamInbox';
 import type { TeamDetail } from './teams';
 import './EpisodeReview.css';
 
-export type ReviewDraft = { message: string; mention: string; at: number };
+export type ReviewDraft = { message: string; mention: string; membershipId?: string; at: number };
 type Props = {
   team: TeamDetail;
   shot: Slot;
@@ -139,7 +139,7 @@ function ReviewPlayer(props: PlayerProps) {
   const { team, take, next, playing, latest, targetMs, retry, drafts } = props;
   const { url, error, setError } = useClip(team.id, take.id);
   const player = useRef<HTMLVideoElement>(null);
-  const [start] = useState(() => (playing ? 0 : (drafts.get(take.id)?.at ?? targetMs ?? 0)));
+  const [start] = useState(() => (playing ? 0 : (targetMs ?? drafts.get(take.id)?.at ?? 0)));
   const [at, setAt] = useState(0);
   const [decoded, setDecoded] = useState(false);
   const [seeking, setSeeking] = useState(start > 0);
@@ -267,11 +267,15 @@ function OpinionForm(
   const members = team.members.filter(m => !viewers || viewers.includes(m.userId));
   const message = draft?.message ?? '';
   const mention =
-    draft && members.some(m => String(m.userId) === draft.mention) ? draft.mention : '';
+    draft &&
+    members.some(m => String(m.userId) === draft.mention && m.membershipId === draft.membershipId)
+      ? draft.mention
+      : '';
   const change = (text: string, person: string) => {
     const value = {
       message: text,
       mention: person,
+      membershipId: members.find(m => String(m.userId) === person)?.membershipId,
       at:
         ready && player.current
           ? Math.round(player.current.currentTime * 1000)

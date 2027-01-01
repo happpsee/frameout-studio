@@ -4,6 +4,7 @@ import { accountBytes, accountCall } from '../../shell/settings/account';
 import type { Notice } from './TeamInbox';
 import type { Cut } from './episodes';
 import TeamEpisodes from './TeamEpisodes';
+import TeamWorkspace from './TeamWorkspace';
 
 vi.mock('../../shell/settings/account', async original => ({
   ...(await original<typeof import('../../shell/settings/account')>()),
@@ -299,5 +300,98 @@ it('opens the shot after explicitly leaving a missing notification version', asy
   fireEvent.click(screen.getByRole('button', { name: /04.*artist/ }));
   await loaded();
   expect(clip).toHaveBeenCalledWith('/teams/crew/clips/current/video');
+  noWrite();
+});
+
+function workspace() {
+  api.mockImplementation(async path => {
+    if (path.endsWith('/notices')) return { items: [{ ...notice, seen: true }], unread: 0 };
+    if (path.endsWith('/series')) return [];
+    return path === route ? [cut] : cut;
+  });
+  return render(
+    <TeamWorkspace team={team} onReopenMembers={vi.fn()}>
+      成员
+    </TeamWorkspace>,
+  );
+}
+
+async function openCuts() {
+  fireEvent.click(button('分集成片'));
+  await loaded();
+}
+
+it('releases the video but restores the unsent note, timestamp and mention after a tab visit', async () => {
+  const visit = workspace();
+  await openCuts();
+  player().currentTime = 2.415;
+  fireEvent.change(review(), { target: { value: '检查这里的剪辑' } });
+  fireEvent.change(screen.getByLabelText('提及成员'), { target: { value: '2' } });
+  fireEvent.click(button('通知中心'));
+  expect(player()).toBeNull();
+  expect(revoke).toHaveBeenCalledWith('blob:film-1');
+  await openCuts();
+  expect(review().value).toBe('检查这里的剪辑');
+  expect((screen.getByLabelText('提及成员') as HTMLSelectElement).value).toBe('2');
+  expect(player().currentTime).toBe(2.415);
+  visit.unmount();
+  workspace();
+  await openCuts();
+  expect(review().value).toBe('');
+  expect(player().currentTime).toBe(0);
+  noWrite();
+});
+
+it('keeps the workspace on a pending review and never restores a submitted note', async () => {
+  workspace();
+  await openCuts();
+  fireEvent.change(review(), { target: { value: '已完成' } });
+  let finish!: (updated: Cut) => void;
+  api.mockImplementationOnce(() => new Promise<Cut>(resolve => (finish = resolve)));
+  fireEvent.click(button('留言'));
+  expect(button('成员管理').disabled).toBe(true);
+  await act(async () => finish(cut));
+  expect(button('成员管理').disabled).toBe(false);
+  fireEvent.click(button('成员管理'));
+  await openCuts();
+  expect(review().value).toBe('');
+  expect(api.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+});
+
+it('honors an explicit notification seek without moving the saved draft timestamp', async () => {
+  workspace();
+  await openCuts();
+  player().currentTime = 2.415;
+  fireEvent.change(review(), { target: { value: '私有草稿' } });
+  fireEvent.click(button('通知中心'));
+  fireEvent.click(await screen.findByRole('button', { name: '查看镜头' }));
+  await loaded();
+  expect(player().currentTime).toBe(1.245);
+  fireEvent.click(button('成员管理'));
+  await openCuts();
+  expect(player().currentTime).toBe(2.415);
+  expect(review().value).toBe('私有草稿');
+  noWrite();
+});
+
+it('keeps the text but does not mention a member who has since rejoined', async () => {
+  const panel = (membershipId: string) => (
+    <TeamWorkspace
+      team={{ ...team, members: [team.members[0], { ...team.members[1], membershipId }] }}
+      onReopenMembers={vi.fn()}
+    >
+      成员
+    </TeamWorkspace>
+  );
+  const visit = workspace();
+  visit.rerender(panel('a'.repeat(32)));
+  await openCuts();
+  fireEvent.change(review(), { target: { value: '查看剪辑' } });
+  fireEvent.change(screen.getByLabelText('提及成员'), { target: { value: '2' } });
+  fireEvent.click(button('成员管理'));
+  visit.rerender(panel('b'.repeat(32)));
+  await openCuts();
+  expect(review().value).toBe('查看剪辑');
+  expect((screen.getByLabelText('提及成员') as HTMLSelectElement).value).toBe('');
   noWrite();
 });

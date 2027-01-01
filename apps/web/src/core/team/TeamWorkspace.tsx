@@ -3,6 +3,7 @@ import { accountSnapshot } from '../../shell/settings/account';
 import { msg } from '../../i18n';
 import TeamInbox, { type Notice, useInbox } from './TeamInbox';
 import TeamEpisodes from './TeamEpisodes';
+import type { ReviewDraft } from './EpisodeReview';
 import SeriesAccess from './SeriesAccess';
 import { loadSeries, type Series } from './series-access';
 import { refreshMembers, type TeamDetail } from './teams';
@@ -66,6 +67,8 @@ export default function TeamWorkspace({
   const [view, open] = useState<View>({ tab: 'members' });
   const { tab, target } = view;
   const [saving, setSaving] = useState(false);
+  // Keep private notes for this team visit, but let the player and its media unmount.
+  const [reviews] = useState(() => new Map<string, ReviewDraft>());
   const { editor, cuts, status, change } = useSeries(team, view);
   const inbox = useInbox(team.id);
   const retry = () => open({ ...view });
@@ -150,7 +153,14 @@ export default function TeamWorkspace({
         </div>
       )}
       {tab === 'episodes' && status === 'ready' && (
-        <TeamEpisodes key={target?.id} team={team} target={target} series={cuts} />
+        <TeamEpisodes
+          key={target?.id}
+          team={team}
+          target={target}
+          series={cuts}
+          reviews={reviews}
+          onReviewSaving={setSaving}
+        />
       )}
     </>
   );
