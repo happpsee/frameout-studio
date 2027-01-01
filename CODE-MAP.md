@@ -96,6 +96,7 @@ flowchart TB
 
 | 现象 | 从哪里查 |
 | --- | --- |
+| 预览能播放，完整备份却提示素材不可用 | 检查[整份素材的响应](apps/web/src/core/project/complete-file.ts)和[自托管读取](apps/web/src/core/project/server-storage.ts)。备份和迁移请求整个文件，收到 206 或带 `Content-Range` 的 200 时会拒绝片段。完整的分块传输无需 `Content-Length`。视频封面不完整时会略过封面，保留完整原片。 |
 | 参考图或备注与版本不符 | [保存和恢复](apps/web/src/core/project/project.ts)按每个版本自己的卡片解析 `consistency`。检查当前画布和历史版本时应分别核对引用。 |
 | 点评文字存在但图片上没有框 | [标注组件](apps/web/src/core/director/RegionNotes.tsx)核对原图的素材 ID。[备份恢复](apps/web/src/core/project/project-backup.ts)随图片转换引用。旧包没有映射时保留点评文字，避免同一张卡片换图后错标。 |
 | 脚本超出容量 | [助手](apps/web/src/core/assistant/AssistantPanel.tsx)和[整部分集](apps/web/src/core/world/BookPlan.tsx)在建卡前检查[单卡长度与剩余卡位](apps/web/src/core/canvas/notes.ts)。手动修改和 [Agent 操作](apps/web/src/core/agent/edit-project.ts)也检查长度。 |
@@ -132,9 +133,10 @@ flowchart LR
     API -->|存取媒体| Bucket["私有对象存储"]
 ```
 
-1. [导出对话框](apps/web/src/core/film/ExportDialog.tsx)在浏览器完成编码。展开[分享面板](apps/web/src/core/film/ShareFilm.tsx)时先读[分享策略](apps/web/src/core/film/sharing-policy.ts)。站点暂停分享时先显示暂停提示。启用时，`max_film_bytes` 决定成片上限，`max_days` 限定新链接的最长有效期，用户可指定更短的天数。点击上传后才发送成片和所选图片。
+1. [导出对话框](apps/web/src/core/film/ExportDialog.tsx)在浏览器完成编码。展开[分享面板](apps/web/src/core/film/ShareFilm.tsx)时先读[分享策略](apps/web/src/core/film/sharing-policy.ts)。站点暂停分享时先显示暂停提示。启用时，`max_film_bytes` 决定成片上限，`max_days` 限定新链接的最长有效期，用户可指定更短的天数。点击上传后才发送成片和所选图片。上传期间即使收起分享面板，当前对话框也会暂时禁用重新导出，仍可下载。关闭对话框不会取消已提交的请求，成功后可到[我的成片分享](apps/web/src/shell/settings/FilmShares.tsx)找回链接。
 2. [Express 代理](apps/server/src/share-proxy.ts)把上传流交给账号服务。[分享记录](apps/api/src/frameout_api/shares.py)保存到期时间和私有文件位置。[自托管说明](deploy/README.md#成片分享)列出全站暂停、最长天数和反向代理设置。[成片大小配置](deploy/README.md#限制新分享的-mp4-大小) `FRAMEOUT_FILM_SHARE_MAX_MIB` 只限制新分享的 MP4，范围为 1 至 250 MiB，留空为 250 MiB。每张附图仍限 2 MiB，整个表单仍限 300 MiB。
 3. 访客打开 `/s/{token}` 时，先看[播放页](apps/api/src/frameout_api/share_page.py)。拖动播放进度时会请求 `/s/{token}/0`。每次请求都由[分享路由](apps/api/src/frameout_api/share_routes.py)重新判断可见性，再从[私有存储](apps/api/src/frameout_api/video_store.py)读取所需字节。撤回、过期或暂停后，新请求返回 404。仅到期不会清除文件，作者可撤回清理。
+4. 撤回后链接已失效，但私有文件仍在时，沿[撤回记录](apps/api/src/frameout_api/shares.py)查看每个文件的清理进度。管理员可用[清理命令](apps/api/src/frameout_api/share_cleanup.py)先统计待处理数，再按[操作说明](deploy/README.md#重试撤回后的文件清理)重试。批量重试只处理已撤回且原存储位置匹配的记录，跳过缺少位置标识的旧记录。
 
 ## 排查桌面生成任务
 
@@ -334,6 +336,14 @@ pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/project/Proj
 pnpm --filter @frameout/server exec vitest run --maxWorkers=2 src/caddy-limits.test.ts src/share-limit.test.ts
 pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/film/ShareFilm.test.tsx
 (cd apps/api && uv run pytest -q tests/test_share_size.py)
+```
+
+以下命令分别验证备份与迁移的完整性、上传中的操作和撤回后的文件清理。清理测试只操作临时数据库与本机模拟对象存储。
+
+```sh
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/project/backup-export.test.ts src/core/project/upload-temporary.test.ts
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/film/ExportDialog.test.tsx
+(cd apps/api && uv run pytest -q tests/test_share_cleanup.py)
 ```
 
 提交前按[贡献指南](CONTRIBUTING.md)运行 `pnpm check`。
