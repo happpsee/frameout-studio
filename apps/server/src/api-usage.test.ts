@@ -23,12 +23,13 @@ const video = {
 };
 const refused = () => Response.json({ error: { message: 'refused' } }, { status: 403 });
 
-async function fixture(limits: string, provider: FetchImpl) {
+async function fixture(limits: string, provider: FetchImpl, maxActive = '') {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'frameout-usage-'));
   const settings = settingsFromEnv({
     FRAMEOUT_TASKS_DIR: dir,
     FRAMEOUT_API_TOKENS: `alice:${A},alice:${OTHER_A},bob:${B}`,
     FRAMEOUT_API_LIMITS: limits,
+    FRAMEOUT_API_MAX_ACTIVE: maxActive,
     FRAMEOUT_PLATFORM_ARK_KEY: 'test-only',
     FRAMEOUT_ACCOUNT_API_URL: 'https://accounts.test',
     FRAMEOUT_INTERNAL_TOKEN: 'internal',
@@ -214,6 +215,112 @@ it('keeps old configurations unlimited and allows an explicit zero cap', async (
   const call = await open();
   expect((await call(A, '/images', image)).status).toBe(429);
   expect((await call(B, '/usage')).data.limits).toEqual({ concurrent: null, daily: null });
+  expect(provider).not.toHaveBeenCalled();
+});
+
+it('reserves the last engine slot once across callers, tokens and generation kinds', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => (release = resolve));
+  const provider = vi.fn(async () => {
+    await gate;
+    return refused();
+  });
+  const { open } = await fixture('{"*":{"daily":2}}', provider, '1');
+  const call = await open();
+  const tokens = [A, B, PAT];
+  try {
+    const results = await Promise.all([
+      call(A, '/images', image),
+      call(B, '/videos', video),
+      call(PAT, '/images', image),
+    ]);
+    expect(results.filter(row => row.status === 202)).toHaveLength(1);
+    for (const [index, row] of results.entries()) {
+      if (row.status === 202) continue;
+      expect(row).toMatchObject({
+        status: 429,
+        data: { error: { code: 'API_CAPACITY_EXCEEDED' } },
+      });
+      expect((await call(tokens[index], '/usage')).data).toEqual({
+        date: expect.any(String),
+        caller: ['alice', 'bob', 'user:7'][index],
+        active: 0,
+        submitted: 0,
+        limits: { concurrent: null, daily: 2 },
+      });
+      expect((await call(tokens[index], '/tasks')).data.tasks).toEqual([]);
+    }
+  } finally {
+    release();
+    await vi.waitFor(async () => {
+      for (const token of tokens) expect((await call(token, '/usage')).data.active).toBe(0);
+    });
+  }
+  expect(provider).toHaveBeenCalledOnce();
+  expect((await call(B, '/images', image)).status).toBe(202);
+  await vi.waitFor(async () => expect((await call(B, '/usage')).data.active).toBe(0));
+  expect(provider).toHaveBeenCalledTimes(2);
+});
+
+it('shares restored queue capacity without counting local desktop work or completed tasks', async () => {
+  const provider = vi.fn(async () => refused());
+  const { open, dir } = await fixture('{"bob":{"concurrent":0}}', provider, '1');
+  const store = createFileStore(dir);
+  const task = {
+    id: 'waiting',
+    provider: 'ark',
+    baseUrl: 'https://old.test',
+    model: 'm',
+    kind: 'image',
+    createdAt: 1,
+    status: 'queued',
+    context: { caller: 'user:7' },
+  } as const;
+  await store.put(task);
+  await store.put({
+    ...task,
+    id: 'api_desktop',
+    context: {},
+    paymentSource: 'own',
+    keyTag: 'a'.repeat(64),
+  });
+  await store.put({ ...task, id: 'done', status: 'succeeded' });
+  const call = await open();
+  expect((await call(A, '/videos', video)).data.error.code).toBe('API_CAPACITY_EXCEEDED');
+  expect((await call(B, '/images', image)).data.error.code).toBe('CONCURRENCY_LIMIT_EXCEEDED');
+  expect((await call(PAT, '/tasks/waiting/cancel', {})).status).toBe(200);
+  expect((await call(A, '/images', image)).status).toBe(202);
+  await vi.waitFor(async () => expect((await call(A, '/usage')).data.active).toBe(0));
+  expect(provider).toHaveBeenCalledOnce();
+});
+
+it('zero pauses new API submissions while task queries and cancellation keep working', async () => {
+  const provider = vi.fn(async () => refused());
+  const { open, dir } = await fixture('', provider, '0');
+  await createFileStore(dir).put({
+    id: 'old',
+    provider: 'ark',
+    kind: 'video',
+    status: 'queued',
+    model: 'm',
+    createdAt: 1,
+    context: { caller: 'alice' },
+    baseUrl: 'https://old.test',
+  });
+  const call = await open();
+  expect((await call(A, '/tasks/old')).status).toBe(200);
+  expect((await call(A, '/tasks/old/cancel', {})).status).toBe(200);
+  for (const route of ['/images', '/videos']) {
+    const reply = await call(PAT, route, route === '/images' ? image : video);
+    expect(reply).toMatchObject({
+      status: 429,
+      data: { error: { code: 'API_CAPACITY_EXCEEDED' } },
+    });
+    expect(
+      (await call('', '/openapi.json')).data.paths[route].post.responses[429].description,
+    ).toContain('API_CAPACITY_EXCEEDED');
+  }
+  expect((await call(PAT, '/usage')).data.submitted).toBe(0);
   expect(provider).not.toHaveBeenCalled();
 });
 

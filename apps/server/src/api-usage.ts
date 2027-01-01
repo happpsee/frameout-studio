@@ -40,40 +40,69 @@ async function deletedToday(file: string) {
   }
 }
 
-export function generationUsage(engine: Engine, directory: string, rules: Settings['apiLimits']) {
+export function generationUsage(
+  engine: Engine,
+  directory: string,
+  rules: Settings['apiLimits'],
+  maxActive: number | null,
+) {
   // The engine owns its task directory. Serialize each caller's check AND the durable add/receipt,
   // so simultaneous requests cannot all claim the last slot while the task file is being written.
   const fileOf = (caller: string) =>
     path.join(directory, 'usage', createHash('sha256').update(caller).digest('hex') + '.json');
 
-  async function usage(caller: string, file: string) {
-    const { date, ids } = await deletedToday(file);
+  type Receipt = Awaited<ReturnType<typeof deletedToday>>;
+  function usage(caller: string, receipt: Receipt) {
+    // A queued admission may cross UTC midnight after reading the caller's receipt.
+    const date = utcDate(Date.now());
+    const ids = receipt.date === date ? receipt.ids : new Set<string>();
     let active = 0;
+    let totalActive = 0;
     for (const task of engine.list()) {
-      if (callerOfTask(task) !== caller) continue;
+      const owner = callerOfTask(task);
+      if (maxActive !== null && typeof owner === 'string' && !isFinished(task.status))
+        totalActive++;
+      if (owner !== caller) continue;
       if (!isFinished(task.status)) active++;
       if (utcDate(task.createdAt) === date) ids.add(task.id);
     }
     const rule = { ...rules['*'], ...(Object.hasOwn(rules, caller) ? rules[caller] : {}) };
     const limits = { concurrent: rule.concurrent ?? null, daily: rule.daily ?? null };
-    return { caller, date, active, submitted: ids.size, limits };
+    return { totalActive, current: { caller, date, active, submitted: ids.size, limits } };
+  }
+
+  type Submission = NewTask & { context: ApiTaskContext };
+  function admit(input: Submission, receipt: Receipt) {
+    const { totalActive, current } = usage(input.context.caller, receipt);
+    const { active, submitted, limits } = current;
+    if (limits.daily !== null && submitted >= limits.daily)
+      throw new RelayError(429, 'DAILY_LIMIT_EXCEEDED', '已达到每日生成次数上限，UTC 零点重置');
+    if (limits.concurrent !== null && active >= limits.concurrent)
+      throw new RelayError(
+        429,
+        'CONCURRENCY_LIMIT_EXCEEDED',
+        '排队和执行中的生成任务已达到并发上限',
+      );
+    if (maxActive !== null && totalActive >= maxActive)
+      throw new RelayError(
+        429,
+        'API_CAPACITY_EXCEEDED',
+        maxActive === 0 ? '引擎已暂停接收新的生成任务' : '引擎生成任务已满，请稍后再试',
+      );
+    return engine.add(input);
   }
 
   return {
-    get: (caller: string) => queue(fileOf(caller), file => usage(caller, file)),
-    add(input: NewTask & { context: ApiTaskContext }) {
-      const { caller } = input.context;
-      return queue(fileOf(caller), async file => {
-        const { active, submitted, limits } = await usage(caller, file);
-        if (limits.daily !== null && submitted >= limits.daily)
-          throw new RelayError(429, 'DAILY_LIMIT_EXCEEDED', '已达到每日生成次数上限，UTC 零点重置');
-        if (limits.concurrent !== null && active >= limits.concurrent)
-          throw new RelayError(
-            429,
-            'CONCURRENCY_LIMIT_EXCEEDED',
-            '排队和执行中的生成任务已达到并发上限',
-          );
-        return engine.add(input);
+    get: (caller: string) =>
+      queue(fileOf(caller), async file => usage(caller, await deletedToday(file)).current),
+    add(input: Submission) {
+      return queue(fileOf(input.context.caller), async file => {
+        // Read independent receipts in parallel. Only the capacity check and durable add
+        // need to share a queue across callers, never the provider execution.
+        const receipt = await deletedToday(file);
+        return maxActive === null
+          ? admit(input, receipt)
+          : queue(engine, () => admit(input, receipt));
       });
     },
     recordRemoval(task: TaskView) {

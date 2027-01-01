@@ -172,7 +172,7 @@ FRAMEOUT_API_LIMITS='{"*":{"concurrent":2,"daily":50},"studio":{"daily":100},"us
 - `*` 给每个调用方独立的默认额度。`studio` 对应 `FRAMEOUT_API_TOKENS` 里的名字，同名令牌共用额度。个人令牌按账号 `user:<用户 ID>` 计算。单独设置的字段覆盖默认值。
 - `concurrent` 统计所有排队和执行中的任务，跨天仍占名额。`daily` 统计当天受理的任务数，UTC 每日零点重置。示例中 studio 最多同时有 2 个任务，每天能提交 100 次，账号 7 禁止提交。两项均为非负整数，未配置的项不限。配置格式错误会阻止启动。
 - 图片和视频共用额度。每个已受理的任务计一次，失败、中断、取消、删除不退次数。查任务、下载结果、上传素材、渲染及未受理的请求均不计次。次数不能直接换算为服务商账单。
-- 超限返回 HTTP 429，`error.code` 为 `CONCURRENCY_LIMIT_EXCEEDED` 或 `DAILY_LIMIT_EXCEEDED`。请求不会入队或发给服务商。核对用量失败返回 HTTP 503 和 `USAGE_UNAVAILABLE`。
+- 单个调用方超限返回 HTTP 429，`error.code` 为 `CONCURRENCY_LIMIT_EXCEEDED` 或 `DAILY_LIMIT_EXCEEDED`。请求不会入队或发给服务商。核对用量失败返回 HTTP 503 和 `USAGE_UNAVAILABLE`。
 
 用同一令牌查询自己的用量，令牌放在环境变量 `FRAMEOUT_TOKEN` 中。
 
@@ -185,6 +185,14 @@ curl -H "Authorization: Bearer $FRAMEOUT_TOKEN" "https://$FRAMEOUT_DOMAIN/api/v1
 ```
 
 `active` 是当前并发数，`submitted` 是当天提交次数，限额为 `null` 表示不限。保留 `app_data` 卷中的任务目录及其 `usage/` 子目录，重启后会恢复用量。每个任务目录由一个引擎进程管理，多实例之间不共享额度。
+
+### 限制引擎 API 未完成任务总数
+
+多个调用方共用一个引擎时，可在 `deploy/.env` 设置 `FRAMEOUT_API_MAX_ACTIVE=4`，让所有静态令牌和个人令牌合计最多保留 4 个排队或执行中的图片、视频生成任务。留空时不设总上限，设为 `0` 暂停受理新的生成任务。只接受非负十进制安全整数或空值，其他值会使 `pnpm cloud:check` 和应用启动失败。预检通过后运行 `docker compose --env-file deploy/.env up -d --build app` 应用配置。
+
+- 总上限按单个引擎进程计算。跨天和重启后仍未完成的 API 任务继续占用名额，任务结束或取消后释放。调低上限不会主动取消已有任务，仍可查询和取消。桌面端本地任务和渲染不占名额。
+- 提交到 `/api/v1/images` 或 `/api/v1/videos` 时，先核对调用方自己的限额，再检查总名额。总名额已满或暂停受理时返回 HTTP 429 和 `API_CAPACITY_EXCEEDED`。该请求不入队、不扣每日次数，也不会发给服务商。请等名额释放或管理员恢复受理后再提交。
+- `GET /api/v1/usage` 仍只返回当前调用方的用量和个人限额。即使个人额度有余，也可能因引擎已满而无法提交。
 
 ### 限制引擎 API 单文件上传大小
 

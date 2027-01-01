@@ -1,5 +1,14 @@
 export type ApiLimits = Record<string, { concurrent?: number; daily?: number }>;
 
+/** One engine process shares these queue slots across static and personal API tokens. */
+export function readApiMaxActive(value = ''): number | null {
+  const limit = value.trim();
+  if (!limit) return null;
+  if (!/^\d+$/.test(limit) || !Number.isSafeInteger(Number(limit)))
+    throw new Error('FRAMEOUT_API_MAX_ACTIVE 必须是非负安全整数或留空');
+  return Number(limit);
+}
+
 /** MiB, matching the original Express raw parser's '500mb' default. */
 export function readApiFileLimit(value = ''): number {
   const size = value.trim();

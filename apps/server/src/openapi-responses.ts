@@ -10,7 +10,7 @@ export const submitted = {
   429: {
     ...error,
     description:
-      '未创建任务。CONCURRENCY_LIMIT_EXCEEDED 表示排队和执行中的任务已满，DAILY_LIMIT_EXCEEDED 表示当天提交次数已用完。图片、视频共用额度。',
+      '未创建任务。CONCURRENCY_LIMIT_EXCEEDED 表示当前调用方并发已满，DAILY_LIMIT_EXCEEDED 表示当天提交次数已用完，API_CAPACITY_EXCEEDED 表示引擎总名额已满或暂停接收新任务。图片、视频共用额度。',
   },
   503: unavailable,
 };
