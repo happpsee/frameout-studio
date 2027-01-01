@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import BinaryIO
 
-from sqlalchemy import JSON, ForeignKey, String, select
+from sqlalchemy import JSON, ForeignKey, String, select, update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Mapped, Session, mapped_column, sessionmaker
 from starlette.datastructures import FormData, UploadFile
 
@@ -61,6 +63,10 @@ class FilmShare(Base):
     sizes: Mapped[list[int]] = mapped_column(JSON)
     boards: Mapped[int]
     revoked: Mapped[bool] = mapped_column(default=False)
+
+    # Record the upload destination and one bit per file. Older rows have neither.
+    storage_id: Mapped[str | None] = mapped_column(String(64))
+    remaining_parts: Mapped[int | None]
 
     @property
     def expired(self) -> bool:
@@ -119,13 +125,19 @@ class Shares:
         size = optional_limit("FRAMEOUT_FILM_SHARE_MAX_MIB", MAX_FILM_MIB)
         self.max_film_bytes = (size or MAX_FILM_MIB) * MIB
 
-    def _clean(self, folder: str, count: int) -> None:
-        for index in range(count):
+    def _clean(self, folder: str, parts: int) -> int:
+        removed = 0
+        for index in range(parts.bit_length()):
+            if not parts & (1 << index):
+                continue
             try:
                 self.storage.delete(f"{folder}/{index}")
+                removed |= 1 << index
             except StoreError:
                 # Revocation is already durable. Log only the object key, never the link.
                 logging.getLogger(__name__).warning("分享文件清理失败 %s/%d", folder, index)
+
+        return removed
 
     def create(self, owner: int, form: FormData) -> FilmShare:
         days = lifetime(form, self.max_days)
@@ -139,6 +151,8 @@ class Shares:
             description=data.description,
             sizes=data.sizes,
             boards=data.boards,
+            storage_id=self.storage.storage_id(),
+            remaining_parts=(1 << len(data.files)) - 1,
         )
         uploaded = 0
         try:
@@ -154,7 +168,7 @@ class Shares:
                 db.flush()
                 db.expunge(share)
         except Exception:
-            self._clean(folder, uploaded)
+            self._clean(folder, (1 << uploaded) - 1)
             raise
         return share
 
@@ -177,10 +191,64 @@ class Shares:
 
     def revoke(self, owner: int, token: str) -> Callable[[], None]:
         with self.session.begin() as db:
+            first = db.scalar(
+                update(FilmShare)
+                .where(
+                    FilmShare.token == token,
+                    FilmShare.owner == owner,
+                    FilmShare.revoked.is_(False),
+                )
+                .values(revoked=True)
+                .returning(FilmShare.token)
+            )
+            if first is None:
+                share = db.get(FilmShare, token)
+                if not share or share.owner != owner:
+                    raise missing()
+                if share.storage_id is None:
+                    # Without the original destination, a repeated DELETE could hit a new bucket.
+                    return lambda: None
+        # Commit revocation before cleanup. A crash cannot lose the list of pending parts.
+        return lambda: self._after_revoke(token)
+
+    def _after_revoke(self, token: str) -> None:
+        try:
+            self.clean_revoked(token, allow_legacy=True)
+        except SQLAlchemyError:
+            logging.getLogger(__name__).warning("无法确认分享文件清理进度，请稍后重试")
+
+    def clean_revoked(self, token: str, *, allow_legacy: bool = False) -> None:
+        with self.session() as db:
             share = db.get(FilmShare, token)
-            if not share or share.owner != owner:
-                raise missing()
+            if not share or not share.revoked:
+                return
             folder, count = share.folder, len(share.sizes)
-            share.revoked = True
-        # The database blocks future requests even if object storage is temporarily unavailable.
-        return lambda: self._clean(folder, count)
+            parts, target = share.remaining_parts, share.storage_id
+        if (
+            not re.fullmatch("[0-9a-f]{32}", folder)
+            or not 1 <= count <= 1 + MAX_BOARDS + MAX_CHARACTERS
+        ):
+            return
+        if parts is None and target is None and allow_legacy:
+            # Old links retain the original one-off behavior. Never batch-delete unbound rows.
+            self._clean(folder, (1 << count) - 1)
+            return
+        if not parts or parts < 0 or parts.bit_length() > count or not target:
+            return
+        if target != self.storage.storage_id():
+            logging.getLogger(__name__).warning("分享存储配置已变更，待恢复原配置后清理")
+            return
+        removed = self._clean(folder, parts)
+        if removed:
+            # Concurrent retries must never put a successfully removed part back in the queue.
+            with self.session.begin() as db:
+                db.execute(
+                    update(FilmShare)
+                    .where(
+                        FilmShare.token == token,
+                        FilmShare.folder == folder,
+                        FilmShare.storage_id == target,
+                        FilmShare.revoked.is_(True),
+                    )
+                    .values(remaining_parts=FilmShare.remaining_parts.bitwise_and(~removed))
+                )

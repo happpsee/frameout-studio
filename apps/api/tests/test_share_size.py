@@ -30,6 +30,7 @@ def test_movie_size_survives_policy_changes_without_altering_picture_or_form_lim
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     storage = Mock(enabled=True)
+    storage.storage_id.return_value = "local"
     monkeypatch.delenv("FRAMEOUT_S3_BUCKET", raising=False)
     monkeypatch.setattr("frameout_api.main.VideoStore", lambda prefix: storage)
     monkeypatch.setenv("FRAMEOUT_PUBLIC_URL", "https://studio.test")

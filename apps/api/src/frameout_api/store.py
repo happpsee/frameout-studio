@@ -196,6 +196,8 @@ class Store:
         # Existing links retain their lifetime. Old local invites use a stable fallback revision.
         for table, column, definition in (
             ("film_shares", "expires_at", "TIMESTAMP"),
+            ("film_shares", "storage_id", "VARCHAR(64)"),
+            ("film_shares", "remaining_parts", "INTEGER"),
             ("team_invite_links", "lifetime_days", "INTEGER NOT NULL DEFAULT 7"),
             ("team_invites", "nonce", "VARCHAR"),
             ("team_members", "nonce", "VARCHAR(32)"),
