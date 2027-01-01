@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 from collections.abc import Iterator
 from typing import BinaryIO
@@ -22,6 +24,14 @@ class VideoStore:
         self.prefix = os.getenv("FRAMEOUT_S3_PREFIX", "frameout/").lstrip("/") + prefix
         self.enabled = bool(self.bucket)
         self.client = _client() if self.enabled else None
+
+    def storage_id(self) -> str | None:
+        """Identify the object namespace independently of credentials or their rotation."""
+        if not self.client:
+            return None
+        meta = self.client.meta
+        target = [meta.endpoint_url, meta.region_name, self.bucket, self.prefix]
+        return hashlib.sha256(json.dumps(target).encode()).hexdigest()
 
     def put(self, key: str, stream: BinaryIO, kind: str = "video/mp4") -> None:
         if not self.client:
