@@ -11,6 +11,7 @@ import {
   type RestoreOptions,
 } from './backup-format';
 export type { RestoreProgress } from './backup-format';
+import { completeFile } from './complete-file';
 import { checksum, updateCrc } from './checksum';
 import { MAX_MEDIA_BYTES } from '@frameout/shared';
 import { msg } from '../../i18n';
@@ -34,7 +35,10 @@ async function sourceBlob(src: string, timeoutMs: number, signal?: AbortSignal):
   const timeout = AbortSignal.timeout(timeoutMs);
   async function read(signal: AbortSignal) {
     const response = await fetchMediaSource(src, signal);
-    if (!response.ok) throw damaged();
+    if (!completeFile(response)) {
+      void response.body?.cancel().catch(() => {});
+      throw damaged();
+    }
     return response.blob();
   }
   if (!signal) return read(timeout);

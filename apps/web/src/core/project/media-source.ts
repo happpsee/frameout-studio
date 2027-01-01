@@ -1,5 +1,6 @@
 import { MAX_MEDIA_BYTES } from '@frameout/shared';
 import type { Card } from '../../types';
+import { completeFile } from './complete-file';
 import { MIME, damaged } from './backup-format';
 
 export const MEDIA_TIMEOUT = 90_000;
@@ -25,7 +26,7 @@ export async function temporaryResult(src: string, kind: Card['kind']) {
   try {
     const type = response.headers.get('content-type')?.toLowerCase();
     if (
-      response.status !== 200 ||
+      !completeFile(response) ||
       !type?.startsWith(kind + '/') ||
       !MIME.test(type) ||
       type.length > 255 ||

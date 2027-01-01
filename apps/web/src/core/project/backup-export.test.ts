@@ -4,6 +4,8 @@ import { setServerStorage } from '../../platform';
 import { connectServerStorage } from './server-storage';
 import type { Card } from '../../types';
 import { DRAFT_LABEL } from '../canvas/card-links';
+import { readBackup } from './backup-format';
+import { encodeMedia } from './media-store';
 import { initialState } from './project';
 import { createProjectBackup, downloadProjectBackup, type BackupProgress } from './project-backup';
 import * as checks from './checksum';
@@ -197,4 +199,64 @@ it('cancels even at final packing before a download can start', async () => {
   });
   await expect(job).rejects.toMatchObject({ name: 'AbortError' });
   expect(click).not.toHaveBeenCalled();
+});
+
+const partial = [{ status: 206 }, { status: 200, headers: { 'Content-Range': 'bytes 0-6/42' } }];
+
+it.each(partial)(
+  'never backs up a partial HTTP $status result from an older version',
+  async init => {
+    const source = image('片段');
+    const project = {
+      ...initialState(),
+      checkpoints: [
+        { id: 'v1', name: '旧版', createdAt: 1, state: { ...initialState(), cards: [source] } },
+      ],
+    };
+    const fetch = vi.fn(async () => new Response(media(), init));
+    vi.stubGlobal('fetch', fetch);
+    await expect(createProjectBackup(project)).rejects.toThrow('片段');
+    expect(fetch).toHaveBeenCalledOnce();
+
+    // Retrying a complete response must work even without a length header.
+    fetch.mockImplementationOnce(async () => new Response(media()));
+    const backup = await readBackup(await createProjectBackup(project), {});
+    expect(await backup.blobs!.get('asset-0')!.text()).toBe('picture');
+  },
+);
+
+it.each(partial)(
+  'rejects partial HTTP $status storage reads even with an intact MIME header',
+  async init => {
+    const prefix = await encodeMedia(media());
+    vi.stubGlobal('fetch', async (url: string) =>
+      url === '/api/storage' ? Response.json({ enabled: true }) : new Response(prefix, init),
+    );
+    localStorage.setItem('frameout-account-session', 'fixture');
+    await connectServerStorage();
+    const stored = image('原图', { mediaId: 'media-file', src: '' });
+    await expect(createProjectBackup({ ...initialState(), cards: [stored] })).rejects.toThrow(
+      '原图',
+    );
+  },
+);
+
+it('discards a partial optional thumbnail before decoding it and keeps the original video', async () => {
+  const poster = new Response(media(), { status: 206 });
+  const decode = vi.spyOn(poster, 'blob');
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(poster)
+      .mockResolvedValueOnce(new Response(new Blob(['original'], { type: 'video/mp4' }))),
+  );
+  const video = image('海面', { kind: 'video', poster: 'https://media.example.test/poster' });
+  const backup = await readBackup(
+    await createProjectBackup({ ...initialState(), cards: [video] }),
+    {},
+  );
+  expect(decode).not.toHaveBeenCalled();
+  expect(backup.state.cards[0].poster).toBeUndefined();
+  expect(await backup.blobs!.get('asset-0')!.text()).toBe('original');
 });
