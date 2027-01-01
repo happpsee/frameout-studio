@@ -92,7 +92,7 @@ flowchart TB
 
 ### 备份报错时怎么查
 
-[工程打包](apps/web/src/core/project/project-backup.ts)会把当前画布和历史版本引用的素材一起写入文件。导出前及恢复写入前，[格式校验](apps/web/src/core/project/backup-format.ts)检查卡片、脚本、镜头、版本和素材关联。旧版 JSON 可能缺少媒体文件，导入时会保留占位和已有剪辑。
+[工程打包](apps/web/src/core/project/project-backup.ts)会把当前画布和历史版本引用的素材一起写入文件。导出前及恢复写入前，[格式校验](apps/web/src/core/project/backup-format.ts)检查卡片、脚本、镜头、版本和素材关联。旧版或结构 JSON 依赖原文件。确实找不到文件时，导入会保留占位和已有剪辑。如果[存储读取](apps/web/src/core/project/media-store.ts)抛错，恢复会停止并清理本次新增的素材，提示出错的素材名。修复存储后可重选同一份 JSON。[回滚测试](apps/web/src/core/project/backup-restore.test.ts)覆盖历史版本读取中断和重试。
 
 | 现象 | 从哪里查 |
 | --- | --- |
@@ -165,8 +165,9 @@ flowchart LR
 
 1. 团队创建者在[剧集权限](apps/web/src/core/team/SeriesAccess.tsx)设置查看、剪辑和交付权限。服务端一起读取修订号和授权。若保存时返回 `SERIES_CHANGED`，页面列出差异，保留草稿后需要再次点击保存。离开团队或刷新浏览器会清空草稿。
 2. 剪辑或创建者分配镜头，负责人选择自己画布中的视频。[站点策略](apps/web/src/core/team/delivery-policy.ts)来自 `GET /api/account/teams/{team_id}/delivery-policy`。可在[自托管配置](deploy/README.md#控制团队镜头交付)暂停新交付或调整限额。服务端按真实文件大小和申报时长检查，文件存储完成后再次核对成员资格、分工和修订号。
-3. [通知中心](apps/web/src/core/team/TeamInbox.tsx)传递分集、镜头、版本和时间点。通知目标缺失时需手动选择，历史版只读。待发意见只在当前审片页面按版本暂存。负责人离队后交付和审片记录保留，重新加入仍需重新分工。
-4. 团队资产库单独保存可复用的角色、场景等。发布和权限变更按团队串行写入，图片传输不占用团队写锁。遇到旧库同号记录时，服务端按版号和记录 ID 降序排列，[历史列表](apps/web/src/core/team/version-history.ts)保留每一条。项目只记版号，因此对比时只能切换到版号唯一的版本。
+3. [通知中心](apps/web/src/core/team/TeamInbox.tsx)传递分集、镜头、版本和时间点。通知目标缺失时需手动选择，历史版只读。负责人离队后交付和审片记录保留，重新加入仍需重新分工。
+4. [团队工作区](apps/web/src/core/team/TeamWorkspace.tsx)按交付版本在内存暂存未发送的意见。切到成员管理或通知中心会释放视频，回到同一版本时[审片播放器](apps/web/src/core/team/EpisodeReview.tsx)恢复文字、有效的提及和时间点。通过通知打开时优先定位到通知位置。发送期间暂时禁用标签切换，成功后清空该条草稿。切换团队或账号、刷新页面都会清空草稿。
+5. 团队资产库单独保存可复用的角色、场景等。发布和权限变更按团队串行写入，图片传输不占用团队写锁。遇到旧库同号记录时，服务端按版号和记录 ID 降序排列，[历史列表](apps/web/src/core/team/version-history.ts)保留每一条。项目只记版号，因此对比时只能切换到版号唯一的版本。
 
 ## 团队素材如何存进个人世界观
 
@@ -197,6 +198,13 @@ flowchart LR
 | 远程 MCP | 个人令牌所属账号在服务器上的项目和任务 | [请求鉴权](apps/server/src/mcp.ts) → [HTTP 工具](apps/mcp/src/http.ts) → [引擎 API](apps/server/src/public-api.ts) |
 
 [Express 的路由注册](apps/server/src/app.ts) 决定当前运行模式有哪些可用入口。排查部署配置时，对照 [Compose](compose.yaml)、[配置示例](deploy/.env.example) 和 [预检脚本](tools/check-cloud.mts)。[引擎令牌](apps/server/src/engine-config.ts)按调用方归集，同一名字可以轮换多枚令牌，同一枚不能分给多个名字。邮件邀请的主机和端口分开配置。两项都由[集成预检](tools/cloud-integrations.mts)核对，预检还检查 S3 桶名中的空白、区域格式和端点主机名。`pnpm cloud:check` 只检查配置，不启动服务。
+
+### 生成请求返回 429
+
+在[图片和视频接口](apps/server/src/public-api.ts)查看 [429 错误码](apps/server/src/openapi-responses.ts)。[用量核算](apps/server/src/api-usage.ts)先检查调用方的每日次数和并发，再检查[引擎总上限](deploy/README.md#限制引擎-api-未完成任务总数)。
+
+- `DAILY_LIMIT_EXCEEDED` 和 `CONCURRENCY_LIMIT_EXCEEDED` 对应调用方限额，可用原令牌查询 `GET /api/v1/usage`。
+- `API_CAPACITY_EXCEEDED` 表示同一引擎进程的所有 API 调用方已用完共享名额，或管理员暂停了新提交。检查 `FRAMEOUT_API_MAX_ACTIVE`。留空不限，0 暂停，正整数限制排队和执行中的生成任务总数。等待已有任务结束或管理员恢复受理后再提交。这次拒绝不消耗每日次数。
 
 ### 引擎上传返回 413
 
@@ -344,6 +352,14 @@ pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/film/ShareFi
 pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/project/backup-export.test.ts src/core/project/upload-temporary.test.ts
 pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/film/ExportDialog.test.tsx
 (cd apps/api && uv run pytest -q tests/test_share_cleanup.py)
+```
+
+以下命令分别检查引擎共享限额、结构 JSON 恢复重试和团队审片草稿。生成请求使用模拟服务商。
+
+```sh
+pnpm --filter @frameout/server exec vitest run --maxWorkers=2 src/api-usage.test.ts src/engine-config.test.ts
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/project/backup-restore.test.ts src/core/project/project-backup.test.ts
+pnpm --filter @frameout/web exec vitest run --maxWorkers=2 src/core/team/EpisodeReview.test.tsx src/core/team/TeamsPage.test.tsx
 ```
 
 提交前按[贡献指南](CONTRIBUTING.md)运行 `pnpm check`。
