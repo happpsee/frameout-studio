@@ -128,15 +128,24 @@ function useEpisode(team: TeamDetail, target?: Notice) {
   };
 }
 
+type EpisodeProps = Props & {
+  series: Series[];
+  target?: Notice;
+  reviews?: Map<string, ReviewDraft>;
+  onReviewSaving?: (saving: boolean) => void;
+};
+
 export default function TeamEpisodes({
   team,
   series,
   target,
-}: Props & { series: Series[]; target?: Notice }) {
+  reviews,
+  onReviewSaving,
+}: EpisodeProps) {
   const view = useEpisode(team, target);
   const { root, cut, focus, setFocus, playing, setPlaying, form, setForm, busy, error, run } = view;
   const path = root + '/' + cut?.id;
-  const [drafts] = useState(() => new Map<string, ReviewDraft>());
+  const [drafts] = useState(() => reviews ?? new Map<string, ReviewDraft>());
   const shot = cut?.shots.find(item => item.number === focus);
   const clips = cut?.shots.filter(item => item.takes.length) ?? [];
 
@@ -238,7 +247,10 @@ export default function TeamEpisodes({
                       viewers={cut.viewers}
                       drafts={drafts}
                       target={view.notice}
-                      run={run}
+                      run={request => {
+                        onReviewSaving?.(true);
+                        return run(request).finally(() => onReviewSaving?.(false));
+                      }}
                       playing={playing}
                       next={() => (next ? setFocus(next.number) : setPlaying(false))}
                     />

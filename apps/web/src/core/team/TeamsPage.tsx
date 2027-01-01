@@ -263,8 +263,10 @@ function TeamPanel({ id, onLeft }: { id: string; onLeft: () => void }) {
         }}
       />
     );
+  const email = accountSnapshot().view?.email;
+  const membershipId = team.members.find(member => member.email === email)?.membershipId;
   return (
-    <TeamWorkspace team={team} onReopenMembers={reopen}>
+    <TeamWorkspace key={membershipId} team={team} onReopenMembers={reopen}>
       {members === 'ready' ? (
         <>
           <Members team={team} onChange={setTeam} />
