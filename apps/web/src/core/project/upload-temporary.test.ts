@@ -186,6 +186,13 @@ it.each([
   ['html', () => new Response('<html>login</html>', { headers: { 'content-type': 'text/html' } })],
   ['wrong kind', () => new Response('sound', { headers: { 'content-type': 'audio/wav' } })],
   ['partial', () => new Response('cut', { status: 206, headers: { 'content-type': 'image/png' } })],
+  [
+    'range with OK status',
+    () =>
+      new Response('cut', {
+        headers: { 'content-type': 'image/png', 'content-range': 'bytes 0-2/19' },
+      }),
+  ],
   ['empty', () => image('')],
   [
     'oversized',

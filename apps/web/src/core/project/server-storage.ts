@@ -12,6 +12,7 @@ import {
   WORLDS_KEY,
   ProjectConflict,
 } from './desktop-storage';
+import { completeFile } from './complete-file';
 import { sameBytes, serverCreate } from './server-create';
 import { serverIndex } from './server-index';
 const STORAGE_PATH = '/api/storage';
@@ -90,8 +91,7 @@ function storageFor(token: string, canCreate: boolean) {
       // allowing a fallback or the next edit. Never replace a queued draft or adopt its peer.
       const saved = await readForCache(key, AbortSignal.timeout(15_000)).catch(() => null);
       if (
-        !saved?.complete ||
-        !saved.revision ||
+        !saved?.revision ||
         saved.revision === 'missing' ||
         saved.revision === request[STORAGE_REVISION] ||
         !saved.bytes ||
@@ -108,7 +108,10 @@ function storageFor(token: string, canCreate: boolean) {
       signal,
     });
     if (answer.status === 401) signedOut();
-    if (!answer.ok && answer.status !== 404) throw new Error(`storage ${answer.status}`);
+    if (answer.status !== 404 && !completeFile(answer)) {
+      void answer.body?.cancel().catch(() => {});
+      throw new Error(answer.ok ? 'Incomplete storage response' : `storage ${answer.status}`);
+    }
     const revision = answer.headers.get(STORAGE_REVISION);
     const bytes = answer.status === 404 ? null : await answer.arrayBuffer();
     const snapshot = () => {
@@ -119,7 +122,6 @@ function storageFor(token: string, canCreate: boolean) {
       };
     };
     return {
-      complete: answer.status === 200 && !answer.headers.has('content-range'),
       bytes,
       revision,
       snapshot,
