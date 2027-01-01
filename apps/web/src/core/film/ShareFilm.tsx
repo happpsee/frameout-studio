@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { msg } from '../../i18n';
 import { accountCall, accountSnapshot, subscribeAccount } from '../../shell/settings/account';
 import { SignIn } from '../../shell/settings/AccountSection';
@@ -14,6 +14,7 @@ interface Film {
   title: string;
   shots: ExportShot[];
   cards: Card[];
+  onUploading?: (uploading: boolean) => void;
 }
 
 // Only the rendered pixels are shared. Never send filenames, prompts, metadata or source URLs.
@@ -190,7 +191,7 @@ function SharingUnavailable({ failed, refresh }: { failed: boolean; refresh: () 
   );
 }
 
-function ShareForm({ blob, title, cards, shots }: Film) {
+function ShareForm({ blob, title, cards, shots, onUploading }: Film) {
   const { policy, refresh } = useSharingPolicy();
   const [days, setDays] = useState('');
   const maximum = policy && policy !== 'failed' ? policy.max_days : undefined;
@@ -207,11 +208,18 @@ function ShareForm({ blob, title, cards, shots }: Film) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
 
+  // Only the mounted form owns this lock. A late reply after sign-out cannot release a new one.
+  useEffect(() => {
+    if (!busy || !onUploading) return;
+    onUploading(true);
+    return () => onUploading(false);
+  }, [busy, onUploading]);
+
   async function upload() {
     setNote('');
     setBusy(true);
     try {
-      const owner = accountSnapshot().view?.email;
+      const session = accountSnapshot().sessionId;
       const form = new FormData();
       form.append('title', name.trim());
       form.append('description', description.trim());
@@ -221,7 +229,7 @@ function ShareForm({ blob, title, cards, shots }: Film) {
       for (const board of boards) form.append('board', await picture(board), 'board.jpg');
       for (const character of characters)
         form.append('character', await picture(character), 'character.jpg');
-      if (owner !== accountSnapshot().view?.email)
+      if (session !== accountSnapshot().sessionId)
         throw Error(msg('账号已切换', 'The account changed'));
       setLink(await accountCall<FilmLink>('/shares', { method: 'POST', body: form }));
     } catch (error) {
@@ -332,7 +340,7 @@ function ShareForm({ blob, title, cards, shots }: Film) {
 }
 
 export default function ShareFilm(props: Film) {
-  const { signedIn, view } = useSyncExternalStore(subscribeAccount, accountSnapshot);
+  const { signedIn, view, sessionId } = useSyncExternalStore(subscribeAccount, accountSnapshot);
   const [opened, setOpened] = useState(false);
   return (
     <details
@@ -344,7 +352,7 @@ export default function ShareFilm(props: Film) {
       <summary>{msg('分享成片', 'Share film')}</summary>
       {opened &&
         (signedIn && view ? (
-          <ShareForm key={view.email} {...props} />
+          <ShareForm key={sessionId} {...props} />
         ) : (
           <div className="fo-account">
             <p>{msg('登录帧外账号后可创建分享链接。', 'Sign in to share your film.')}</p>

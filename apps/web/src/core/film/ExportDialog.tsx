@@ -1,6 +1,6 @@
 import { msg } from '../../i18n';
 import { editorText as t, shotCount } from '../editor-text';
-import { useEffect, useRef, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { exportAudioSupported, exportSupported } from './export-support';
 import {
   EXPORT_QUALITIES,
@@ -119,6 +119,7 @@ export default function ExportDialog({
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [uploading, setUploading] = useState(false);
   const { phase, ratio, quality, choose, start, cancel, hasVideo } = useFilmExport({
     shots,
     subtitles,
@@ -180,7 +181,13 @@ export default function ExportDialog({
         <ReviewPackage blob={phase.blob} shots={shots} title={title} />
       )}
       {phase.kind === 'done' && (
-        <ShareFilm blob={phase.blob} shots={shots} cards={cards} title={title} />
+        <ShareFilm
+          blob={phase.blob}
+          shots={shots}
+          cards={cards}
+          title={title}
+          onUploading={setUploading}
+        />
       )}
       {supported && hasVideo && !exportAudioSupported() && (
         <p className="fo-export-status">{t('这个浏览器不能处理声音，导出的成片会没有声音。')}</p>
@@ -188,6 +195,14 @@ export default function ExportDialog({
       {!supported && (
         <p className="fo-export-status" role="alert" data-state="error">
           {t('当前浏览器不支持视频编码，请使用最新版 Chrome、Edge 或桌面版。')}
+        </p>
+      )}
+      {uploading && (
+        <p className="fo-export-status" role="status" id="fo-share-pending">
+          {msg(
+            '上传结束后可重新导出。关闭此对话框不会取消上传，分享成功后可在「帧外账号 → 我的成片分享」查看链接。',
+            'You can export again when the upload finishes. Closing this dialog won’t cancel it. Find the link under your account → My film links.',
+          )}
         </p>
       )}
       <div className="fo-export-actions">
@@ -210,7 +225,8 @@ export default function ExportDialog({
         <button
           type="button"
           className="fo-primary-button"
-          disabled={running || !supported || !shots.length}
+          disabled={running || uploading || !supported || !shots.length}
+          aria-describedby={uploading ? 'fo-share-pending' : undefined}
           onClick={() => void start()}
         >
           {phase.kind === 'done' ? t('重新导出') : t('开始导出')}
