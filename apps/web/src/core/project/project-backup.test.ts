@@ -225,7 +225,8 @@ describe('portable project backups', () => {
     });
   });
 
-  it('imports legacy JSON, keeping cuts when the original binary is unavailable', async () => {
+  it('imports legacy JSON, keeping cuts when the original binary is missing', async () => {
+    await device();
     const source = initialState();
     source.cards = [
       card('lost', 'video', { mediaId: 'media-gone' }),

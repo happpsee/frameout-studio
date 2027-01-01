@@ -259,6 +259,24 @@ export async function downloadProjectBackup(
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+// Only an absent file warrants a placeholder. A failed read must roll back the new copy
+// so retrying the JSON can still restore the original media, including earlier versions.
+async function readLayoutMedia(id: string, name: string, signal?: AbortSignal) {
+  if (!isStoredId(id)) return null;
+  try {
+    return await getMedia(id, signal);
+  } catch (cause) {
+    signal?.throwIfAborted();
+    throw new Error(
+      msg(
+        `读取素材「${name}」失败，未创建新项目。请检查存储后重试。`,
+        `Could not read “${name}”. No project was created. Check your storage and try again.`,
+      ),
+      { cause },
+    );
+  }
+}
+
 export async function importProjectBackup(file: Blob, options: RestoreOptions = {}) {
   const { signal, onProgress } = options;
   const { state, blobs, canvasImport } = await readBackup(file, options);
@@ -289,9 +307,7 @@ export async function importProjectBackup(file: Blob, options: RestoreOptions = 
         ? await sourceBlob(source, MEDIA_TIMEOUT, signal)
         : blobs
           ? blobs.get(source)
-          : isStoredId(source)
-            ? await getMedia(source, signal).catch(() => null)
-            : null;
+          : await readLayoutMedia(source, card.name, signal);
       signal?.throwIfAborted();
       let id: string;
       if (blob?.size && blob.type.startsWith(card.kind + '/')) {
