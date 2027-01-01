@@ -6,7 +6,8 @@ import { createProjectBackup, importProjectBackup, type RestoreProgress } from '
 import { initialState } from './project';
 import { HEADER_LENGTH, MAGIC, type Manifest } from './backup-format';
 import { updateCrc } from './checksum';
-import { putMedia } from './media-store';
+import { getMedia, putMedia } from './media-store';
+import { projectLayout } from './project-layout';
 import { listProjects, prepareProject } from './projects';
 
 const content = (size = 16) => new Blob([new Uint8Array(size)], { type: 'image/png' });
@@ -280,6 +281,51 @@ it('does not roll back a committed copy if an abort arrives at the commit bounda
   expect(controller.signal.aborted).toBe(true);
   expect(listProjects().map(item => item.id)).toContain(result.project.id);
   expect(write.mock.calls.every(([, data]) => data.byteLength > 0)).toBe(true);
+});
+
+it('rolls back a JSON restore on a storage read error and allows retrying the same file', async () => {
+  const current: Card = {
+    id: 'frame',
+    kind: 'image',
+    name: '晨光',
+    x: 0,
+    y: 0,
+    src: '',
+    mediaId: await putMedia(content()),
+  };
+  const oldId = await putMedia(content(32));
+  const { layout } = projectLayout({
+    ...initialState(),
+    cards: [current],
+    checkpoints: [
+      {
+        id: 'prev',
+        name: '旧版',
+        createdAt: 1,
+        state: { ...initialState(), cards: [{ ...current, name: '灯塔', mediaId: oldId }] },
+      },
+    ],
+  });
+  const file = new Blob([JSON.stringify(layout)]);
+  const before = new Map(files);
+  const read = vi.spyOn(window.frameoutDesktop!.storage, 'read').mockImplementation(async key => {
+    if (key === oldId) throw new Error('device offline');
+    return files.get(key) ?? null;
+  });
+  const events: RestoreProgress[] = [];
+  await expect(
+    importProjectBackup(file, { onProgress: step => events.push(step) }),
+  ).rejects.toThrow(/灯塔.*重试/);
+  expect(events.at(-1)?.phase).toBe('cleaning');
+  expect(files).toEqual(before);
+  expect(listProjects().map(item => item.id)).toEqual(['original']);
+
+  read.mockRestore();
+  const result = await importProjectBackup(file);
+  expect(result.missingMedia).toBe(0);
+  const saved = await prepareProject(result.project.id);
+  expect((await getMedia(saved.cards[0].mediaId!))?.size).toBe(16);
+  expect((await getMedia(saved.checkpoints![0].state.cards[0].mediaId!))?.size).toBe(32);
 });
 
 it('cancels a legacy JSON import without discarding its existing source media', async () => {
