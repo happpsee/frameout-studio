@@ -3,6 +3,7 @@ import { isIPv6 } from 'node:net';
 import {
   readApiFileLimit,
   readApiLimits,
+  readApiMaxActive,
   readApiTokens,
 } from '../apps/server/src/engine-config.ts';
 import { gatewayCatalog } from '../packages/shared/src/manifest/catalog.ts';
@@ -208,6 +209,7 @@ export function checkIntegrations(app: Env = {}, api: Env = {}) {
   checkStorage(app, api);
   gatewayCatalog(app);
   readApiLimits(app.FRAMEOUT_API_LIMITS);
+  readApiMaxActive(app.FRAMEOUT_API_MAX_ACTIVE);
   readApiFileLimit(app.FRAMEOUT_API_FILE_LIMIT_MB);
   readApiTokens(app.FRAMEOUT_API_TOKENS);
 }

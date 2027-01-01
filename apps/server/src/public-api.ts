@@ -139,7 +139,7 @@ export function publicApiRoutes(
   const reply = (res: Response, status: number, value: unknown) =>
     send(res, { status, body: JSON.stringify(value) });
 
-  const usage = generationUsage(engine, directory, settings.apiLimits);
+  const usage = generationUsage(engine, directory, settings.apiLimits, settings.apiMaxActive);
   const removeTask = taskResults(engine, directory, store, usage.recordRemoval);
   // A caller that gave a callback address hears once when its task or render is done.
   const { callbackSecret } = settings;
